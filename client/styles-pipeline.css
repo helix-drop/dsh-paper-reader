@@ -676,3 +676,105 @@
   display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px;
 }
 .rr-libTitleMatchCard:hover { border-color:#93c5fd; background:#f8fafc; }
+
+/* =========================================================================
+   Cascade Provider-Model Picker & Modern Phase Confirmation Dialog
+   ========================================================================= */
+.rr-cascadePicker { display:grid; grid-template-columns:minmax(130px,38%) minmax(0,62%); gap:8px; align-items:end; width:100%; }
+.rr-cascadePickerCompact { gap:6px; }
+.rr-cascadeCol { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.rr-cascadeSubLabel { font-size:10.5px; font-weight:600; color:#71717a; letter-spacing:0.02em; line-height:1.2; }
+.rr-shell .rr-cascadeSelect { display:block; width:100%; min-width:0; height:35px; margin:0!important; padding:0 28px 0 10px!important; font-size:12.5px!important; font-weight:500; color:#18181b!important; background-color:#ffffff!important; border:1px solid #d4d4d8!important; border-radius:8px!important; box-shadow:0 1px 2px rgba(0,0,0,0.03); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:border-color .15s,box-shadow .15s; }
+.rr-cascadePickerCompact .rr-cascadeSelect { height:32px; font-size:12px!important; }
+.rr-shell .rr-cascadeProviderSelect { background-color:#f8fafc!important; font-weight:600; color:#27272a!important; }
+.rr-shell .rr-cascadeSelect:hover:not(:disabled) { border-color:#a1a1aa!important; }
+.rr-shell .rr-cascadeSelect:focus { border-color:#18181b!important; box-shadow:0 0 0 2px rgba(24,24,27,0.08); outline:none!important; }
+.rr-shell .rr-cascadeSelect:disabled { opacity:0.6; cursor:not-allowed; background-color:#f4f4f5!important; }
+.rr-shell .rr-cascadeModelEmpty { color:#a1a1aa!important; font-weight:400; }
+
+.rr-shell .rr-centeredOverlay { background:rgba(15,23,42,0.36); backdrop-filter:blur(3px); }
+.rr-shell .rr-phaseConfirmDialog { width:min(520px,100%); max-height:min(88vh,760px); padding:22px 24px 20px; border-radius:16px; border:1px solid #e4e4e7; background:#ffffff; box-shadow:0 24px 60px rgba(15,23,42,0.18),0 2px 8px rgba(15,23,42,0.06); display:flex; flex-direction:column; gap:12px; }
+.rr-dialogHeadModern { display:flex; flex-direction:column; gap:5px; padding-bottom:10px; border-bottom:1px solid #f4f4f5; }
+.rr-dialogPhaseBadge { display:inline-flex; align-items:center; width:max-content; padding:2px 8px; font-size:10px; font-weight:700; letter-spacing:0.06em; color:#3f3f46; background:#f4f4f5; border:1px solid #e4e4e7; border-radius:999px; }
+.rr-dialogTitleModern { margin:2px 0 0!important; font-size:17px!important; font-weight:700; color:#18181b; line-height:1.3; }
+.rr-dialogSubtitleModern { margin:0!important; font-size:12px; line-height:1.55; color:#71717a; }
+
+.rr-dialogSection { display:flex; flex-direction:column; gap:10px; padding:12px 14px; background:#fafafa; border:1px solid #e4e4e7; border-radius:11px; }
+.rr-dialogSectionHead { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.rr-dialogSectionHead strong { font-size:12.5px; font-weight:700; color:#18181b; }
+.rr-dialogSectionHint { font-size:11px; color:#71717a; }
+.rr-dialogCapabilityTag { font-size:10.5px; font-weight:600; color:#0f766e; background:#f0fdfa; border:1px solid #ccfbf1; padding:1px 7px; border-radius:999px; }
+
+.rr-fieldBlock { display:flex; flex-direction:column; gap:5px; margin:0!important; }
+.rr-fieldTitle { font-size:11.5px; font-weight:600; color:#3f3f46; }
+.rr-inlineFieldRow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:6px; border-top:1px dashed #e4e4e7; }
+.rr-inlineFieldMeta { display:flex; flex-direction:column; gap:1px; min-width:0; }
+.rr-inlineFieldMeta small { font-size:11px; color:#71717a; }
+.rr-shell .rr-compactEffortSelect { width:148px!important; flex-shrink:0; height:32px; margin:0!important; padding:0 24px 0 10px!important; font-size:12px!important; font-weight:500; border-radius:7px!important; border:1px solid #d4d4d8!important; background:#ffffff!important; }
+
+.rr-fallbackCollapseWrap { border-top:1px dashed #e4e4e7; padding-top:8px; }
+.rr-fallbackToggleBtn { width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 8px; border:1px solid #e4e4e7; border-radius:7px; background:#ffffff; color:#27272a; font-size:11.5px; font-weight:600; cursor:pointer; transition:background .15s,border-color .15s; }
+.rr-fallbackToggleBtn:hover { background:#f4f4f5; border-color:#d4d4d8; }
+.rr-fallbackToggleBtn em { font-style:normal; margin-left:6px; font-size:10.5px; padding:1px 6px; border-radius:999px; }
+.rr-fallbackCountBadge { background:#eff6ff; color:#1d4ed8; border:1px solid #dbeafe; }
+.rr-fallbackMutedBadge { background:#f4f4f5; color:#71717a; font-weight:500; }
+.rr-fallbackChevron { font-size:11px; color:#52525b; font-weight:500; }
+.rr-fallbackBody { display:flex; flex-direction:column; gap:8px; margin-top:8px; padding:8px 10px; background:#ffffff; border:1px solid #e4e4e7; border-radius:8px; }
+
+.rr-domainBox { display:flex; flex-direction:column; gap:6px; padding-top:6px; border-top:1px dashed #e4e4e7; }
+.rr-domainChipGrid { display:flex; flex-wrap:wrap; gap:6px; }
+.rr-shell .rr-domainChip { display:inline-flex!important; align-items:center; gap:5px; margin:0!important; padding:4px 10px; border-radius:999px; border:1px solid #d4d4d8; background:#ffffff; color:#3f3f46!important; font-size:11.5px!important; font-weight:500; cursor:pointer; user-select:none; transition:all .15s; }
+.rr-shell .rr-domainChip:hover { border-color:#a1a1aa; background:#f4f4f5; }
+.rr-shell .rr-domainChipActive { background:#18181b!important; border-color:#18181b!important; color:#ffffff!important; }
+.rr-shell .rr-domainChip input { width:13px!important; height:13px; margin:0!important; accent-color:#18181b; }
+
+.rr-dialogFooterModern { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-top:10px; border-top:1px solid #f4f4f5; margin-top:2px; }
+.rr-dialogConfirmBtn { min-height:34px!important; padding:0 16px!important; font-size:12.5px!important; font-weight:600!important; border-radius:8px!important; }
+
+.rr-modelCardHead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+.rr-modelCardHead h3 { margin:0!important; font-size:13.5px!important; font-weight:700; color:#18181b; }
+.rr-modelStatusPill { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; background:#f4f4f5; border:1px solid #e4e4e7; border-radius:6px; font-size:11.5px; color:#27272a; font-weight:500; margin-bottom:8px; overflow-wrap:anywhere; }
+.rr-concurrencyTag { display:inline-block; margin-left:6px; padding:1px 6px; font-size:11px; font-weight:500; color:#52525b; background:#f4f4f5; border:1px solid #e4e4e7; border-radius:999px; }
+.rr-fallbackTag { color:#1d4ed8; background:#eff6ff; border-color:#dbeafe; }
+.rr-drawerSubTools { margin-top:8px!important; padding-top:8px; border-top:1px dashed #e4e4e7; }
+.rr-drawerSubTools summary { font-size:11.5px; font-weight:600; color:#52525b; margin-bottom:6px; }
+@container paper-reader (max-width:520px) {
+  .rr-cascadePicker { grid-template-columns:1fr; }
+  .rr-inlineFieldRow { flex-direction:column; align-items:stretch; }
+  .rr-shell .rr-compactEffortSelect { width:100%!important; }
+}
+
+.rr-cloudBadge { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:600; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; white-space:nowrap; }
+.rr-execTargetSection { padding:10px 12px; border:1px solid #e4e4e7; border-radius:9px; margin:8px 0; background:#fafafa; }
+.rr-execTargetRow { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.rr-execToggle { display:inline-flex; padding:2px; border-radius:8px; background:#f4f4f5; border:1px solid #e4e4e7; gap:2px; }
+.rr-execToggleBtn { border:0; background:transparent; color:#52525b; padding:4px 10px; border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; transition:all .15s; }
+.rr-execToggleBtn:hover:not(:disabled) { color:#18181b; }
+.rr-execToggleBtn.is-active { background:#ffffff; color:#18181b; box-shadow:0 1px 2px rgba(0,0,0,0.08); }
+.rr-execToggleBtn:disabled { opacity:0.55; cursor:not-allowed; }
+.rr-execTargetCard { margin:12px 0; padding:12px 14px; border:1px solid #e4e4e7; border-radius:10px; background:#fafafa; }
+.rr-execTargetCard.is-cloud { background:#f0f9ff; border-color:#bae6fd; }
+.rr-execTargetCardHead { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.rr-cloudConfigBox { padding:14px; border:1px solid #bae6fd; border-radius:10px; background:#f8fafc; margin-bottom:16px; }
+.rr-cloudPillRow { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.rr-cloudPill { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:500; background:#f4f4f5; color:#52525b; border:1px solid #e4e4e7; }
+.rr-cloudPill.is-ok { background:#ecfdf5; color:#047857; border-color:#a7f3d0; }
+.rr-cloudPill.is-warn { background:#fffbeb; color:#b45309; border-color:#fde68a; }
+.rr-cloudPill.is-running { background:#e0f2fe; color:#0369a1; border-color:#7dd3fc; }
+.rr-cloudProviderCard { padding:10px 12px; border:1px solid #e4e4e7; border-radius:8px; background:#ffffff; margin-bottom:8px; }
+.rr-cloudLiveDialog { width:min(920px, 94vw)!important; max-width:94vw!important; height:min(82vh, 760px); display:flex; flex-direction:column; }
+.rr-cloudLiveToolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-bottom:8px; border-bottom:1px solid #e4e4e7; margin-bottom:8px; }
+.rr-cloudRoleTab { border:1px solid #e4e4e7; background:#ffffff; color:#52525b; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:500; cursor:pointer; }
+.rr-cloudRoleTab.is-active { background:#18181b; border-color:#18181b; color:#ffffff; }
+.rr-cloudLiveFeed { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px 2px; background:#fafafa; border:1px solid #e4e4e7; border-radius:8px; }
+.rr-cloudLogItem { padding:9px 11px; margin:0 6px; border-radius:8px; background:#ffffff; border:1px solid #e4e4e7; border-left:3px solid #94a3b8; }
+.rr-cloudLogItem.role-orchestrator { border-left-color:#2563eb; }
+.rr-cloudLogItem.role-worker { border-left-color:#7c3aed; }
+.rr-cloudLogItem.role-linguagacha { border-left-color:#059669; }
+.rr-cloudLogItem.role-review { border-left-color:#d97706; }
+.rr-cloudLogMeta { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px; font-size:11px; color:#71717a; }
+.rr-cloudLogRole { font-weight:700; color:#18181b; }
+.rr-cloudLogStage { padding:1px 6px; border-radius:4px; background:#f4f4f5; color:#3f3f46; }
+.rr-cloudLogBody { margin:0; white-space:pre-wrap; word-break:break-word; font-family:inherit; font-size:12.5px; line-height:1.5; color:#27272a; }
+.rr-cloudTraceBox { margin-top:8px; padding:8px 10px; border-radius:6px; background:#f8fafc; border:1px solid #cbd5e1; font-size:12px; }
+.rr-cloudTracePre { margin:6px 0 0; padding:8px; max-height:240px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; font-size:11.5px; line-height:1.45; }

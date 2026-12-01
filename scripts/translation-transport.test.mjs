@@ -56,3 +56,26 @@ test('pair-verified omitted dsh-block comments are restored without accepting wr
  assert(combined.includes('第二段「时间性」译文。[^1] <!--dsh-block:B0002-->'))
  assert(combined.includes('第三段译文： <!--dsh-block:B0003-->'))
 })
+
+test('ordered-list parenthesis prefixes (1) / 2)) recover cleanly and merged block IDs report exact IDs',()=>{
+ const source=translationInput('1) First thesis on life.\n\n2) Second thesis on time.\n\nThird block ending with and\n\nFourth continuation block.\n').text
+ const [b1,b2,b3,b4]=translationChunks(source)
+ const receipt={startedAt:'2026-11-26T10:00:00Z',endedAt:'2026-11-26T10:10:00Z'}
+ // LinguaGacha strips "1) " / "2) " list prefixes in pair.src/pair.dst
+ const requests=[{
+  ended_at:'2026-11-26T10:05:00Z',
+  pairs:[
+   {src:'First thesis on life. <!--dsh-block:B0001-->',dst:'关于生命的第一论点。 <!--dsh-block:B0001-->'},
+   {src:'Second thesis on time. <!--dsh-block:B0002-->',dst:'关于时间的第二论点。 <!--dsh-block:B0002-->'}
+  ]
+ }]
+ const rec=recoverTranslationChunks(source,[receipt],requests)
+ assert.equal(rec.recovered.length,2)
+ assert.equal(rec.recovered[0].dst,'1) 关于生命的第一论点。 <!--dsh-block:B0001-->')
+ assert.equal(rec.recovered[1].dst,'2) 关于时间的第二论点。 <!--dsh-block:B0002-->')
+ assert.deepEqual(rec.pending.map(p=>p.blockId),['B0003','B0004'])
+
+ // Merged block IDs report exact cross-block merge and duplicate IDs
+ const mergedOut='第三块并入第四块 <!--dsh-block:B0003--> <!--dsh-block:B0004-->\n\n第四块译文。 <!--dsh-block:B0004-->\n'
+ assert.throws(()=>assembleTranslationChunks(source,rec.recovered,mergedOut),/跨块并入：B0003\+B0004.*重复块标识：B0004/)
+})

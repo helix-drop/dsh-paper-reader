@@ -1,10 +1,37 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {randomUUID} from 'node:crypto'
 import {splitModel,modelKey} from './harness-models.js'
 import {cliStatus} from './cli.js'
+
+export const HEADLESS_TRANSLATOR_SCRIPT = fileURLToPath(
+  new URL('../../runtime/headless-translator.mjs', import.meta.url),
+)
+
+export function headlessLogDir(root) {
+  return path.join(root, '.pipeline', 'headless-translator-logs')
+}
+
+export async function readHeadlessRequests(root) {
+  const dir = headlessLogDir(root)
+  const records = []
+  const names = (await fs.readdir(dir).catch(() => [])).filter(n => /^app\.\d{8}\.jsonl$/.test(n)).sort()
+  for (const name of names) {
+    const raw = await fs.readFile(path.join(dir, name), 'utf8').catch(() => '')
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) continue
+      try {
+        const value = JSON.parse(line).content
+        if (value && typeof value === 'object' && Array.isArray(value.pairs)) records.push(value)
+      } catch {}
+    }
+  }
+  return records
+}
+
 const exec=promisify(execFile)
 const settingsFile=manager=>path.join(manager.root,'.pipeline/harness-translation.json')
 async function settings(manager){try{return JSON.parse(await fs.readFile(settingsFile(manager),'utf8'))}catch(e){if(e.code==='ENOENT')return {};throw e}}
@@ -15,11 +42,45 @@ export async function selectHarnessTranslation(manager,id){
  return {updated:true,profile:id,message:'已选择 DSH 模型，凭证与连接由 Harness 管理'}
 }
 export async function harnessTranslationStatus(manager){
- const current=await settings(manager),catalog=await manager.modelService.catalog(),selection=current.selection??catalog.default
- const info=await manager.modelService.validate(selection),base=await cliStatus(manager.root,true)
+ const current=await settings(manager),catalog=await manager.modelService.catalog()
+ let selection=current.selection??catalog.default,info,fallbackUsed=false
+ try{
+  if(!selection?.provider||!selection?.model)throw Object.assign(new Error('尚未设置默认翻译模型'),{code:'MODEL_NOT_AVAILABLE'})
+  info=await manager.modelService.validate(selection)
+ }catch(err){
+  const firstGroup=(catalog.groups??[]).find(g=>g.id!=='agy'&&g.models?.length)
+  const alt=catalog.default?.provider&&catalog.default?.model?catalog.default:(firstGroup?{provider:firstGroup.id,model:firstGroup.models[0].id}:null)
+  if(!alt||(alt.provider===selection?.provider&&alt.model===selection?.model))throw err
+  selection=alt
+  info=await manager.modelService.validate(selection)
+  fallbackUsed=true
+ }
+ const base=manager.headlessTranslation
+  ?{connected:true,engine:'headless',version:'headless-1.0.0',preprocessing:{cleanRuby:false},message:'跨平台无头翻译引擎，经由云端 API 网关执行'}
+  :await cliStatus(manager.root,true)
  const maxTokens=current.maxTokens??info.defaultMaxTokens??131072
  const inputTokens=current.inputTokens??current.input_token_limit??800
- return {...base,model:{name:modelKey(selection),model:modelKey(selection),provider:selection.provider,harnessModel:selection.model,credentialConfigured:true,credentialManagedBy:'DSH',connectionVerified:false,threshold:{input_token_limit:inputTokens,output_token_limit:maxTokens,concurrency_limit:current.concurrency??4},agent:{context_window:info.context?.contextWindow??1048576,max_output_tokens:maxTokens},requestTimeout:600},preprocessing:{cleanRuby:false},message:'模型目录、连接、凭证和推理默认值均由 DSH 管理'}
+ const msg=fallbackUsed
+  ?'原选翻译模型已不在目录中，已临时回退至默认可用模型；继续前请重新确认阶段'
+  :'模型目录、连接、凭证和推理默认值均由 DSH 管理'
+ return {
+  ...base,
+  model:{
+   name:modelKey(selection),
+   model:modelKey(selection),
+   provider:selection.provider,
+   harnessModel:selection.model,
+   credentialConfigured:true,
+   credentialManagedBy:'DSH',
+   connectionVerified:false,
+   staleSelectionFallback:fallbackUsed,
+   threshold:{input_token_limit:inputTokens,output_token_limit:maxTokens,concurrency_limit:current.concurrency??4},
+   agent:{context_window:info.context?.contextWindow??1048576,max_output_tokens:maxTokens},
+   requestTimeout:600,
+  },
+  preprocessing:{cleanRuby:false},
+  message:msg,
+ }
 }
 export async function setHarnessConcurrency(manager,value){
  const concurrency=Number(value);if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8)throw new Error('并发数须为 1–8')

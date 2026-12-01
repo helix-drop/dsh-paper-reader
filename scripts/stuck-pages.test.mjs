@@ -127,6 +127,31 @@ test('a rejected BLOCKED page with a spent round stays retryable, other repair p
       quality: 'program_checks_passed',
       blockedPages: [59],
       attempts: {'59': {models_exhausted: false, used: 2, history: [{state: 'retained_previous'}]}}
+    },
+    {
+      chapterId: '012',
+      quality: 'pending',
+      blockedPages: [192, 194],
+      attempts: {
+        '192': {
+          models_exhausted: false,
+          last_failed: false,
+          used: 2,
+          history: [
+            {state: 'selected', outcome: 'corrected', calls: [{model: 'muse-spark'}]},
+            {state: 'retained_previous', outcome: 'kept', reason: 'no_content_change', calls: [{model: 'muse-spark'}]}
+          ]
+        },
+        '194': {
+          models_exhausted: false,
+          last_failed: false,
+          used: 2,
+          history: [
+            {state: 'selected', outcome: 'corrected', calls: [{model: 'muse-spark'}]},
+            {state: 'retained_previous', outcome: 'uncertain', reason: 'no_content_change', calls: [{model: 'muse-spark'}]}
+          ]
+        }
+      }
     }
   ])
   assert.deepEqual(pages, [{
@@ -289,6 +314,48 @@ test('retryStuckPages syncs already-passed sibling chapters on disk instead of r
     assert.equal(saved.transcriptionDeliveries['001'].quality, 'program_checks_passed')
     assert.equal(saved.transcriptionDeliveries['002'].quality, 'program_checks_passed')
     assert.match(saved.message, /相关章节已通过/)
+  } finally {
+    await manager.index.close()
+    await fs.rm(root, { recursive: true, force: true })
+  }
+})
+
+test('retryStuckPages records bound sessionId, kind, and execution lifecycle when provided', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'reader-stuck-session-'))
+  const manager = new TaskManager(root, path.join(root, 'reading'))
+  const id = randomUUID()
+  const worker = { provider: 'opencode-go', model: 'muse-spark', timeout: 600 }
+  const task = {
+    id, name: 'Stuck session fixture', kind: 'book', state: 'blocked', stage: 'verify',
+    input: { type: 'pdf', fingerprint: 'abc' }, path: path.join(root, 'source.pdf'),
+    worker, stages: { transcribe: { state: 'blocked' }, verify: { state: 'blocked' } },
+    phaseApproval: { phase: 'transcription', workerId: 'opencode-go:muse-spark' },
+    bookmarks: [], log: [],
+  }
+  await fs.mkdir(manager.dir(id), { recursive: true })
+  await fs.writeFile(path.join(manager.dir(id), 'task.json'), JSON.stringify(task))
+  const dir = path.join(manager.aiDir(task), 'delivery/chapter_001')
+  await fs.mkdir(path.join(dir, 'output'), { recursive: true })
+  await fs.writeFile(path.join(dir, 'state.json'), JSON.stringify({
+    finished: true,
+    attempts: { '12': { used: 1, models_exhausted: true, history: [{ models_exhausted: true }] } },
+  }))
+  await fs.writeFile(path.join(dir, 'output/report.json'), JSON.stringify({
+    quality_status: 'pending', input_protocol: { required: true, unverified_pages: [] }, errors: [],
+  }))
+  try {
+    manager.py = async () => {}
+    manager.command = async () => { throw new Error('verify_deliveries.py 未通过') }
+    await manager.retryStuckPages(id, 'opencode-go:muse-spark', { sessionId: 'orch-123' })
+    const active = manager.active.get(id)
+    assert.equal(active.sessionId, 'orch-123')
+    assert.equal(active.kind, 'retryStuckPages')
+    await active.promise
+    const saved = await manager.get(id)
+    assert.equal(saved.execution.sessionId, 'orch-123')
+    assert.equal(saved.execution.kind, 'retryStuckPages')
+    assert.equal(saved.execution.state, 'blocked')
+    assert.ok(saved.execution.endedAt)
   } finally {
     await manager.index.close()
     await fs.rm(root, { recursive: true, force: true })

@@ -468,7 +468,7 @@ export const transcriptionFlowMethods = {
     })
   },
 
-  async resetTranscription(id, { cleanChapters = false, cleanSessions = true } = {}) {
+  async resetTranscription(id, { cleanChapters = false, cleanSessions = true, preserveSessionId = null } = {}) {
     return this.locked(id, async () => {
       const t = await this.get(id)
       if (this.active.has(id)) throw new Error('任务正在运行，请先停止任务后再重置')
@@ -510,15 +510,22 @@ export const transcriptionFlowMethods = {
 
       if (cleanSessions) {
         if (this.sessionMonitor) {
-          await this.sessionMonitor.resetSessions(t)
+          await this.sessionMonitor.resetSessions(t, { preserveOrchestrator: preserveSessionId })
         } else {
           const sessFile = path.join(this.dir(t.id), 'sessions.json')
           try {
             const data = JSON.parse(await fs.readFile(sessFile, 'utf8'))
-            data.previousSessions = { ...(data.previousSessions ?? {}), ...(data.sessions ?? {}) }
-            data.sessions = {}
+            const keptOrch = (
+              preserveSessionId && data.sessions?.orchestrator === preserveSessionId
+                ? preserveSessionId
+                : null
+            )
+            const archived = { ...(data.sessions ?? {}) }
+            if (keptOrch) delete archived.orchestrator
+            data.previousSessions = { ...(data.previousSessions ?? {}), ...archived }
+            data.sessions = keptOrch ? { orchestrator: keptOrch } : {}
             data.recorded = {}
-            data.authorizedStage = null
+            data.authorizedStage = keptOrch ? (data.authorizedStage ?? 'prepare') : null
             await fs.writeFile(sessFile, JSON.stringify(data, null, 2), { mode: 0o600 })
           } catch {}
           await fs.writeFile(path.join(this.dir(t.id), 'execution-events.jsonl'), '', { mode: 0o600 }).catch(() => {})
@@ -533,7 +540,14 @@ export const transcriptionFlowMethods = {
   async applySourceEdit(id, { mode = 'source_edit', chapterId, review } = {}) {
     return this.locked(id, async () => {
       const t = await this.get(id)
-      if (this.active.has(id)) throw new Error('任务正在运行，请等待当前执行结束后再应用核证修补')
+      const active = this.active.get(id)
+      if (active) {
+        throw new Error(
+          active.kind === 'retryStuckPages'
+            ? '面板正在执行卡住页重试，请调用 document_pipeline(action="run", stage="transcribe") 等待重试结束后再应用核证修补'
+            : '任务正在运行，请等待当前执行结束后再应用核证修补',
+        )
+      }
       if (t.legacy) throw new Error('旧项目归档记录保持只读')
       const normalizedChapter = String(chapterId ?? review?.chapter ?? '').replace(/^chapter_(\d{3,6})$/, '$1')
       if (!/^\d{3,6}$/.test(normalizedChapter)) throw new Error('请提供有效的章节编号 chapterId（如 "005"）')

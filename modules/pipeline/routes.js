@@ -19,6 +19,19 @@ import {
   setCloudPairingEnabled,
   readCloudRecoveryRecord,
 } from './sync.js'
+import {
+  cloudPipelineStatus,
+  saveCloudPipelineConfig,
+  testCloudPipelineProvider,
+  setTaskExecutionTarget,
+  dispatchTaskToCloud,
+  syncCloudTaskStatus,
+  stopCloudTask,
+  pullCloudTaskResult,
+  fetchCloudTaskEvents,
+  fetchCloudTaskTrace,
+  proxyCloudTaskStream,
+} from './cloud-pipeline-client.js'
 import { streamFileSha256 } from './hygiene.js'
 import { hash } from './markdown.js'
 import { TaskManager, STAGES } from './tasks.js'
@@ -290,6 +303,84 @@ export function taskRoutes(manager, registerSession) {
       },
     },
 
+    // --- Cloud pipeline execution (optional remote server worker) ---
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/cloud-execution\/status$/,
+      handler: async (_req, res) => send(res, await cloudPipelineStatus(manager)),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/cloud-execution\/config$/,
+      handler: async (req, res) => send(res, await saveCloudPipelineConfig(manager, await payload(req))),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/cloud-execution\/test-provider$/,
+      handler: async (req, res) => send(res, await testCloudPipelineProvider(manager, await payload(req))),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/execution-target$/,
+      handler: async (req, res, _url, m) => {
+        const b = await payload(req)
+        send(res, await setTaskExecutionTarget(manager, m[1], b.executionTarget ?? b.target))
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/dispatch$/,
+      handler: async (req, res, _url, m) => send(res, await dispatchTaskToCloud(manager, m[1], await payload(req))),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/sync$/,
+      handler: async (req, res, _url, m) => {
+        const b = await payload(req).catch(() => ({}))
+        send(res, await syncCloudTaskStatus(manager, m[1], { autoPull: b.autoPull !== false }))
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/stop$/,
+      handler: async (_req, res, _url, m) => send(res, await stopCloudTask(manager, m[1])),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/pull$/,
+      handler: async (_req, res, _url, m) => send(res, await pullCloudTaskResult(manager, m[1])),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/events$/,
+      handler: async (_req, res, url, m) => send(
+        res,
+        await fetchCloudTaskEvents(manager, m[1], {
+          cursor: url.searchParams.has('cursor') ? url.searchParams.get('cursor') : null,
+          role: url.searchParams.get('role') ?? '',
+        }),
+      ),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/stream$/,
+      handler: async (req, res, url, m) => proxyCloudTaskStream(
+        manager,
+        m[1],
+        req,
+        res,
+        { cursor: url.searchParams.has('cursor') ? url.searchParams.get('cursor') : null },
+      ),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/traces\/([^/]+)$/,
+      handler: async (_req, res, _url, m) => send(
+        res,
+        await fetchCloudTaskTrace(manager, m[1], decodeURIComponent(m[2])),
+      ),
+    },
+
     // --- Models, adapters & LinguaGacha service ---
     {
       method: 'GET',
@@ -368,26 +459,39 @@ export function taskRoutes(manager, registerSession) {
       pattern: /^\/pipeline\/tasks$/,
       handler: async (req, res) => {
         const t = await manager.create(await payload(req))
-        if (manager.requireExecutionSessions && !manager.sessionMonitor) {
-          throw new Error('任务已保存，会话服务尚未就绪；恢复后可打开原任务')
+        if (t.executionTarget !== 'cloud') {
+          if (manager.requireExecutionSessions && !manager.sessionMonitor) {
+            throw new Error('任务已保存，会话服务尚未就绪；恢复后可打开原任务')
+          }
+          await manager.sessionMonitor?.ensure(t)
         }
-        await manager.sessionMonitor?.ensure(t)
         send(res, t)
       },
     },
     {
       method: 'GET',
       pattern: /^\/pipeline\/tasks\/([^/]+)$/,
-      handler: async (_req, res, _url, m) => {
-        const t = await manager.get(m[1])
+      handler: async (_req, res, url, m) => {
+        let t = await manager.get(m[1])
+        if (
+          url.searchParams.get('syncCloud') === '1'
+          && t.executionTarget === 'cloud'
+          && t.cloudExecution?.cloudTaskId
+        ) {
+          t = await syncCloudTaskStatus(manager, t.id, { autoPull: true }).catch(() => t)
+        }
         send(res, {
           ...t,
           executionSessions: await manager.sessionMonitor?.status(t.id),
-          transcriptionProgress: await transcriptionProgress(t, manager.dir(t.id)),
+          transcriptionProgress: t.executionTarget === 'cloud' && t.cloudExecution?.transcriptionProgress
+            ? t.cloudExecution.transcriptionProgress
+            : await transcriptionProgress(t, manager.dir(t.id)),
           stuckPages: t.input?.type === 'pdf' ? await manager.listStuckPages(t) : [],
-          reviewFeedback: await reviewFeedback(manager, t).catch(e => ({
-            error: '无法读取审校反馈：' + e.message,
-          })),
+          reviewFeedback: t.executionTarget === 'cloud' && t.cloudExecution?.reviewFeedback
+            ? t.cloudExecution.reviewFeedback
+            : await reviewFeedback(manager, t).catch(e => ({
+                error: '无法读取审校反馈：' + e.message,
+              })),
         })
       },
     },
@@ -425,10 +529,15 @@ export function taskRoutes(manager, registerSession) {
     {
       method: 'POST',
       pattern: /^\/pipeline\/tasks\/([^/]+)\/retry-stuck-pages$/,
-      handler: async (req, res, _url, m) => send(
-        res,
-        await manager.retryStuckPages(m[1], (await payload(req)).workerId),
-      ),
+      handler: async (req, res, _url, m) => {
+        const body = await payload(req)
+        const binding = await manager.sessionMonitor?.status(m[1])
+        const sessionId = body.sessionId ?? binding?.sessions?.orchestrator
+        send(
+          res,
+          await manager.retryStuckPages(m[1], body.workerId, sessionId ? { sessionId } : {}),
+        )
+      },
     },
     {
       method: 'POST',
@@ -473,8 +582,11 @@ export function taskRoutes(manager, registerSession) {
       pattern: /^\/pipeline\/tasks\/([^/]+)\/worker$/,
       handler: async (req, res, _url, m) => {
         const b = await payload(req)
-        if (Array.isArray(b.fallbackIds)) return send(res, await manager.updateFallbacks(m[1], b.fallbackIds))
-        return send(res, await manager.updateWorker(m[1], b.workerId))
+        let out = null
+        if (b.workerId) out = await manager.updateWorker(m[1], b.workerId)
+        if (Array.isArray(b.fallbackIds)) out = await manager.updateFallbacks(m[1], b.fallbackIds)
+        if (!out) out = await manager.updateWorker(m[1], b.workerId)
+        return send(res, out)
       },
     },
     {

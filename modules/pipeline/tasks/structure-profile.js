@@ -51,7 +51,8 @@ export const structureProfileMethods = {
       }
       if (this.active.has(id) || t.state === 'running') throw new Error('任务正在运行，不能更换转写模型')
 
-      const choice = await this.requireModel(parseModelChoice(workerId))
+      const needsVision = t.input?.type === 'pdf' && t.profile?.transcription_method !== 'text_layer'
+      const choice = await this.requireModel(parseModelChoice(workerId), needsVision ? { images: true } : {})
       const kept = (t.worker.fallbacks ?? []).filter(
         item => !(item.provider === choice.provider && item.model === choice.model),
       )
@@ -75,8 +76,9 @@ export const structureProfileMethods = {
       if (t.legacy) throw new Error('旧项目模型记录保持只读；请接续现有 Markdown 后再配置后续任务')
       if (this.active.has(id)) throw new Error('任务正在运行，不能更换兜底模型')
 
+      const needsVision = t.input?.type === 'pdf' && t.profile?.transcription_method !== 'text_layer'
       const fallbacks = resolveFallbacks(`${t.worker.provider}:${t.worker.model}`, fallbackIds)
-      for (const f of fallbacks) await this.requireModel(f)
+      for (const f of fallbacks) await this.requireModel(f, needsVision ? { images: true } : {})
       if (fallbacks.length) t.worker.fallbacks = fallbacks
       else delete t.worker.fallbacks
       if (t.transcriptionPlan) {
@@ -154,6 +156,9 @@ export const structureProfileMethods = {
 
     const orchestratorEffort = typeof choices.orchestratorEffort === 'string' ? choices.orchestratorEffort : ''
     if (choices.orchestratorModel) {
+      if (phase !== 'delivery' && isAgyCliModel(choices.orchestratorModel)) {
+        throw new Error('Antigravity CLI 模型仅用于审校阶段，请选择 DSH 编排模型')
+      }
       await this.requireModel({
         ...splitModel(choices.orchestratorModel),
         ...(orchestratorEffort ? { reasoningEffort: orchestratorEffort } : {}),
@@ -164,6 +169,9 @@ export const structureProfileMethods = {
       if (!choices.workerId) throw new Error('请选择转写模型')
       if (choices.workerId !== `${previous.worker.provider}:${previous.worker.model}`) {
         await this.updateWorker(id, choices.workerId)
+      } else {
+        const needsVision = previous.profile?.transcription_method !== 'text_layer'
+        await this.requireModel(parseModelChoice(choices.workerId), needsVision ? { images: true } : {})
       }
       if (choices.fallbackIds) await this.updateFallbacks(id, choices.fallbackIds)
     }

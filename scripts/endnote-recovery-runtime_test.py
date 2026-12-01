@@ -433,6 +433,298 @@ class EndnoteRecoveryTests(unittest.TestCase):
                 hashlib.sha256((book / 'ai_convert/edits/notes/chapter_005.json').read_bytes()).hexdigest(),
             )
 
+    def test_part_hierarchy_expansion_and_endnote_section_mapping(self):
+        import importlib.util
+        import fitz
+
+        dp_path = RUNTIME.parents[3] / 'document_pipeline.py'
+        spec = importlib.util.spec_from_file_location('document_pipeline_mod', dp_path)
+        dp_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dp_mod)
+
+        re_path = Path(__file__).resolve().parents[1] / 'runtime' / 'resolve_endnotes.py'
+        re_spec = importlib.util.spec_from_file_location('resolve_endnotes_mod', re_path)
+        re_mod = importlib.util.module_from_spec(re_spec)
+        re_spec.loader.exec_module(re_mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            doc_dir = Path(tmp)
+            pdf_path = doc_dir / 'source.pdf'
+            doc = fitz.open()
+            for _ in range(16):
+                doc.new_page(width=500, height=750)
+            # Page 12: NOTES start (Introduction + PART 1)
+            doc[11].insert_text((60, 22), 'NOTES TO PAGES 1-10', fontsize=10)
+            doc[11].insert_text((60, 120), 'INTRODUCTION', fontsize=14)
+            doc[11].insert_text((60, 150), '1. Martin Heidegger, Sein und Zeit (1927), p. 1.', fontsize=11)
+            doc[11].insert_text((60, 420), 'PART 1: THE BREAKTHROUGH', fontsize=14)
+            doc[11].insert_text((60, 450), '1. Part intro note.', fontsize=11)
+            # Page 13: PART 1 cont + I: Phenomenological + 2. Dilthey Draft (1924)
+            doc[12].insert_text((60, 22), 'NOTES TO PAGES 11-40', fontsize=10)
+            doc[12].insert_text((60, 80), '2. Second part intro note.', fontsize=11)
+            doc[12].insert_text((60, 210), 'I: Phenomenological Beginnings (1915-19)', fontsize=14)
+            doc[12].insert_text((60, 240), '1. Chapter one note.', fontsize=11)
+            doc[12].insert_text((60, 450), '2. The Dilthey Draft: "The Concept of Time" (1924)', fontsize=14)
+            doc[12].insert_text((60, 480), '1. Chapter two note.', fontsize=11)
+            # Page 14: Top-of-page EROTETIC EPILOGUE (y/h ~ 0.078) + APPENDIX B
+            doc[13].insert_text((60, 22), 'NOTES TO PAGES 41-60', fontsize=10)
+            doc[13].insert_text((60, 58), 'EROTETIC EPILOGUE', fontsize=14)
+            doc[13].insert_text((60, 85), '1. Epilogue note.', fontsize=11)
+            doc[13].insert_text((60, 500), 'APPENDIX B: TEACHING ACTIVITIES, 1915-30', fontsize=14)
+            doc[13].insert_text((60, 530), 'I. OCR roman-one note in Appendix B.', fontsize=11)
+            # Page 15: APPENDIX C at top
+            doc[14].insert_text((60, 22), 'NOTES TO PAGES 61-70', fontsize=10)
+            doc[14].insert_text((60, 58), 'APPENDIX C: DOCUMENTARY CHRONOLOGY', fontsize=14)
+            doc[14].insert_text((60, 85), '1. Chronology note.', fontsize=11)
+            # Page 16: Trailing blank verso page at end of NOTES
+            doc.set_toc([
+                [1, 'Introduction', 1],
+                [1, 'PART I', 3],
+                [2, '1. Phenomenological Beginnings', 5],
+                [2, '2. The Dilthey Draft', 7],
+                [1, 'EROTETIC EPILOGUE', 9],
+                [1, 'Appendixes', 10],
+                [1, 'NOTES', 12],
+            ])
+            doc.save(str(pdf_path))
+            doc.close()
+            (doc_dir / 'document_profile.json').write_text(json.dumps({'source_page_map': []}))
+
+            extracted = dp_mod.extract_structure_candidates(doc_dir)['candidates']
+            titles_roles = [(c['title'], c['role_hint'], c['start_page'], c['end_page']) for c in extracted]
+            self.assertEqual(titles_roles, [
+                ('Introduction', 'chapter', 1, 2),
+                ('PART I', 'part', 3, 4),
+                ('1. Phenomenological Beginnings', 'chapter', 5, 6),
+                ('2. The Dilthey Draft', 'chapter', 7, 8),
+                ('EROTETIC EPILOGUE', 'chapter', 9, 9),
+                ('Appendixes', 'chapter', 10, 11),
+                ('NOTES', 'notes', 12, 16),
+            ])
+
+            resolved = re_mod.resolve_endnotes(str(pdf_path), extracted)
+            by_title = {c['title']: c.get('note_pages') for c in resolved}
+            self.assertEqual(by_title['Introduction'], [12, 12])
+            self.assertEqual(by_title['PART I'], [12, 13])
+            self.assertEqual(by_title['1. Phenomenological Beginnings'], [13, 13])
+            self.assertEqual(by_title['2. The Dilthey Draft'], [13, 13])
+            self.assertEqual(by_title['EROTETIC EPILOGUE'], [14, 14])
+            self.assertEqual(by_title['Appendixes'], [14, 15])
+
+    def test_edition_year_superscripts_preserved_and_reverted_when_misanchored(self):
+        import page_json_schema as pjs
+        import verify_output as vo
+        import postprocess_footnotes as pf
+
+        page = {
+            'schema_version': 2,
+            'book_page': 582,
+            'chapter_id': '012',
+            'mode': 'vision',
+            'reason_fallback': None,
+            'regions': ['body'],
+            'paragraphs': [
+                {
+                    'pid': 'p582_1',
+                    'kind': 'body',
+                    'text': 'Tübingen: Mohr, ²1928; Frankfurt: Klostermann, 1929,[^4]1973; claim[^1].',
+                    'markers': [
+                        {'anchor': '[^4]', 'kind': 'endnote_num', 'raw_glyph': '⁴'},
+                        {'anchor': '[^1]', 'kind': 'endnote_num', 'raw_glyph': '¹'},
+                    ],
+                    'continues_from_prev': False,
+                    'continues_to_next': False,
+                },
+            ],
+            'notes_definitions': [],
+            'metadata': {'header_removed': None, 'issues': []},
+        }
+        fixes = pjs.normalize_body_page(page)
+        self.assertTrue(any('reverted edition-year anchor' in f for f in fixes))
+        self.assertEqual(
+            page['paragraphs'][0]['text'],
+            'Tübingen: Mohr, ²1928; Frankfurt: Klostermann, 1929,⁴1973; claim[^1].',
+        )
+        self.assertEqual([m['anchor'] for m in page['paragraphs'][0]['markers']], ['[^1]'])
+
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as tf:
+            json.dump(page, tf, ensure_ascii=False)
+            tmp_name = tf.name
+        try:
+            ok, errs = verify.verify_body_page(tmp_name, '012')
+            self.assertTrue(ok, errs)
+        finally:
+            Path(tmp_name).unlink(missing_ok=True)
+
+        pf_fixes = pf.fix_bare_superscripts(page)
+        self.assertEqual(pf_fixes, [])
+        with tempfile.NamedTemporaryFile('w', suffix='.md', delete=False) as mf:
+            mf.write('# Bibliography\n\n(²1928), 1963, ²1983, ³1990.\n')
+            md_name = mf.name
+        try:
+            md_issues = vo.check_file(md_name)
+            self.assertFalse(any(k == 'bare_superscript' for k, _ in md_issues), md_issues)
+        finally:
+            Path(md_name).unlink(missing_ok=True)
+
+    def test_concurrent_notes_merge_and_reconcile_per_page_latest(self):
+        import bounded_chapter as bc
+        import gate_check as gc
+        import mechanical_repairs as mr
+        import note_adoption as na
+
+        with tempfile.TemporaryDirectory() as tmp:
+            delivery = Path(tmp) / 'chapter_006'
+            book = delivery / 'selected/book'
+            att529 = delivery / 'attempts/page_529_round_1/book'
+            att530 = delivery / 'attempts/page_530_round_1/book'
+            for root in (book, att529, att530):
+                (root / 'ai_convert/edits/notes').mkdir(parents=True)
+                (root / 'ai_convert/edits/body').mkdir(parents=True)
+
+            n529 = {
+                'schema_version': 2, 'chapter_id': '006',
+                'definitions': [
+                    {'anchor': '[^1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Note one.', 'source_page': 529, 'anchor_page': None},
+                    {'anchor': '[^2]', 'kind': 'endnote_num', 'displayed_number': '2', 'text': 'Note two.', 'source_page': 529, 'anchor_page': None},
+                ],
+                'issues': ['p529 ok'],
+            }
+            n530 = {
+                'schema_version': 2, 'chapter_id': '006',
+                'definitions': [
+                    {'anchor': '[^3]', 'kind': 'endnote_num', 'displayed_number': '3', 'text': 'Note three.', 'source_page': 530, 'anchor_page': None},
+                ],
+                'issues': ['p530 ok'],
+            }
+            t529 = json.dumps(n529, ensure_ascii=False, indent=2) + '\n'
+            t530 = json.dumps(n530, ensure_ascii=False, indent=2) + '\n'
+            h529 = hashlib.sha256(t529.encode()).hexdigest()
+            h530 = hashlib.sha256(t530.encode()).hexdigest()
+            (att529 / 'ai_convert/edits/notes/chapter_006.json').write_text(t529, encoding='utf-8')
+            (att530 / 'ai_convert/edits/notes/chapter_006.json').write_text(t530, encoding='utf-8')
+            (att529 / 'ai_convert/worker_audit.jsonl').write_text(
+                json.dumps({'task': 'notes', 'status': 'ok', 'chapter': '006', 'pages': [529], 'notes_sha256': h529}) + '\n',
+                encoding='utf-8',
+            )
+            (att530 / 'ai_convert/worker_audit.jsonl').write_text(
+                json.dumps({'task': 'notes', 'status': 'ok', 'chapter': '006', 'pages': [530], 'notes_sha256': h530}) + '\n',
+                encoding='utf-8',
+            )
+
+            # 1. Forward path: merge_attempt merges concurrent sibling note pages cleanly
+            bc.merge_attempt(book, att529, '006', 529)
+            bc.merge_attempt(book, att530, '006', 530)
+            merged_path = book / 'ai_convert/edits/notes/chapter_006.json'
+            merged = json.loads(merged_path.read_text(encoding='utf-8'))
+            self.assertEqual([d['anchor'] for d in merged['definitions']], ['[^1]', '[^2]', '[^3]'])
+            self.assertEqual(gc.accepted_hashes(book)[1]['006'], hashlib.sha256(merged_path.read_bytes()).hexdigest())
+
+            # 2. Forged definition must be rejected by valid_merge_receipt
+            forged = dict(merged, definitions=merged['definitions'] + [
+                {'anchor': '[^99]', 'kind': 'endnote_num', 'displayed_number': '99', 'text': 'Forged.', 'source_page': 530, 'anchor_page': None}
+            ])
+            forged_text = json.dumps(forged, ensure_ascii=False, indent=2) + '\n'
+            self.assertFalse(na.valid_merge_receipt({
+                'task': 'merged_notes_attempts',
+                'input_policy': 'merged_notes_attempts_v1',
+                'chapter': '006',
+                'notes_before_json': t530,
+                'notes_after_json': forged_text,
+                'notes_sha256': hashlib.sha256(forged_text.encode()).hexdigest(),
+                'sources': [{'sha256': h529}, {'sha256': h530}],
+            }, h530, book, {h529, h530}))
+
+        # 3. Retroactive recovery must respect per-page latest round (never resurrecting removed round-1 foreign notes)
+        with tempfile.TemporaryDirectory() as tmp:
+            delivery = Path(tmp) / 'chapter_011'
+            book = delivery / 'selected/book'
+            att1 = delivery / 'attempts/page_548_round_1/book'
+            att2 = delivery / 'attempts/page_548_round_2/book'
+            for root in (book, att1, att2):
+                (root / 'ai_convert/edits/notes').mkdir(parents=True)
+            r1 = {'schema_version': 2, 'chapter_id': '011', 'definitions': [
+                {'anchor': '[^24]', 'kind': 'endnote_num', 'displayed_number': '24', 'text': 'Foreign prev ch.', 'source_page': 548, 'anchor_page': None},
+                {'anchor': '[^1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Real note.', 'source_page': 548, 'anchor_page': None},
+            ]}
+            r2 = {'schema_version': 2, 'chapter_id': '011', 'definitions': [
+                {'anchor': '[^1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Real note.', 'source_page': 548, 'anchor_page': None},
+            ]}
+            t1, t2 = json.dumps(r1, indent=2) + '\n', json.dumps(r2, indent=2) + '\n'
+            h1, h2 = hashlib.sha256(t1.encode()).hexdigest(), hashlib.sha256(t2.encode()).hexdigest()
+            (att1 / 'ai_convert/edits/notes/chapter_011.json').write_text(t1, encoding='utf-8')
+            (att2 / 'ai_convert/edits/notes/chapter_011.json').write_text(t2, encoding='utf-8')
+            (book / 'ai_convert/edits/notes/chapter_011.json').write_text(t2, encoding='utf-8')
+            (book / 'ai_convert/worker_audit.jsonl').write_text(
+                json.dumps({'task': 'notes', 'status': 'ok', 'chapter': '011', 'pages': [548], 'notes_sha256': h1}) + '\n'
+                + json.dumps({'task': 'notes', 'status': 'ok', 'chapter': '011', 'pages': [548], 'notes_sha256': h2}) + '\n',
+                encoding='utf-8',
+            )
+            self.assertFalse(mr._reconcile_notes_attempts(book, '011'))
+            self.assertEqual([d['anchor'] for d in json.loads((book / 'ai_convert/edits/notes/chapter_011.json').read_text())['definitions']], ['[^1]'])
+
+    def test_remove_definition_and_section_rekey_with_marker_scope(self):
+        import gate_check as gc
+        import marker_evidence as me
+        import source_checked_edit as sce
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp) / 'chapter_019/selected/book'
+            (book / 'ai_convert/edits/body').mkdir(parents=True)
+            (book / 'ai_convert/edits/notes').mkdir(parents=True)
+            (book / 'ai_convert/page_images').mkdir(parents=True)
+            (book / 'ai_convert/book_analysis.json').write_text(json.dumps({'note_numbering': 'per_chapter'}))
+            (book / 'ai_convert/chapters.json').write_text(json.dumps([
+                {'id': '019', 'start_page': 476, 'end_page': 492, 'note_pages': [566, 578]}
+            ]))
+            for p in (476, 492, 566, 578):
+                (book / f'ai_convert/page_images/page_{p:03d}.png').write_bytes(f'img-{p}'.encode())
+            rows = []
+            for p, title in ((476, 'Appendix B[^1].'), (492, 'Appendix C[^1].')):
+                body = {'book_page': p, 'paragraphs': [{
+                    'pid': f'p{p}_1', 'kind': 'body', 'text': title,
+                    'markers': [{'anchor': '[^1]', 'kind': 'endnote_num', 'raw_glyph': '¹'}],
+                    'continues_from_prev': False, 'continues_to_next': False,
+                }]}
+                raw = json.dumps(body, indent=2) + '\n'
+                (book / f'ai_convert/edits/body/page_{p:03d}.json').write_text(raw)
+                rows.append({'task': 'body', 'status': 'ok', 'chapter': '019', 'pages': [p],
+                             'input_policy': 'image_first_no_ocr_v1',
+                             'body_hashes': {f'page_{p:03d}.json': hashlib.sha256(raw.encode()).hexdigest()}})
+            notes_init = {'schema_version': 2, 'chapter_id': '019', 'definitions': [
+                {'anchor': '[^1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Note B1.', 'source_page': 566, 'anchor_page': None},
+                {'anchor': '[^99]', 'kind': 'endnote_num', 'displayed_number': '99', 'text': 'Foreign note.', 'source_page': 566, 'anchor_page': None},
+            ]}
+            nraw = json.dumps(notes_init, indent=2) + '\n'
+            npath = book / 'ai_convert/edits/notes/chapter_019.json'
+            npath.write_text(nraw)
+            rows.append({'task': 'notes', 'status': 'ok', 'chapter': '019', 'pages': [566],
+                         'notes_sha256': hashlib.sha256(nraw.encode()).hexdigest()})
+            (book / 'ai_convert/worker_audit.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in rows))
+
+            # 1. remove_definition blocks referenced anchor and deletes unreferenced foreign anchor
+            with self.assertRaisesRegex(ValueError, 'definition_is_referenced'):
+                sce.apply(book, {'chapter': '019', 'type': 'remove_definition', 'anchor': '[^1]', 'source_page': 566,
+                                 'status': 'source_checked_not_yet_applied', 'basis': 'ref check'})
+            sce.apply(book, {'chapter': '019', 'type': 'remove_definition', 'anchor': '[^99]', 'source_page': 566,
+                             'status': 'source_checked_not_yet_applied', 'basis': 'foreign note on shared page'})
+            self.assertEqual([d['anchor'] for d in json.loads(npath.read_text())['definitions']], ['[^1]'])
+
+            # 2. rekey_body_markers + rekey_section_notes clear repeated_printed_label across sections
+            sce.apply(book, {'chapter': '019', 'type': 'rekey_body_markers', 'page': 476, 'prefix': 'B',
+                             'status': 'source_checked_not_yet_applied', 'basis': 'Appendix B prefix'})
+            sce.apply(book, {'chapter': '019', 'type': 'rekey_body_markers', 'page': 492, 'prefix': 'C',
+                             'status': 'source_checked_not_yet_applied', 'basis': 'Appendix C prefix'})
+            sce.apply(book, {'chapter': '019', 'type': 'rekey_section_notes', 'source_pages': [566, 578],
+                             'definitions': [
+                                 {'anchor': '[^B1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Note B1.', 'source_page': 566, 'anchor_page': None},
+                                 {'anchor': '[^C1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Note C1.', 'source_page': 578, 'anchor_page': None},
+                             ],
+                             'status': 'source_checked_not_yet_applied', 'basis': 'section-scoped appendix notes'})
+            self.assertEqual(gc.accepted_hashes(book)[1]['019'], hashlib.sha256(npath.read_bytes()).hexdigest())
+            report = me.review_chapter(book, '019', persist=False)
+            self.assertEqual(report['status'], 'clear', report['conflicts'])
+
 
 if __name__ == '__main__':
     unittest.main()

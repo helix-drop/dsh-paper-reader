@@ -43,6 +43,8 @@ with (folder / '.lock').open('a') as lock:
         row = note_continuation.apply(book, review)
     else:
         row = source_checked_edit.apply(book, review)
+    if hasattr(b, 'refresh_prescan_if_needed'):
+        b.refresh_prescan_if_needed(book, str(args.chapter), jobs, state, state_path)
     report = b.export_result(book, str(args.chapter), jobs, folder, state)
 
 print(json.dumps({

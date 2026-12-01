@@ -356,6 +356,7 @@ function renderPipelineTaskDrawers(ctx) {
                         'select',
                         { style: { width: '85px', fontSize: '11px', padding: '4px' }, value: ch.role_hint ?? 'chapter', onChange: e => updateChapter(idx, 'role_hint', e.target.value) },
                         h('option', { value: 'front_matter' }, '前言'),
+                        h('option', { value: 'part' }, '分部'),
                         h('option', { value: 'chapter' }, '正文'),
                         h('option', { value: 'notes' }, '注释'),
                         h('option', { value: 'back_matter' }, '附录')
@@ -530,61 +531,78 @@ function renderPipelineTaskDrawers(ctx) {
       h(
         'div',
         { className: 'rr-modelCard rr-transcriptionCard' },
-        h('h3', null, '转写 worker'),
-        h('p', { className: 'rr-currentModel' }, '当前：' + task.worker.model),
-        h('p', { className: 'rr-pipelineNote' }, '主模型失败后依次尝试兜底模型，全部失败才 OCR 抄写。'),
         h(
-          'label',
-          null,
-          '选择转写模型',
-          h(
-            'select',
-            {
-              'aria-label': '选择转写模型',
-              value: workerChoice,
-              onChange: e => {
-                const value = e.target.value
-                setWorkerChoice(value)
-                if (value === fallback1) setFallback1('')
-                if (value === fallback2) setFallback2('')
-              },
-              disabled: busy || task.state === 'running',
+          'div',
+          { className: 'rr-modelCardHead' },
+          h('h3', null, '转写引擎 · Vision Worker'),
+          h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层' : '视觉输入')
+        ),
+        h(
+          'div',
+          { className: 'rr-modelStatusPill' },
+          '当前主模型：' + (task.worker.provider && task.worker.provider !== 'not_required' ? `${task.worker.provider} / ${task.worker.model}` : task.worker.model) +
+            ((task.worker.fallbacks ?? []).length ? ' · 兜底：' + task.worker.fallbacks.map(f => f.model).join(' → ') : ' · 未设兜底')
+        ),
+        h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '主模型失败后依次尝试兜底模型，全部失败才进入 OCR 抄写兜底。'),
+        h(
+          'div',
+          { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '主转写模型'),
+          h(ProviderModelSelect, {
+            ariaLabel: '选择转写模型',
+            options: transcriptionModels,
+            value: workerChoice,
+            onChange: value => {
+              setWorkerChoice(value)
+              if (value === fallback1) setFallback1('')
+              if (value === fallback2) setFallback2('')
             },
-            h('option', { value: '' }, '请选择模型'),
-            transcriptionModels.map(m => h('option', { key: m.id, value: m.id, disabled: m.disabled }, m.name))
-          )
+            emptyLabel: '请选择供应商',
+            modelPlaceholder: '请先选择供应商',
+            disabled: busy || !!task.legacy || task.state === 'running',
+            compact: true,
+          })
         ),
         h(
-          'label',
-          null,
-          '兜底模型 1',
-          h(
-            'select',
-            { 'aria-label': '兜底模型 1', value: fallback1, onChange: e => setFallback1(e.target.value), disabled: busy || !!task.legacy || task.state === 'running' },
-            h('option', { value: '' }, '不使用'),
-            fallbackOptions(fallback1, fallback2).map(m => h('option', { key: m.id, value: m.id, disabled: m.disabled }, m.name))
-          )
+          'div',
+          { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '兜底模型 1'),
+          h(ProviderModelSelect, {
+            ariaLabel: '兜底模型 1',
+            options: fallbackOptions(fallback1, fallback2),
+            value: fallback1,
+            onChange: setFallback1,
+            emptyLabel: '不使用',
+            modelPlaceholder: '不使用',
+            disabled: busy || !!task.legacy || task.state === 'running',
+            compact: true,
+          })
         ),
         h(
-          'label',
-          null,
-          '兜底模型 2',
-          h(
-            'select',
-            { 'aria-label': '兜底模型 2', value: fallback2, onChange: e => setFallback2(e.target.value), disabled: busy || !!task.legacy || task.state === 'running' },
-            h('option', { value: '' }, '不使用'),
-            fallbackOptions(fallback2, fallback1).map(m => h('option', { key: m.id, value: m.id, disabled: m.disabled }, m.name))
-          )
+          'div',
+          { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '兜底模型 2'),
+          h(ProviderModelSelect, {
+            ariaLabel: '兜底模型 2',
+            options: fallbackOptions(fallback2, fallback1),
+            value: fallback2,
+            onChange: setFallback2,
+            emptyLabel: '不使用',
+            modelPlaceholder: '不使用',
+            disabled: busy || !!task.legacy || task.state === 'running',
+            compact: true,
+          })
         ),
         ['book', 'collection'].includes(task.kind)
           ? h(
-              'label',
-              null,
-              '整书转写并发度',
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '整书章节并发度'),
               h(
                 'select',
                 {
                   'aria-label': '转写并发度',
+                  className: 'rr-compactEffortSelect',
                   value: task.transcriptionConcurrency ?? 2,
                   onChange: e =>
                     act(async () => {
@@ -601,13 +619,14 @@ function renderPipelineTaskDrawers(ctx) {
           : null,
         ['paper', 'chapter'].includes(task.kind)
           ? h(
-              'label',
-              null,
-              '单篇转写并发度',
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '单篇页面并发度'),
               h(
                 'select',
                 {
                   'aria-label': '单篇转写并发度',
+                  className: 'rr-compactEffortSelect',
                   value: task.pageConcurrency ?? 4,
                   onChange: e =>
                     act(async () => {
@@ -625,106 +644,136 @@ function renderPipelineTaskDrawers(ctx) {
           : null,
         h(
           'div',
-          { className: 'rr-rowActions' },
+          { className: 'rr-rowActions', style: { marginTop: 8 } },
           button(
-            '保存转写模型',
+            '保存转写与兜底配置',
             () =>
               act(async () => {
-                await api('/tasks/' + selected + '/worker', 'POST', { workerId: workerChoice })
-                setMessage('转写模型已保存，继续时确认配置；已有成果与已用预算保留')
+                const fbIds = [fallback1, fallback2].filter(Boolean)
+                await api('/tasks/' + selected + '/worker', 'POST', { workerId: workerChoice, fallbackIds: fbIds })
+                ctx.rememberPrefs?.('transcription', { workerId: workerChoice, fallbackIds: fbIds })
+                setMessage('转写主模型与兜底配置已一并保存；已有成果与已用预算全部保留')
               }),
             'rr-buttonPrimary',
             { disabled: busy || !!task.legacy || task.state === 'running' || !workerChoice }
-          ),
-          button(
-            '保存兜底模型',
-            () =>
-              act(async () => {
-                await api('/tasks/' + selected + '/worker', 'POST', { fallbackIds: [fallback1, fallback2].filter(Boolean) })
-                setMessage('兜底模型已保存，主模型与已用预算不变')
-              }),
-            'rr-buttonQuiet',
-            { disabled: busy || !!task.legacy || task.state === 'running' }
           )
         )
       ),
       h(
         'div',
         { className: 'rr-modelCard' },
-        h('h3', null, '编排者 · DSH'),
         h(
-          'label',
-          null,
-          '会话模型',
-          h(
-            'select',
-            {
-              'aria-label': '编排者模型',
-              disabled: busy || task.state === 'running',
-              value: modelKey,
-              onChange: e => {
-                setModelKey(e.target.value)
-                setOrchestratorEffort('')
-              },
-            },
-            h('option', { value: '' }, '沿用 DSH 当前选择'),
-            models.map(m => h('option', { key: m.key, value: m.key }, m.name))
-          )
+          'div',
+          { className: 'rr-modelCardHead' },
+          h('h3', null, '编排者 · DSH Session'),
+          h('span', { className: 'rr-dialogSectionHint' }, '转写与翻译阶段会话')
         ),
         h(
-          'label',
-          null,
-          '编排者思考强度',
+          'div',
+          { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '会话编排模型'),
+          h(ProviderModelSelect, {
+            ariaLabel: '编排者模型',
+            options: ctx.dshModels ?? models,
+            value: modelKey,
+            onChange: val => {
+              setModelKey(val)
+              setOrchestratorEffort('')
+            },
+            emptyLabel: '沿用 DSH 当前选择',
+            modelPlaceholder: '沿用当前选择',
+            disabled: busy || task.state === 'running',
+            compact: true,
+          })
+        ),
+        h(
+          'div',
+          { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '编排者思考强度'),
           h(
             'select',
             {
               'aria-label': '编排者思考强度',
+              className: 'rr-compactEffortSelect',
               value: orchestratorEffort,
               onChange: e => setOrchestratorEffort(e.target.value),
-              disabled: busy || task?.state === 'running' || !(models.find(m => m.key === modelKey)?.reasoning?.efforts?.length),
+              disabled: busy || task?.state === 'running' || !((ctx.dshModels ?? models).find(m => m.key === modelKey)?.reasoning?.efforts?.length),
             },
-            [{ id: '', name: '沿用会话当前档位' }, ...(models.find(m => m.key === modelKey)?.reasoning?.efforts ?? [])].map(e => h('option', { key: e.id, value: e.id }, e.name ?? e.id))
+            [{ id: '', name: '沿用默认档位' }, ...((ctx.dshModels ?? models).find(m => m.key === modelKey)?.reasoning?.efforts ?? [])].map(e => h('option', { key: e.id, value: e.id }, e.name ?? e.id))
           )
         ),
-        button('打开编排检查', () => launch('inspect'), 'rr-buttonQuiet', { disabled: busy || !environment?.guardEnabled })
+        h(
+          'div',
+          { className: 'rr-rowActions' },
+          modelKey
+            ? button(
+                '记忆为默认编排模型',
+                () => {
+                  const targetGroup = ['glossary', 'lgProject', 'translate', 'translationCheck'].includes(task.stage) ? 'translation' : 'transcription'
+                  ctx.rememberPrefs?.(targetGroup, { orchestratorModel: modelKey, orchestratorEffort })
+                  setMessage('已记忆为后续阶段的默认编排模型配置')
+                },
+                'rr-buttonPrimary',
+                { disabled: busy || task.state === 'running' }
+              )
+            : null,
+          button('打开编排检查', () => launch('inspect'), 'rr-buttonQuiet', { disabled: busy || !environment?.guardEnabled })
+        )
       ),
       h(
         'div',
         { className: 'rr-modelCard' },
-        h('h3', null, '翻译 worker · LinguaGacha'),
-        task.translationModel ? h('p', { className: 'rr-pipelineNote' }, `${task.translationModel.name} · 并发 ${task.translationModel.threshold?.concurrency_limit ?? 4} · 凭证由 DSH 管理`) : null,
         h(
-          'label',
-          null,
-          '切换翻译模型通道',
-          h(
-            'select',
-            {
-              'aria-label': '切换翻译模型通道',
-              defaultValue: '',
-              onChange: e => {
-                const val = e.target.value
-                if (val)
-                  act(async () => {
-                    const res = await api('/translation-model', 'POST', { profile: val })
-                    setLinguaSettings(await api('/translation-service'))
-                    setMessage(res.message)
-                    refresh()
-                  })
-              },
-            },
-            h('option', { value: '' }, '保持当前：' + (linguaSettings?.model?.name || '沿用默认')),
-            models.map(m => h('option', { key: m.key, value: m.key }, m.name))
-          )
+          'div',
+          { className: 'rr-modelCardHead' },
+          h('h3', null, '翻译通道 · LinguaGacha'),
+          h('span', { className: 'rr-dialogCapabilityTag' }, 'DSH 网关托管')
         ),
         h(
-          'label',
-          null,
-          '术语与翻译并发度',
+          'div',
+          { className: 'rr-modelStatusPill' },
+          linguaSettings?.model
+            ? `当前通道：${linguaSettings.model.name} · 并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 4} 块`
+            : task.phaseApproval?.translationModel?.name
+              ? `阶段确认：${task.phaseApproval.translationModel.name}`
+              : '正在读取 LinguaGacha 通道配置…'
+        ),
+        linguaSettings?.model?.staleSelectionFallback
+          ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, linguaSettings.message)
+          : null,
+        h(
+          'div',
+          { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '切换术语与翻译模型通道'),
+          h(ProviderModelSelect, {
+            ariaLabel: '切换翻译模型通道',
+            options: ctx.dshModels ?? models,
+            value: linguaSettings?.model?.model || '',
+            onChange: val => {
+              if (!val || val === linguaSettings?.model?.model) return
+              act(async () => {
+                const res = await api('/translation-model', 'POST', { profile: val })
+                setLinguaSettings(await api('/translation-service'))
+                ctx.rememberPrefs?.('translation', { translationProfile: val })
+                setMessage(res.message)
+                refresh()
+              })
+            },
+            emptyLabel: '请选择供应商',
+            modelPlaceholder: '请先选择供应商',
+            disabled: busy || task.state === 'running',
+            compact: true,
+          })
+        ),
+        h(
+          'div',
+          { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '术语与翻译并发度'),
           h(
             'select',
             {
               'aria-label': '术语与翻译并发度',
+              className: 'rr-compactEffortSelect',
               value: linguaSettings?.model?.threshold?.concurrency_limit ?? '',
               disabled: busy || !linguaSettings || task.state === 'running',
               onChange: e =>
@@ -732,7 +781,7 @@ function renderPipelineTaskDrawers(ctx) {
                   const val = Number(e.target.value)
                   const res = await api('/translation-concurrency', 'POST', { concurrency: val })
                   setLinguaSettings(await api('/translation-service'))
-                  setMessage(res.message)
+                  setMessage(`翻译并发度已更新为 ${res.concurrency ?? val} 块并行`)
                   refresh()
                 }),
             },
@@ -743,138 +792,181 @@ function renderPipelineTaskDrawers(ctx) {
             h('option', { value: 8 }, '8 块并行')
           )
         ),
-        button(
-          '检查 CLI 配置',
-          () =>
-            act(async () => {
-              const service = await api('/translation-service')
-              setLinguaSettings(service)
-              setMessage('LinguaGacha ' + service.version + ' · ' + service.model.name + '（并发度 ' + service.model.threshold.concurrency_limit + '） · 凭证由 DSH 管理，连接以实际请求为准')
-            }),
-          'rr-buttonQuiet'
+        h(
+          'div',
+          { className: 'rr-rowActions' },
+          button(
+            '刷新 CLI 状态',
+            () =>
+              act(async () => {
+                const service = await api('/translation-service')
+                setLinguaSettings(service)
+                setMessage('LinguaGacha ' + service.version + ' · ' + service.model.name + '（并发度 ' + service.model.threshold.concurrency_limit + '） · 凭证由 DSH 管理')
+              }),
+            'rr-buttonQuiet'
+          )
         ),
         h(
-          'label',
-          null,
-          '导入映射对应的原 PDF',
-          h(
-            'select',
-            { 'aria-label': '导入映射对应的原 PDF', value: sourceMapPdfId, onChange: e => setSourceMapPdfId(e.target.value) },
-            h('option', { value: '' }, '沿用映射中的 PDF 位置'),
-            (catalog.sources ?? []).filter(s => s.type === 'pdf').map(s => h('option', { key: s.id, value: s.id }, s.displayName ?? s.name))
-          )
-        ),
-        ['original', 'translation'].map(view =>
+          'details',
+          { className: 'rr-drawerSubTools' },
+          h('summary', null, '高级导入工具（外部译文与来源映射）'),
           h(
             'label',
-            { key: view, className: 'rr-button rr-buttonQuiet' },
-            view === 'original' ? '导入原文来源映射' : '导入译文来源映射',
-            h('input', {
-              hidden: true,
-              type: 'file',
-              accept: '.json',
-              disabled: busy || !!task.legacy || task.state === 'running',
-              onChange: e => {
-                const file = e.target.files?.[0]
-                if (file)
-                  act(async () => {
-                    await api('/tasks/' + selected + '/source-map?view=' + view + (sourceMapPdfId ? '&pdfSourceId=' + encodeURIComponent(sourceMapPdfId) : ''), 'POST', JSON.parse(await file.text()))
-                    setMessage('来源映射已核验，请重新执行译文校验。')
-                  })
-                e.target.value = ''
-              },
-            })
-          )
-        ),
-        button('导入对应译文', () => translationRef.current?.click(), 'rr-buttonQuiet'),
-        h('input', {
-          hidden: true,
-          type: 'file',
-          accept: '.md,.markdown',
-          ref: translationRef,
-          onChange: e => {
-            const file = e.target.files?.[0]
-            if (file) act(() => api('/tasks/' + selected + '/translation', 'POST', file))
-            e.target.value = ''
-          },
-        })
+            null,
+            '导入映射对应的原 PDF',
+            h(
+              'select',
+              { 'aria-label': '导入映射对应的原 PDF', value: sourceMapPdfId, onChange: e => setSourceMapPdfId(e.target.value) },
+              h('option', { value: '' }, '沿用映射中的 PDF 位置'),
+              (catalog.sources ?? []).filter(s => s.type === 'pdf').map(s => h('option', { key: s.id, value: s.id }, s.displayName ?? s.name))
+            )
+          ),
+          h(
+            'div',
+            { className: 'rr-rowActions', style: { flexWrap: 'wrap', marginTop: 6 } },
+            ['original', 'translation'].map(view =>
+              h(
+                'label',
+                { key: view, className: 'rr-button rr-buttonQuiet' },
+                view === 'original' ? '导入原文来源映射' : '导入译文来源映射',
+                h('input', {
+                  hidden: true,
+                  type: 'file',
+                  accept: '.json',
+                  disabled: busy || !!task.legacy || task.state === 'running',
+                  onChange: e => {
+                    const file = e.target.files?.[0]
+                    if (file)
+                      act(async () => {
+                        await api('/tasks/' + selected + '/source-map?view=' + view + (sourceMapPdfId ? '&pdfSourceId=' + encodeURIComponent(sourceMapPdfId) : ''), 'POST', JSON.parse(await file.text()))
+                        setMessage('来源映射已核验，请重新执行译文校验。')
+                      })
+                    e.target.value = ''
+                  },
+                })
+              )
+            ),
+            button('导入对应译文', () => translationRef.current?.click(), 'rr-buttonQuiet')
+          ),
+          h('input', {
+            hidden: true,
+            type: 'file',
+            accept: '.md,.markdown',
+            ref: translationRef,
+            onChange: e => {
+              const file = e.target.files?.[0]
+              if (file) act(() => api('/tasks/' + selected + '/translation', 'POST', file))
+              e.target.value = ''
+            },
+          })
+        )
       ),
       h(
         'div',
         { className: 'rr-modelCard' },
-        h('h3', null, '审校配置 · DSH / CLI'),
-        h('p', { className: 'rr-pipelineNote' }, '更换审校模型或上下文过长时，先停止当前审校，确认新模型后将以全新会话接续，已通过校验的分包全部保留。'),
-        button('更换模型并新会话续审', resumeWithAntigravity, 'rr-buttonQuiet', { disabled: busy || task.state === 'running' || !translationDone || reviewDone || deliveryDone || !!task.legacy }),
-        reviewDone && !deliveryDone && !task.legacy
-          ? button('补充重审', startSupplementalReview, 'rr-buttonQuiet', {
-              disabled: busy || task.state === 'running',
-              title: '基于当前最新原文与译文开启新一轮审校（可选重点核查说明），完成后重新生成发布清单',
-            })
-          : null,
-        h('p', { className: 'rr-currentModel' }, '当前分包 Worker：' + (task?.reviewConfig?.workerModel === 'inherit' ? '继承审校编排模型' : task?.reviewConfig?.workerModel ?? '未选择')),
         h(
-          'label',
-          null,
-          '选择分包审校 Worker',
-          h(
-            'select',
-            {
-              'aria-label': '选择分包审校 Worker',
-              value: reviewWorkerChoice,
-              onChange: e => setReviewWorkerChoice(e.target.value),
-              disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
-            },
-            [{ id: 'inherit', name: '继承审校编排模型' }, ...models.map(m => ({ id: m.key, name: m.name }))].map(w => h('option', { key: w.id, value: w.id }, w.name))
-          )
+          'div',
+          { className: 'rr-modelCardHead' },
+          h('h3', null, '审校配置 · DSH / CLI'),
+          h('span', { className: 'rr-dialogSectionHint' }, '第三阶段分包审校')
+        ),
+        h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '更换审校模型或上下文过长时，先停止当前审校，确认新模型后将以全新会话接续，已通过校验的分包全部保留。'),
+        h(
+          'div',
+          { className: 'rr-modelStatusPill' },
+          '当前分包 Worker：' + (task?.reviewConfig?.workerModel === 'inherit' ? '继承审校编排模型' : task?.reviewConfig?.workerModel ?? '未选择')
         ),
         h(
-          'label',
-          null,
-          '审校编排者模型',
-          h(
-            'select',
-            {
-              'aria-label': '审校编排者模型',
-              value: reviewOrchestratorChoice,
-              onChange: e => {
-                setReviewOrchestratorChoice(e.target.value)
-                setReviewEffortChoice('')
-              },
-              disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+          'div',
+          { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '审校编排者模型'),
+          h(ProviderModelSelect, {
+            ariaLabel: '审校编排者模型',
+            options: models,
+            value: reviewOrchestratorChoice,
+            onChange: val => {
+              setReviewOrchestratorChoice(val)
+              setReviewEffortChoice('')
+              const nextIsAgy = (val || '').startsWith('agy/')
+              if (!nextIsAgy) {
+                if (reviewWorkerChoice !== 'inherit') setReviewWorkerChoice('inherit')
+              } else if (!['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice)) {
+                setReviewWorkerChoice('inherit')
+              }
             },
-            h('option', { value: '' }, '请选择审校模型'),
-            models.map(m => h('option', { key: m.key, value: m.key }, m.name))
-          )
+            emptyLabel: '请选择供应商',
+            modelPlaceholder: '请先选择供应商',
+            disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+            compact: true,
+          })
         ),
         h(
-          'label',
-          null,
-          '编排者思考档位',
+          'div',
+          { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, '编排者思考档位'),
           h(
             'select',
             {
               'aria-label': '编排者思考档位',
+              className: 'rr-compactEffortSelect',
               value: reviewEffortChoice,
               onChange: e => setReviewEffortChoice(e.target.value),
-              disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+              disabled: busy || (task?.state === 'running' && task?.stage === 'review') || !(models.find(m => m.key === reviewOrchestratorChoice)?.reasoning?.efforts?.length),
             },
-            h('option', { value: '' }, '默认（沿用 DSH 默认）'),
+            h('option', { value: '' }, '沿用默认'),
             (models.find(m => m.key === reviewOrchestratorChoice)?.reasoning?.efforts ?? []).map(m => h('option', { key: m.id, value: m.id }, m.name))
           )
         ),
-        button(
-          '仅保存审校模型设置',
-          () =>
-            act(async () => {
-              await api('/tasks/' + selected + '/review-config', 'POST', {
-                orchestratorModel: reviewOrchestratorChoice,
-                orchestratorEffort: reviewEffortChoice,
-                workerModel: reviewWorkerChoice,
+        (reviewOrchestratorChoice || '').startsWith('agy/')
+          ? h(
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, 'CLI 子代理档位'),
+              h(
+                'select',
+                {
+                  'aria-label': '选择分包审校 Worker',
+                  className: 'rr-compactEffortSelect',
+                  value: ['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice) ? reviewWorkerChoice : 'inherit',
+                  onChange: e => setReviewWorkerChoice(e.target.value),
+                  disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+                },
+                h('option', { value: 'inherit' }, '继承审校编排模型'),
+                h('option', { value: 'agy/pro' }, 'Pro 高阶推理'),
+                h('option', { value: 'agy/flash' }, 'Flash 高速扫描'),
+                h('option', { value: 'agy/flash_lite' }, 'Flash-Lite 极轻')
+              )
+            )
+          : h(
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '分包并发子代理'),
+              h('span', { className: 'rr-dialogCapabilityTag' }, '继承审校编排模型')
+            ),
+        h(
+          'div',
+          { className: 'rr-rowActions', style: { flexWrap: 'wrap' } },
+          button(
+            '保存审校模型设置',
+            () =>
+              act(async () => {
+                await api('/tasks/' + selected + '/review-config', 'POST', {
+                  orchestratorModel: reviewOrchestratorChoice,
+                  orchestratorEffort: reviewEffortChoice,
+                  workerModel: reviewWorkerChoice,
+                })
+                setMessage('审校模型与分包 Worker 设置已保存')
+              }),
+            'rr-buttonPrimary',
+            { disabled: busy || !reviewOrchestratorChoice || (task?.state === 'running' && task?.stage === 'review') }
+          ),
+          button('更换模型并新会话续审', resumeWithAntigravity, 'rr-buttonQuiet', { disabled: busy || task.state === 'running' || !translationDone || reviewDone || deliveryDone || !!task.legacy }),
+          reviewDone && !deliveryDone && !task.legacy
+            ? button('补充重审', startSupplementalReview, 'rr-buttonQuiet', {
+                disabled: busy || task.state === 'running',
+                title: '基于当前最新原文与译文开启新一轮审校（可选重点核查说明），完成后重新生成发布清单',
               })
-              setMessage('审校模型与分包 Worker 设置已保存')
-            }),
-          'rr-buttonPrimary',
-          { disabled: busy || (task?.state === 'running' && task?.stage === 'review') }
+            : null
         )
       )
     )

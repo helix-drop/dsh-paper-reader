@@ -352,7 +352,8 @@ export async function recoverGlossaryCheckpoint(directory,previous,kind,units,pr
  if(modelOutput){
   const {decoded,repairs}=decodeGlossaryOutput(modelOutput.raw,{partial:true}),parsed=decoded.map(x=>x.record)
   const recoverable=recoverableRecords(parsed,requested)
-  const fresh=verified(recoverable.filter(r=>kind!=='analysis'||Array.isArray(r.terms))),records=verified(units.map(u=>[...(saved?.records??[]),...fresh].find(r=>r.unitId===u.unitId)).filter(Boolean))
+  const validKindRecord=r=>kind==='analysis'?Array.isArray(r.terms):kind==='consolidation'?(Array.isArray(r.groups)||Array.isArray(r.decisions)):true
+  const fresh=verified(recoverable.filter(validKindRecord)),records=verified(units.map(u=>[...(saved?.records??[]),...fresh].find(r=>r.unitId===u.unitId)).filter(Boolean))
   if(fresh.length){
   checkRecords(records,units.filter(u=>records.some(r=>r.unitId===u.unitId)))
   await atomic(path.join(previous.directory,'receipt.json'),previous)
@@ -372,7 +373,7 @@ export async function recoverGlossaryCheckpoint(directory,previous,kind,units,pr
    const items=db.prepare('SELECT data FROM items').all().map(r=>JSON.parse(r.data))
    if(items.length!==requested.length||items.some(i=>{const u=JSON.parse(i.src);return expected.get(u.unitId)!==JSON.stringify(u)}))continue
    const fresh=verified(items.filter(i=>i.status==='PROCESSED').flatMap(i=>{try{const r=decodeGlossaryRecord(i.dst).record;return r.unitId===JSON.parse(i.src).unitId?[r]:[]}catch{return []}}))
-   if(!fresh.length||kind==='analysis'&&fresh.some(r=>!Array.isArray(r.terms)))continue
+   if(!fresh.length||kind==='analysis'&&fresh.some(r=>!Array.isArray(r.terms))||kind==='consolidation'&&fresh.some(r=>!Array.isArray(r.groups)&&!Array.isArray(r.decisions)))continue
    const records=verified(units.map(u=>[...(saved?.records??[]),...fresh].find(r=>r.unitId===u.unitId)).filter(Boolean))
    checkRecords(records,units.filter(u=>records.some(r=>r.unitId===u.unitId)))
    const copy=path.join(previous.directory,'checkpoint.lg');await backup(db,copy)
@@ -574,7 +575,26 @@ async function runUnitsAttempt(manager,t,kind,units,prompt,status,options){
   if(receipt.cliStats?.failed>0||receipt.cliStats?.skipped>0||receipt.cliStats?.pending>0){const error=new Error(`术语批次未全部完成：成功 ${receipt.cliStats.completed??0}，失败 ${receipt.cliStats.failed??0}，跳过 ${receipt.cliStats.skipped??0}，待处理 ${receipt.cliStats.pending??0}；已保留原始返回，可恢复未完成部分`);error.code='GLOSSARY_BATCH_INCOMPLETE';throw error}
   const files=await txtFiles(output);if(files.length!==1)throw new Error('术语分析输出范围异常，保留原始文件')
   const modelOutput=await captureModelOutput(receipt,pending,manager.glossaryRequestLog),raw=modelOutput.raw,{decoded,repairs}=decodeGlossaryOutput(raw),fresh=checkRecords(decoded.map(x=>x.record),pending),records=checkRecords(units.map(u=>[...reused,...fresh].find(r=>r.unitId===u.unitId)),units)
-  if(kind==='analysis'&&records.some(r=>!Array.isArray(r.terms)))throw new Error('术语分析结果缺少候选列表')
+  if(kind==='analysis'){
+   const bad=records.filter(r=>!Array.isArray(r.terms))
+   if(bad.length){
+    const echoed=bad.filter(r=>Array.isArray(r.passages))
+    const ids=bad.map(r=>r.unitId).slice(0,5).join('、')+(bad.length>5?` 等 ${bad.length} 个`:'')
+    throw new Error(echoed.length===bad.length
+     ?`术语分析单元 ${ids} 返回异常：模型回显了输入 passages 而未输出 terms 数组（已完成单元已保留，可单次增量重试或切换翻译模型）`
+     :`术语分析单元 ${ids} 缺少 terms 数组（返回字段不符合术语提取 schema；已完成单元已保留）`)
+   }
+  }
+  if(kind==='consolidation'){
+   const bad=records.filter(r=>!Array.isArray(r.groups)&&!Array.isArray(r.decisions))
+   if(bad.length){
+    const echoed=bad.filter(r=>Array.isArray(r.entries))
+    const ids=bad.map(r=>r.unitId).slice(0,5).join('、')+(bad.length>5?` 等 ${bad.length} 个`:'')
+    throw new Error(echoed.length===bad.length
+     ?`术语归并单元 ${ids} 返回异常：模型回显了输入 entries 而未输出 groups 数组（已完成单元已保留，可单次增量重试或切换翻译模型）`
+     :`术语归并单元 ${ids} 缺少 groups 数组（返回字段不符合术语归并 schema；已完成单元已保留）`)
+   }
+  }
   receipt.repairsFile=path.join(run,'serialization-repairs.json');await atomic(receipt.repairsFile,repairs)
   await atomic(cachedFile,records);receipt.recordsSha256=hash(await fs.readFile(cachedFile));receipt.rawSha256=hash(raw);receipt.rawFile=modelOutput.file;receipt.modelOutputEvidenceFile=modelOutput.evidenceFile;receipt.exportFile=files[0];receipt.exportSha256=hash(await fs.readFile(files[0]));receipt.status='done';return records
  }catch(e){
@@ -594,7 +614,7 @@ async function runUnitsAttempt(manager,t,kind,units,prompt,status,options){
   // partialResumeSupported only says whether THIS run started from a checkpoint.
   // resumeAvailable tells the orchestrator whether retryErrors:true can reuse
   // the units captured here instead of repeating the whole batch.
-  receipt.resumeAvailable=receipt.status==='quota-exhausted'?(reused.length+(receipt.partialUnitsCaptured??0))>0:(receipt.status==='error'&&(receipt.partialUnitsCaptured??0)>0||receipt.status==='provider-rejected'&&(receipt.providerRetryCount+1)<BREAKER_LIMIT)
+  receipt.resumeAvailable=receipt.status==='quota-exhausted'?(reused.length+(receipt.partialUnitsCaptured??0))>0:(receipt.status==='error'&&(reused.length>0||(receipt.partialUnitsCaptured??0)>0)||receipt.status==='provider-rejected'&&(receipt.providerRetryCount+1)<BREAKER_LIMIT)
   throw e
  }
  finally{receipt.endedAt=new Date().toISOString();if(!receipt.transportFile)try{await verifyModelInputs(directory,receipt,units,manager.glossaryRequestLog)}catch(error){receipt.transportAuditError=error.message}await atomic(path.join(run,'receipt.json'),receipt);await atomic(receiptFile,receipt)}

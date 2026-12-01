@@ -16,7 +16,7 @@ import {executionEvents} from './execution-feed.js'
 import {executeInSession} from './session-execution.js'
 import {evidenceSummary,evidenceFiles,evidenceSearch,taskSummary} from './evidence.js'
 import {transcriptionProgress} from './progress.js'
-import {createNoticeStore} from './notices.js'
+import {createNoticeStore, settleOrchestratorNotice} from './notices.js'
 
 import {defaultPipelineWorkspace} from '../../shared/workspace.js'
 export const DEFAULT_PIPELINE_ROOT = defaultPipelineWorkspace()
@@ -161,6 +161,18 @@ export function installPipelineModule(ctx, config) {
     manager.sessionMonitor=monitor;monitor.start()
     ctx.on('dispose',()=>monitor.close())
   })
+  ctx.on('agent/status', ({ agent, status }) => {
+    if (status !== 'idle') return
+    const sessionId = agent?.id ?? agent?.session?.id ?? ''
+    if (!sessionId || inspectSessions.has(sessionId)) return
+    const header = agent?.session?.header
+    const isSubagent = header?.origin === 'subagent' || (header?.delegationDepth ?? 0) > 0
+    void settleOrchestratorNotice(manager, {
+      sessionId,
+      isSubagent,
+      taskId: taskSessions.get(sessionId),
+    }).catch(() => {})
+  })
   if (guardEnabled) ctx.tools.guard(exec => {
     const id=exec?.agent?.session?.id??exec?.agent?.session?.header?.id,parent=exec?.agent?.session?.header?.parentSession;if(parent){if(taskSessions.has(parent)&&!taskSessions.has(id))taskSessions.set(id,taskSessions.get(parent));if(inspectSessions.has(parent))inspectSessions.add(id)}const taskId=taskSessions.get(id)
     return sessionGuard(root,exec,{inspect:inspectSessions.has(id),taskDirectory:taskId?manager.dir(taskId):null,replaced:replacedSessions.has(id)||(parent?replacedSessions.has(parent):false),authorizedStage:(authorizations[id]??authorizations[parent])?.stage})
@@ -191,7 +203,7 @@ export function installPipelineModule(ctx, config) {
         if(args.action==='probe_page'||args.action==='probe')return manager.probePage(taskId,resolved)
         if(args.action==='task'){const t=await manager.get(taskId),taskDir=manager.dir(t.id);return {...taskSummary(t),fullTaskFile:path.join(taskDir,'task.json'),phaseApproval:t.phaseApproval??null,authorization:authorizations[id]??null,mandatoryManual:'docs/PIPELINE-MANUAL.md',mandatoryInstruction:'首次处理必须阅读 docs/PIPELINE-MANUAL.md；已读且未变时复用，缺少当前阶段规则时按需补读；转写与校验异常先查 §3.3 现有恢复入口。目录三重交叉核验与底本快照冻结规则持续适用。',evidenceTools:{summary:'document_pipeline evidence；可指定 chapterId',locate:'document_pipeline files；directory 为任务内目录，可用 query 按文件名片段筛选后分页',search:'document_pipeline search；file 为明确文件，query 为待查询文本',probe:'document_pipeline probe_page；指定 page 或 pages 提取文本层并渲染原页图至 probe-pages，结合 read_image 查看',diagnosticRule:'已有工具返回的准确路径可直接 read；仅在路径未知时用 evidence/files 定位，禁止把 <book> 当作文档根目录或猜测路径'},evidencePaths:{document:manager.docDir(t),pageImages:path.join(manager.aiDir(t),'page_images'),pageFilePattern:'page_NNN.png',logicalPages:t.scope?.pages??null,logicalPageMeaning:'规范化后的页码从1开始；原PDF页码不能直接用作图片文件编号',originalStartPage:t.profile?.start_page??null,structure:path.join(manager.docDir(t),'ai_convert'),reviewAudit:t.reviewAudit?.auditDir??path.join(taskDir,'review/audit'),reviewInstructions:'先调用 review_prepare，使用返回的 auditDir、manifest 和 pendingPackets 路径'},log:t.log?.slice(-3).map(({stage,command,exitCode,endedAt})=>({stage,command,exitCode,endedAt})),logSummary:'完整运行日志保留在任务中；编排输入只显示最近三次执行摘要'}}
         if(session.header.origin==='subagent'||(session.header.delegationDepth??0)>0)throw new Error('观察或审校 worker 不能运行处理或汇总阶段')
-        if(args.action==='reset_transcription')return manager.resetTranscription(taskId,args.options??{})
+        if(args.action==='reset_transcription')return manager.resetTranscription(taskId,{...(args.options??{}),preserveSessionId:id})
         if(args.action==='sync_profile')return manager.syncProfile(taskId)
         if(args.action==='source_edit'||args.action==='note_continuation'){
           if(!guardEnabled)throw new Error('角色拦截未安装，不能修改章节交付记录')

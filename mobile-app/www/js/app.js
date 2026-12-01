@@ -5,6 +5,7 @@ import { nativeBridge } from './native-bridge.js'
 import { startPipelineNoticeWatch } from './pipeline-notices.js'
 import { ReaderController } from './reader-controller.js'
 import { renderConnectionCardHtml, bindConnectionCard } from './connection-panel.js'
+import { CloudSessionsPanel } from './cloud-sessions.js'
 
 const appEl = document.getElementById('app')
 
@@ -136,6 +137,13 @@ function applyThemeAttributes(settings) {
 }
 
 let pipelineNotices = { kick() {} }
+const cloudPanel = new CloudSessionsPanel({
+  readerApi,
+  getSettings: () => state.settings,
+  onOpenBook: id => openBook(id),
+  showToast,
+  onRenderNeeded: () => { if (!state.reader && state.tab !== 'cloud') render() },
+})
 
 async function updateSettings(patch) {
   state.settings = await offlineDb.saveSettings(patch)
@@ -630,7 +638,13 @@ function renderSettings() {
 function render() {
   renderStatusBanners()
   if (state.reader) return
-  const bodyHtml = state.tab === 'notes' ? renderNotes() : state.tab === 'settings' ? renderSettings() : renderShelf()
+  const bodyHtml = state.tab === 'notes'
+    ? renderNotes()
+    : state.tab === 'cloud'
+      ? cloudPanel.renderHtml()
+      : state.tab === 'settings'
+        ? renderSettings()
+        : renderShelf()
   const shelfLayout = state.settings?.shelfLayout || 'list'
 
   appEl.innerHTML = `
@@ -649,6 +663,7 @@ function render() {
       <nav class="wr-tabbar">
         <button type="button" class="wr-tabBtn ${state.tab === 'shelf' ? 'active' : ''}" data-tab="shelf">书架</button>
         <button type="button" class="wr-tabBtn ${state.tab === 'notes' ? 'active' : ''}" data-tab="notes">笔记</button>
+        <button type="button" class="wr-tabBtn ${state.tab === 'cloud' ? 'active' : ''}" data-tab="cloud">云端${cloudPanel.activeCount > 0 ? '<span class="wr-cloudNavDot"></span>' : ''}</button>
         <button type="button" class="wr-tabBtn ${state.tab === 'settings' ? 'active' : ''}" data-tab="settings">设置</button>
       </nav>
     </div>
@@ -656,8 +671,11 @@ function render() {
 
   appEl.querySelectorAll('[data-tab]').forEach(btn => {
     btn.onclick = () => {
-      state.tab = btn.dataset.tab
+      const next = btn.dataset.tab
+      if (state.tab === 'cloud' && next !== 'cloud') cloudPanel.stopStream()
+      state.tab = next
       render()
+      if (next === 'cloud' && !cloudPanel.hasOpenDetail()) void cloudPanel.refreshTasks()
     }
   })
 
@@ -769,6 +787,8 @@ function render() {
         render()
       }
     })
+  } else if (state.tab === 'cloud') {
+    cloudPanel.bind(appEl)
   } else if (state.tab === 'settings') {
     bindConnectionCard(appEl, {
       state,
@@ -890,7 +910,8 @@ let lastBackExitAt = 0
 nativeBridge.setBackHandler(() => {
   if (state.reader) return state.reader.handleBack()
   if (state.openingId) { state.openAbortController?.abort(); return true }
-  if (state.tab !== 'shelf') { state.tab = 'shelf'; render(); return true }
+  if (state.tab === 'cloud' && cloudPanel.hasOpenDetail()) { cloudPanel.closeDetail(); render(); return true }
+  if (state.tab !== 'shelf') { if (state.tab === 'cloud') cloudPanel.stopStream(); state.tab = 'shelf'; render(); return true }
   if (state.searchQuery || state.selectedFolder !== 'all') {
     state.searchQuery = ''
     state.libSearch = { loading: false, query: '', data: null, timer: null, ctrl: null }
@@ -922,6 +943,7 @@ async function bootstrap() {
   // Silent background sync if configured or served from sync-server
   if (state.settings.serverUrl || !nativeBridge.isNative()) {
     void performSync(true)
+    void cloudPanel.refreshTasks({ silent: true })
   }
 }
 

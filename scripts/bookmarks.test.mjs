@@ -5,6 +5,9 @@ import path from 'node:path'
 import os from 'node:os'
 import vm from 'node:vm'
 import { BookmarkStore, plainText, quoteSlices } from '../modules/pipeline/bookmarks.js'
+import { TaskManager } from '../modules/pipeline/tasks.js'
+import { hash } from '../modules/pipeline/markdown.js'
+import { CloudSyncStore } from '../sync-server/store.mjs'
 
 test('plainText removes inline footnote references, definitions, and markdown tokens', () => {
   const inline = '这两部著作中分别阐述了他们关于该主题的思想[^c002-p057_1]。但时间上的接近只会使历史的突然介入和深刻断裂的影响更加突出。'
@@ -389,4 +392,122 @@ test('clampPopupToBounds keeps selection capsule and mark popover inside DSH pan
   const narrow = clamp({ left: 0, top: 0, width: 340, height: 500 }, { left: 260, right: 330, top: 200, bottom: 220 }, { width: 316, height: 112 }, { preferAbove: true })
   assert.equal(narrow.left, 12)
   assert.ok(narrow.left + 316 <= 340 - 12)
+})
+
+test('readingMarks resolves both translation and original marks for standaloneView translation legacy books', async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'bookmarks-standalone-'))
+  try {
+    const origPath = path.join(tmp, 'original.md')
+    const transPath = path.join(tmp, 'translation.md')
+    const origMd = '# The Psychiatric Society\n\nThese changes were fundamental[^cfm1-1].\n'
+    const transMd = '# 《精神病学的社会》\n\n这些变化是根本性的[^cfm1-1]。\n'
+    await fs.writeFile(origPath, origMd)
+    await fs.writeFile(transPath, transMd)
+
+    const manager = new TaskManager(tmp)
+    const taskId = '11111111-2222-4333-8444-555555555555'
+    const task = await manager.save({
+      id: taskId,
+      documentId: 'document:' + taskId,
+      schemaVersion: 2,
+      name: '精神病学的社会',
+      kind: 'book',
+      input: { id: 'in-1', name: 'book', type: 'markdown', fingerprint: hash(origMd) },
+      path: origPath,
+      worker: { provider: 'legacy', model: 'legacy', timeout: null },
+      state: 'imported',
+      stage: 'inspect',
+      createdAt: '2026-10-13T07:36:34.712Z',
+      updatedAt: '2026-10-13T07:36:34.712Z',
+      stages: { inspect: { state: 'done', historical: true } },
+      bookmarks: [],
+      log: [],
+      legacy: {
+        key: 'book:test',
+        directory: tmp,
+        caption: '已有发布成品',
+        artifacts: { original: origPath, translation: transPath, readingPath: transPath },
+        readingFingerprint: hash(transMd),
+      },
+    })
+
+    const reading = await manager.reading(task.id)
+    assert.equal(reading.standaloneView, 'translation')
+    const transBlock = reading.blocks.find(b => b.type === 'paragraph')
+    const origBlock = reading.originalBlocks.find(b => b.type === 'paragraph')
+    assert.notEqual(transBlock.id, origBlock.id)
+
+    await manager.saveSelectionBookmark({
+      source: { kind: 'task', id: task.id },
+      selection: { startBlockId: transBlock.id, endBlockId: transBlock.id, view: 'translation', exact: '这些变化是根本性的。', prefix: '', suffix: '' },
+      highlightOnly: true,
+      style: 'highlight',
+      color: 'gold',
+    })
+    await manager.saveSelectionBookmark({
+      source: { kind: 'task', id: task.id },
+      selection: { startBlockId: origBlock.id, endBlockId: origBlock.id, view: 'original', exact: 'These changes were fundamental.', prefix: '', suffix: '' },
+      comment: '英文原句批注',
+      style: 'wave',
+      color: 'blue',
+    })
+
+    const marks = await manager.readingMarks({ kind: 'task', id: task.id })
+    assert.equal(marks.length, 2)
+    assert.deepEqual(
+      marks.map(m => ({ view: m.view, blockId: m.blockId, quote: m.quote, kind: m.kind })),
+      [
+        { view: 'translation', blockId: transBlock.id, quote: '这些变化是根本性的。', kind: 'highlight' },
+        { view: 'original', blockId: origBlock.id, quote: 'These changes were fundamental.', kind: 'bookmark' },
+      ],
+    )
+
+    // Verify CloudSyncStore.readingMarks resolves both views identically
+    const syncDir = path.join(tmp, 'sync')
+    const syncStore = new CloudSyncStore(syncDir)
+    await syncStore.pushBundle({
+      libraryEntry: { id: task.id, documentId: task.documentId, name: task.name, kind: 'book', updatedAt: task.updatedAt },
+      reading: {
+        id: reading.id,
+        documentId: reading.documentId,
+        title: reading.title,
+        kind: reading.kind,
+        version: reading.version,
+        standaloneView: reading.standaloneView,
+        comparisonAvailable: reading.comparisonAvailable,
+        blocks: reading.blocks,
+        originalBlocks: reading.originalBlocks,
+        outline: reading.outline,
+        originalOutline: reading.originalOutline,
+        hiddenBlocks: reading.hiddenBlocks,
+      },
+    })
+    await syncStore.bookmarkStore.mergeState(await manager.bookmarkStore.exportState())
+    const syncMarks = await syncStore.readingMarks({ kind: 'task', id: task.id })
+    assert.deepEqual(
+      syncMarks.map(m => ({ view: m.view, blockId: m.blockId, quote: m.quote, kind: m.kind })),
+      [
+        { view: 'translation', blockId: transBlock.id, quote: '这些变化是根本性的。', kind: 'highlight' },
+        { view: 'original', blockId: origBlock.id, quote: 'These changes were fundamental.', kind: 'bookmark' },
+      ],
+    )
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true })
+  }
+})
+
+test('client/reading-helpers.js plainText matches backend plainText across footnotes and markdown', async () => {
+  const src = await fs.readFile(new URL('../client/reading-helpers.js', import.meta.url), 'utf8')
+  const fnStart = src.indexOf('function plainText(')
+  const fnEnd = src.indexOf('function matchQuoteRanges(')
+  const ctx = vm.createContext({})
+  vm.runInContext(src.slice(fnStart, fnEnd) + '\nthis.plainText = plainText;', ctx)
+  const samples = [
+    '## 第一章：最差的成功[^cfm1-1]',
+    '参见[链接文本](https://example.com)与![配图](img.png)及**加粗**`代码`。',
+    '[footnote-14]\\* Antipsychiatry is used here.',
+  ]
+  for (const s of samples) {
+    assert.equal(ctx.plainText(s), plainText(s))
+  }
 })

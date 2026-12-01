@@ -69,6 +69,7 @@ export class TaskManager {
     this.bookmarkStore = new BookmarkStore(path.join(root, '.pipeline/bookmarks-v1.json'))
     this.progressStore = new ReadingProgressStore(path.join(root, '.pipeline/reading-progress-v1.json'))
     this.deletedTasks = new DeletedTasksStore(root)
+    this.headlessTranslation = Boolean(options.headlessTranslation)
     this.cliExecutable = options.cliExecutable ?? LINGUAGACHA_CLI
     this.cliStatus = options.cliStatus ?? (() => cliStatus(this.root))
     this.fetch = options.fetch ?? fetch
@@ -111,7 +112,7 @@ export class TaskManager {
   async get(id) {
     const task = await json(path.join(this.dir(id), 'task.json'))
     if (!task) throw new Error('任务不存在')
-    if (task.state === 'running' && !this.active.has(id)) {
+    if (task.state === 'running' && !this.active.has(id) && task.executionTarget !== 'cloud') {
       task.state = 'interrupted'
       task.stages[task.stage] = { ...task.stages[task.stage], state: 'interrupted' }
       task.message = '宿主重启后任务已中断，先检查产物再续跑'
@@ -346,26 +347,41 @@ export class TaskManager {
       if (existing && await exists(existing.path)) return { ...existing, reused: true }
     }
 
+    const executionTarget = args.executionTarget === 'cloud' ? 'cloud' : 'local'
     let provider
     let model
     let timeout
-    if (args.workerId) {
-      const choice = parseModelChoice(args.workerId)
-      provider = choice.provider
-      model = choice.model
+    let fallbacks = []
+    if (executionTarget === 'cloud') {
+      if (args.workerId && args.workerId.includes(':')) {
+        const choice = parseModelChoice(args.workerId)
+        provider = choice.provider
+        model = choice.model
+      } else {
+        provider = 'cloud'
+        model = 'cloud-default'
+      }
       timeout = 600
+      fallbacks = resolveFallbacks(`${provider}:${model}`, args.fallbackIds ?? [])
     } else {
-      const config = await readPipelineConfiguration(this.root, this.modelService)
-      const worker = config.workers.find(w => w.default)
-      if (!worker?.selectable) throw new Error('此模型不能作主转写')
-      provider = worker.provider
-      model = worker.model
-      timeout = worker.timeout
-    }
+      if (args.workerId) {
+        const choice = parseModelChoice(args.workerId)
+        provider = choice.provider
+        model = choice.model
+        timeout = 600
+      } else {
+        const config = await readPipelineConfiguration(this.root, this.modelService)
+        const worker = config.workers.find(w => w.default)
+        if (!worker?.selectable) throw new Error('此模型不能作主转写')
+        provider = worker.provider
+        model = worker.model
+        timeout = worker.timeout
+      }
 
-    const fallbacks = resolveFallbacks(`${provider}:${model}`, args.fallbackIds ?? [])
-    await this.requireModel({ provider, model })
-    for (const f of fallbacks) await this.requireModel(f)
+      fallbacks = resolveFallbacks(`${provider}:${model}`, args.fallbackIds ?? [])
+      await this.requireModel({ provider, model })
+      for (const f of fallbacks) await this.requireModel(f)
+    }
 
     const t = {
       id: randomUUID(),
@@ -374,6 +390,7 @@ export class TaskManager {
       typeSuggestion: detection,
       input: { ...source, fingerprint },
       path: source.path,
+      executionTarget,
       worker: { provider, model, timeout, ...(fallbacks.length ? { fallbacks } : {}) },
       state: 'queued',
       stage: 'inspect',
@@ -745,6 +762,8 @@ export class TaskManager {
             phaseComplete: macroPhase === 'transcription'
               ? transcriptionComplete(t)
               : macroPhase === 'translation' && t.stages?.translationCheck?.state === 'done',
+            orchestrated: Boolean(execution.sessionId),
+            sessionId: execution.sessionId ?? '',
           })
         }
       })

@@ -3,7 +3,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
   const [phaseRequest,setPhaseRequest]=useState(null),[translationProfile,setTranslationProfile]=useState(''),[reviewMonitor,setReviewMonitor]=useState(false),[reviewFocus,setReviewFocus]=useState('')
   const [modelPrefs,setModelPrefs]=useState(()=>{try{const raw=localStorage.getItem('paper-reader:model-prefs');if(raw)return JSON.parse(raw)}catch{}return {models:{transcription:{},translation:{},delivery:{}},glossaryDomains:[]}}),[newTaskOrch,setNewTaskOrch]=useState(''),[newTaskEffort,setNewTaskEffort]=useState(''),[adjustNewModels,setAdjustNewModels]=useState(false),[domainChoices,setDomainChoices]=useState([])
   const [detailTab,setDetailTab]=useState('flow'), [phase,setPhase]=useState('input'), [services,setServices]=useState(false), [workerChoice,setWorkerChoice]=useState(''), [fallback1,setFallback1]=useState(''), [fallback2,setFallback2]=useState(''), [stuckModel,setStuckModel]=useState('')
-  const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false}), [profile,setProfile]=useState('')
+  const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false,executionTarget:'local',cloudModel:'',cloudAutoChain:false}), [profile,setProfile]=useState(''), [cloudStatus,setCloudStatus]=useState(null)
   const [message,setMessage]=useState(''), [busy,setBusy]=useState(false), [models,setModels]=useState([]), [catalogDefault,setCatalogDefault]=useState(''), [modelKey,setModelKey]=useState(''), [orchestratorEffort,setOrchestratorEffort]=useState(''), [keys,setKeys]=useState({paddle:'',mineru:''}), [lgUrl,setLgUrl]=useState(''), [reviewWorkerChoice,setReviewWorkerChoice]=useState('inherit'), [reviewOrchestratorChoice,setReviewOrchestratorChoice]=useState(''), [reviewEffortChoice,setReviewEffortChoice]=useState('')
   const [fontStep,setFontStep]=useState(1);const [contextMenu,setContextMenu]=useState(null),[comparison,setComparison]=useState(null),[tocOpen,setTocOpen]=useState(true),[tocWidth,setTocWidth]=useState(220),[editBlock,setEditBlock]=useState(null),[editText,setEditText]=useState(''),[editReason,setEditReason]=useState('');
   /* 正文阅读框宽度：可拖动左右边缘调整，独立于容器宽度，持久化到 localStorage。 */
@@ -36,7 +36,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
   const searchInputRef=useRef(null)
   const updateWrSettings=patch=>setWrSettings(prev=>{const next=saveDesktopReaderSettings({...prev,...patch});return next})
   useEffect(()=>{if(exitReadingRef)exitReadingRef.current=()=>setReading(null)},[exitReadingRef]);
-  const [typeSuggestion,setTypeSuggestion]=useState(null),[dragging,setDragging]=useState(false),[renameForm,setRenameForm]=useState(false),[renameValue,setRenameValue]=useState(''),[chapters,setChapters]=useState([]),[chapterSource,setChapterSource]=useState(''),[chapterLoading,setChapterLoading]=useState(false);const nameEdited=useRef(false),detectionEpoch=useRef(0),profileEdits=useRef({});const readingRootRef=useRef(null),fileRef=useRef(null), translationRef=useRef(null), blockRefs=useRef({}), pendingJump=useRef(''),pendingAnchor=useRef(''),pendingAlign=useRef('center'),lastChapterJumpRef=useRef(null),lastAutoPdfPageRef=useRef(null),pdfImageLoadedRef=useRef(false),markerRefs=useRef({}),previewTimer=useRef(null)
+  const [typeSuggestion,setTypeSuggestion]=useState(null),[dragging,setDragging]=useState(false),[renameForm,setRenameForm]=useState(false),[renameValue,setRenameValue]=useState(''),[chapters,setChapters]=useState([]),[chapterSource,setChapterSource]=useState(''),[chapterLoading,setChapterLoading]=useState(false);const nameEdited=useRef(false),detectionEpoch=useRef(0),profileEdits=useRef({}),modelsSigRef=useRef('');const readingRootRef=useRef(null),fileRef=useRef(null), translationRef=useRef(null), blockRefs=useRef({}), pendingJump=useRef(''),pendingAnchor=useRef(''),pendingAlign=useRef('center'),lastChapterJumpRef=useRef(null),lastAutoPdfPageRef=useRef(null),pdfImageLoadedRef=useRef(false),markerRefs=useRef({}),previewTimer=useRef(null)
   const api=async (route,method='GET',body) => { const res=await fetch('/api/paper-reader/pipeline'+route,{method,headers:body instanceof File?{}:body===undefined?{}:{'content-type':'application/json'},body:body instanceof File?body:body===undefined?undefined:JSON.stringify(body)});let value;try{value=await res.json()}catch{throw new Error('服务返回异常')};if(!res.ok)throw new Error(value.error||'处理失败');return value }
   const marksTicket=useRef(0)
   const reloadMarks=()=>{const ticket=++marksTicket.current,id=selected;if(!id||!reading){setSavedMarks([]);return Promise.resolve()}return api('/highlights?kind=task&id='+encodeURIComponent(id)).then(value=>{if(marksTicket.current===ticket)setSavedMarks(value.marks??[])}).catch(()=>{})}
@@ -92,8 +92,8 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     })
   },[tasks,itemMeta,selectedFolder,showHidden,selected])
   useEffect(()=>{let live=true;if(mode==='reader'){if(initialTaskId)setSelected(initialTaskId);return}
-    Promise.all([api(''),api('/configuration'),api('/preferences').catch(()=>null)]).then(([c,d,prefs])=>{if(!live)return;setCatalog(prev=>({...prev,stages:c.stages??[]}));setEnvironment(c);setConfig(d);if(prefs?.models){setModelPrefs(prefs);try{localStorage.setItem('paper-reader:model-prefs',JSON.stringify(prefs))}catch{}}if(initialTaskId)setSelected(initialTaskId)}).catch(e=>live&&setMessage(e.message))
-    const refreshModels=()=>api('/models').then(v=>{if(!live)return;const d=v.default??{};setModels((v.groups??[]).flatMap(g=>(g.models??[]).map(m=>({key:g.id+'/'+m.id,name:g.name+' · '+m.name,reasoning:m.reasoning,inputModalities:m.inputModalities??null,selection:{provider:g.id,model:m.id}}))));setCatalogDefault(d.provider&&d.model?d.provider+':'+d.model:'')}).catch(e=>{if(live){setModels([]);setCatalogDefault('');setMessage('DSH 模型目录读取失败：'+e.message)}});refreshModels()
+    Promise.all([api(''),api('/configuration'),api('/preferences').catch(()=>null),api('/cloud-execution/status').catch(()=>null)]).then(([c,d,prefs,cs])=>{if(!live)return;setCatalog(prev=>({...prev,stages:c.stages??[]}));setEnvironment(c);setConfig(d);if(cs)setCloudStatus(cs);if(prefs?.models){setModelPrefs(prefs);try{localStorage.setItem('paper-reader:model-prefs',JSON.stringify(prefs))}catch{}}if(initialTaskId)setSelected(initialTaskId)}).catch(e=>live&&setMessage(e.message))
+    const refreshModels=()=>api('/models').then(v=>{if(!live)return;const d=v.default??{},nextDefault=d.provider&&d.model?d.provider+':'+d.model:'';const nextList=(v.groups??[]).flatMap(g=>(g.models??[]).map(m=>({key:g.id+'/'+m.id,name:g.name+' · '+m.name,providerId:g.id,providerName:g.name||g.id,modelId:m.id,modelName:m.name||m.id,reasoning:m.reasoning,inputModalities:m.inputModalities??null,selection:{provider:g.id,model:m.id}})));const sig=nextDefault+'|'+nextList.map(m=>m.key+':'+(m.inputModalities??[]).join(',')+':'+(m.reasoning?.efforts??[]).map(e=>e.id).join(',')).join(';');if(modelsSigRef.current!==sig){modelsSigRef.current=sig;setModels(nextList);setCatalogDefault(nextDefault)}}).catch(e=>{if(live){modelsSigRef.current='';setModels([]);setCatalogDefault('');setMessage('DSH 模型目录读取失败：'+e.message)}});refreshModels()
     const timer=setInterval(()=>{if(live){refresh().catch(()=>{});refreshModels()}},10000);return()=>{live=false;clearInterval(timer)}
   },[])
   useEffect(()=>{setReading(null);setDetailTab('flow');setServices(false);setMessage('')},[mode])
@@ -101,19 +101,23 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
   useEffect(()=>{let live=true;if(selected)api('/tasks/'+selected).then(t=>live&&setTask(t)).catch(e=>{if(live){setMessage(e.message);if(e.message.includes('任务不存在')){try{localStorage.removeItem('paper-reader:selected-task')}catch{}setSelected('')}}});else setTask(null);return()=>{live=false}},[selected])
   useEffect(()=>{if(mode==='reader')return;let live=true;const page={...taskPageRef.current};api(taskPageUrl(page)).then(v=>{if(live)applyTaskPage(v,page)}).catch(e=>live&&setMessage(e.message));return()=>{live=false}},[taskQuery,taskOffset,pipelineSubFilter,selectedFolder,showHidden])
   useEffect(()=>{setComparison(null);setContextMenu(null);setMarkPopover(null);setBookSearchCursor(0);setEditBlock(null);setSplitPdfCompare(false);setPdfPage(null);setPdfDisplayPage(null);setPdfManualPage(null);setPdfPageFallback(false);setPdfPageError(false);pdfImageLoadedRef.current=false;lastAutoPdfPageRef.current=null;lastChapterJumpRef.current=null;setChapterPos(-1)},[selected]);
-  useEffect(()=>{if(mode!=='processing'||!selected||task?.state!=='running')return;let live=true,pending=false;const timer=setInterval(async()=>{if(pending)return;pending=true;try{const value=await api('/tasks/'+selected);if(live)setTask(value)}catch(e){if(live)setMessage('进度刷新失败：'+e.message)}finally{pending=false}},2000);return()=>{live=false;clearInterval(timer)}},[mode,selected,task?.state,task?.stage])
+  useEffect(()=>{if(mode!=='processing'||!selected||task?.state!=='running')return;let live=true,pending=false;const isCloud=task?.executionTarget==='cloud';const timer=setInterval(async()=>{if(pending)return;pending=true;try{const value=await api('/tasks/'+selected+(isCloud?'?syncCloud=1':''));if(live)setTask(value)}catch(e){if(live)setMessage('进度刷新失败：'+e.message)}finally{pending=false}},isCloud?3000:2000);return()=>{live=false;clearInterval(timer)}},[mode,selected,task?.state,task?.stage,task?.executionTarget])
   const workerLocked=!!task&&(!!task.legacy||task.state==='running')
   const savedFallbackKey=(task?.worker?.fallbacks??[]).map(f=>`${f.provider}:${f.model}`).join('|')
+  const savedDomainsKey=Array.isArray(task?.glossaryDomains)?task.glossaryDomains.join('|'):'__unset__'
   const primaryWorkerId=task?.worker?`${task.worker.provider}:${task.worker.model}`:''
   const excludedPrimary=workerChoice||primaryWorkerId
-  const harnessModels=models.flatMap(m=>{const provider=m.selection?.provider??'',model=m.selection?.model??'';if(!provider||!model||provider==='agy'||provider.includes(':')||model.includes(':'))return [];return [{id:provider+':'+model,name:m.name}]})
+  const dshModels=useMemo(()=>models.filter(m=>m.selection?.provider!=='agy'),[models])
+  const harnessModels=useMemo(()=>dshModels.flatMap(m=>{const provider=m.selection?.provider??'',model=m.selection?.model??'';if(!provider||!model||provider.includes(':')||model.includes(':'))return [];const vision=!m.inputModalities||m.inputModalities.includes('image');return [{id:provider+':'+model,name:m.name,providerId:provider,providerName:m.providerName||provider,modelId:model,modelName:m.modelName||model,vision,inputModalities:m.inputModalities}]}),[dshModels])
+  const visionHarnessModels=useMemo(()=>harnessModels.filter(m=>m.vision),[harnessModels])
+  const workerPool=task?.profile?.transcription_method==='text_layer'?harnessModels:visionHarnessModels
   const choiceLabel=id=>{const saved=(task?.worker?.fallbacks??[]).find(f=>f.provider+':'+f.model===id);if(saved)return saved.provider+' · '+saved.model;if(id&&id===primaryWorkerId&&task?.worker)return task.worker.provider+' · '+task.worker.model;return id}
-  const withSaved=(list,id)=>!id||list.some(m=>m.id===id)?list:[{id,name:choiceLabel(id)+'（已不在 DSH 目录中）',disabled:true},...list]
-  const transcriptionModels=withSaved(harnessModels,primaryWorkerId)
-  const retryModels=harnessModels.filter(m=>{const info=models.find(item=>item.selection&&item.selection.provider+':'+item.selection.model===m.id);return !info?.inputModalities||info.inputModalities.includes('image')})
-  const fallbackOptions=(current,other)=>withSaved(harnessModels,current).filter(m=>m.id!==excludedPrimary&&m.id!==other)
+  const withSaved=(list,id)=>!id||list.some(m=>m.id===id)?list:[{id,name:choiceLabel(id)+'（已不在可用目录中）',disabled:true},...list]
+  const transcriptionModels=withSaved(workerPool,primaryWorkerId)
+  const retryModels=visionHarnessModels
+  const fallbackOptions=(current,other)=>withSaved(workerPool,current).filter(m=>m.id!==excludedPrimary&&m.id!==other)
   const newTaskPrimary=form.workerId||catalogDefault
-  const newTaskFallbackOptions=(current,other)=>withSaved(harnessModels,current).filter(m=>m.id!==newTaskPrimary&&m.id!==other)
+  const newTaskFallbackOptions=(current,other)=>withSaved(visionHarnessModels,current).filter(m=>m.id!==newTaskPrimary&&m.id!==other)
   useEffect(()=>{
     setWorkerChoice(primaryWorkerId)
     const saved=savedFallbackKey?savedFallbackKey.split('|'):[]
@@ -126,15 +130,28 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     setReviewOrchestratorChoice(savedRevOrch||memRevOrch)
     setReviewEffortChoice(task?.reviewConfig?.orchestratorEffort??(memRevOrch?memDelivery.orchestratorEffort??'':''))
     setDomainChoices(Array.isArray(task?.glossaryDomains)?task.glossaryDomains:(modelPrefs?.glossaryDomains??[]))
-  },[selected,task?.worker.model,task?.worker.provider,savedFallbackKey,task?.reviewConfig?.orchestratorModel,task?.reviewConfig?.workerModel,task?.reviewConfig?.orchestratorEffort,task?.glossaryDomains,config,modelPrefs,models])
+  },[selected,primaryWorkerId,savedFallbackKey,task?.reviewConfig?.orchestratorModel,task?.reviewConfig?.workerModel,task?.reviewConfig?.orchestratorEffort,savedDomainsKey])
   useEffect(()=>{
     const approvedOrch=task?.phaseApproval?.orchestratorModel??''
     if(approvedOrch){setModelKey(approvedOrch);setOrchestratorEffort(task?.phaseApproval?.orchestratorEffort??'');return}
     const stage=task?.stage??'',memGroup=['glossary','lgProject','translate','translationCheck'].includes(stage)?'translation':['review','publish'].includes(stage)?'delivery':'transcription'
     const mem=modelPrefs?.models?.[memGroup]??{}
-    const memKey=mem.orchestratorModel&&models.some(m=>m.key===mem.orchestratorModel)?mem.orchestratorModel:''
+    const pool=memGroup==='delivery'?models:dshModels
+    const memKey=mem.orchestratorModel&&pool.some(m=>m.key===mem.orchestratorModel)?mem.orchestratorModel:''
     setModelKey(memKey);setOrchestratorEffort(memKey?(mem.orchestratorEffort??''):'')
-  },[selected,task?.id,task?.stage,task?.phaseApproval?.orchestratorModel,task?.phaseApproval?.orchestratorEffort,modelPrefs,models])
+  },[selected,task?.id,task?.stage,task?.phaseApproval?.orchestratorModel,task?.phaseApproval?.orchestratorEffort])
+  useEffect(()=>{
+    if(!models.length||phaseRequest)return
+    if(!task?.phaseApproval?.orchestratorModel&&!modelKey){
+      const stage=task?.stage??'',memGroup=['glossary','lgProject','translate','translationCheck'].includes(stage)?'translation':['review','publish'].includes(stage)?'delivery':'transcription'
+      const mem=modelPrefs?.models?.[memGroup]??{},pool=memGroup==='delivery'?models:dshModels
+      if(mem.orchestratorModel&&pool.some(m=>m.key===mem.orchestratorModel)){setModelKey(mem.orchestratorModel);setOrchestratorEffort(mem.orchestratorEffort??'')}
+    }
+    if(!task?.reviewConfig?.orchestratorModel&&!reviewOrchestratorChoice){
+      const memD=modelPrefs?.models?.delivery??{}
+      if(memD.orchestratorModel&&models.some(m=>m.key===memD.orchestratorModel)){setReviewOrchestratorChoice(memD.orchestratorModel);setReviewEffortChoice(memD.orchestratorEffort??'')}
+    }
+  },[models.length,modelPrefs,selected])
   const phaseGroups=[{id:'transcription',name:'转写',ids:['inspect','normalize','images','paddle','mineru','prepare','transcribe','verify','assemble']},{id:'translation',name:'术语分析与翻译',ids:['glossary','lgProject','translate','translationCheck']},{id:'delivery',name:'审校与发布',ids:['review','publish']}]
   const chooseTask=id=>{setPhaseRequest(null);setTask(null);setSelected(id);setReading(null);setDetailTab('flow');setServices(false);setMessage('');setPhase('transcription')}
 
@@ -236,11 +253,12 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
   const act=async fn=>{if(busy)return;setBusy(true);try{await fn();await refresh()}catch(e){setMessage(e.message)}finally{setBusy(false)}}
   const beginNew=()=>{
     api('/catalog').then(setCatalog).catch(e=>setMessage(e.message))
+    api('/cloud-execution/status').then(setCloudStatus).catch(()=>{})
     const memT=modelPrefs?.models?.transcription??{}
-    const memWorker=memT.workerId&&harnessModels.some(m=>m.id===memT.workerId)?memT.workerId:''
-    const memFb=Array.isArray(memT.fallbackIds)?memT.fallbackIds.filter(id=>id&&id!==memWorker&&harnessModels.some(m=>m.id===id)):[]
-    const memOrch=memT.orchestratorModel&&models.some(m=>m.key===memT.orchestratorModel)?memT.orchestratorModel:''
-    setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false})
+    const memWorker=memT.workerId&&visionHarnessModels.some(m=>m.id===memT.workerId)?memT.workerId:''
+    const memFb=Array.isArray(memT.fallbackIds)?memT.fallbackIds.filter(id=>id&&id!==memWorker&&visionHarnessModels.some(m=>m.id===id)):[]
+    const memOrch=memT.orchestratorModel&&dshModels.some(m=>m.key===memT.orchestratorModel)?memT.orchestratorModel:''
+    setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false,executionTarget:'local',cloudModel:cloudDefaultModelKey(cloudStatus),cloudAutoChain:false})
     setNewTaskOrch(memOrch);setNewTaskEffort(memOrch?(memT.orchestratorEffort??''):'');setAdjustNewModels(false)
     setTypeSuggestion(null);nameEdited.current=false;setMessage('');setNewForm(true)
   }
@@ -287,15 +305,17 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     const choice=await selectSessionModel(id,selection);if(!choice?.ok)throw new Error(choice?.error??'审校编排模型选择失败，审校尚未启动')
     const taskDir=`${environment.root}/.pipeline/tasks/${t.id}`
     const focusNote=typeof options.note==='string'&&options.note.trim()?options.note.trim():''
+    const activeDomains=Array.isArray(t.glossaryDomains)&&t.glossaryDomains.length?t.glossaryDomains:(Array.isArray(t.profile?.glossary_domains)?t.profile.glossary_domains:[])
+    const domainRule=activeDomains.length?`本书已挂载领域术语库（${activeDomains.join('、')}）：领域专词设 publicEligible: true, tier: "domain", domain: "<上述领域标识之一>"；跨学科通词设 tier: "common"；本书特定用法设 publicEligible: false, tier: "local"。`:'跨书可复用领域词设 publicEligible: true, tier: "domain", domain: "<领域标识>"；通用词设 tier: "common"；本书特定用法默认 tier: "local", publicEligible: false。'
     const promptText=[
       `文档任务 ${t.id}，名称：《${t.name}》。工作目录：${environment.root}。目标阶段：review（正文与术语联合审校${options.force?' · 补充重审':''}）。`,
       ...(options.force?['【补充重审说明】程序已基于当前最新原文与译文创建全新审校运行目录，请全部重新分包审校。']:[]),
       ...(focusNote?[`【本轮补充重审重点指令】${focusNote}`]:[]),
       `【强制执行规范】本次审校由本编排者会话通过 subagent 并发调度完成，严禁在待审分包未完成前直接调用 document_pipeline run(stage: "review")！请严格按以下 5 步执行：`,
       `1. 准备与定位：调用 document_pipeline (action: "review_prepare", taskId: "${t.id}")，获取返回的 auditDir、manifest 与 pendingPackets（不要猜测目录路径）。`,
-      `2. 先消解已有分包冲突与伪未决项（若有）：调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 查看当前 validation。如果已有 results/编号.json 中存在普通多义词误报的 unresolved 或跨包术语裁决冲突（glossaryConflicts），请立即处理：对于普通多义词/代词/随语境自然分译的词（如法语 je/moi/soi/personne/propre/sujet/identité/vérité/vie/modèle/procès/appel/reprise/souvenirs/chimère/personnage/grand/a priori/a contrario 等），直接写入 ${taskDir} 下当前 auditDir 的 glossary-decisions.json（格式：[{"src":"词","polysemous":true,"reason":"多义词随语境分译"}]，或对需统一译名的词设 {"src":"词","dst":"唯一译名","override":true,"reason":"统一译名"}），并用 write/edit 将已有 results/编号.json 中的伪未决项清空（设 status: "pass", unresolved: []，保留原有的有效 patches）。`,
-      `3. 并发派发 subagent 审校待审分包：针对剩余 pendingPackets，使用 subagent 工具按批次并发派发子代理（建议每轮并发调用 4–8 个 subagent，每个 subagent 负责 1–2 个分包）。给每个 subagent 的指令中必须原样附带如下 JSON 结构示例与铁律：读取 <auditDir>/packets/编号.json，逐块核对原译文，将结果用 write 写入 <auditDir>/results/编号.json，结构为 {packet: "编号", status: "pass", patches: [{blockId, edits: [{old, new}], reason}], candidate_decisions: [], glossary_decisions: [{src, dst, category, publicEligible, reason}], source_corrections: [{blockId, pages: [页码], source: "完整新原文", translation: "完整新译文", reason}], source_notes: [{blockId, text}], unresolved: []}；明确要求子代理：① patches 必须含 edits 数组与非空 reason，严禁写成扁平 {blockId, old, new}；同一 blockId 在同包内只能出现一条 patch，多处改动合并进该块的 edits 数组；glossary_decisions 须含非空 reason 且不得附带 scope，仅限全书唯一译名的专名/单义术语（拿不准或属多义词则保持空数组 []），普通多义词直接在 patches 中按语境修订，严禁写入 glossary_decisions 或 unresolved；source_notes 使用 {blockId, text}；无旧 candidate 行时 candidate_decisions 须为空数组 []；② 严查标题结构与形式规范化：空转节星号（## *）降为普通段落 *，题献/作者署名/半扉页与封底重复书名/丛书书目/书末目录内部条目不得保留为 ##/### 标题（降为斜体或粗体普通段），跨块断行标题合并至首块并将残留块转为 HTML 注释占位（<!-- ... -->），统一全书章标题形式（如 ## I. 标题），严格区分部/编/章（##）与章内小节及注释（###）；审校完毕设 status: "pass"、unresolved: []。`,
-      `4. 汇总门禁与受控底本自愈：每批 subagent 完成后，调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 校验。若发现上游转写截断（如跨页脚注缺漏）、OCR 误字或空白衬页透印伪正文块，编排者【必须自行闭环解决，不得留作 unresolved 停机】：先用 probe_page + read_image 核实对应原页，直接在对应 <auditDir>/results/编号.json 中写入 source_corrections 数组（补齐/修正原文与译文用 {"blockId":"Bxxxx","pages":[页码],"source":"完整新原文块","translation":"完整新译文块","reason":"原图依据"}；剔除空白衬页透印伪块用 {"blockId":"Bxxxx","delete":true,"pages":[页码],"reason":"空白衬页透印乱码"}），并将该包设 status: "pass"、unresolved: []，再次调用 review_assemble 直至 complete 为 true 且 unresolved 为空数组。`,
+      `2. 先消解已有分包冲突与伪未决项（若有）：调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 查看当前 validation。如果已有 results/编号.json 中存在普通多义词误报的 unresolved 或跨包术语裁决冲突（glossaryConflicts），请立即处理：对于普通多义词/代词/随语境自然分译的词（如法语 je/moi/soi/personne/propre/sujet/identité/vérité/vie/modèle/procès/appel/reprise/souvenirs/chimère/personnage/grand/a priori/a contrario 等），直接写入 ${taskDir} 下当前 auditDir 的 glossary-decisions.json（格式：[{"src":"词","polysemous":true,"reason":"多义词随语境分译"}]，或对需统一译名的词设 {"src":"词","dst":"唯一译名","override":true,"tier":"local|domain|common","domain":"可选","publicEligible":false,"reason":"统一译名"}），并用 write/edit 将已有 results/编号.json 中的伪未决项清空（设 status: "pass", unresolved: []，保留原有的有效 patches）。`,
+      `3. 并发派发 subagent 审校待审分包：针对剩余 pendingPackets，使用 subagent 工具按批次并发派发子代理（建议每轮并发调用 4–8 个 subagent，每个 subagent 负责 1–2 个分包）。给每个 subagent 的指令中必须原样附带如下 JSON 结构示例与铁律：读取 <auditDir>/packets/编号.json，逐块核对原译文，将结果用 write 写入 <auditDir>/results/编号.json，结构为 {packet: "编号", status: "pass", patches: [{blockId, edits: [{old, new}], reason}], candidate_decisions: [], glossary_decisions: [{src, dst, category, tier: "local|domain|common", domain: "可选领域标识", publicEligible, reason}], source_corrections: [{blockId, pages: [页码], source: "完整新原文", translation: "完整新译文", reason}], source_notes: [{blockId, text}], unresolved: []}；明确要求子代理：① patches 必须含 edits 数组与非空 reason，严禁写成扁平 {blockId, old, new}；同一 blockId 在同包内只能出现一条 patch，多处改动合并进该块的 edits 数组；glossary_decisions 须含非空 reason 且不得附带 scope，仅限全书唯一译名的专名/单义术语（拿不准或属多义词则保持空数组 []），普通多义词直接在 patches 中按语境修订，严禁写入 glossary_decisions 或 unresolved；${domainRule}；对篇名/章名核心概念及派生短语各包须统一申报并由编排者汇总跨包回查对齐；source_notes 使用 {blockId, text}；无旧 candidate 行时 candidate_decisions 须为空数组 []；保留全部脚注锚点（含多附录分节前缀如 [^B1]、[^Be1]、[^C1]）与附件路径；② 严查标题结构与形式规范化：空转节星号（## *）降为普通段落 *，题献/作者署名/半扉页与封底重复书名/丛书书目/书末目录内部条目不得保留为 ##/### 标题（降为斜体或粗体普通段），跨块断行标题合并至首块并将残留块转为 HTML 注释占位（<!-- ... -->），统一全书章标题形式（如 ## I. 标题），严格区分部/编/章（##）与章内小节及注释（###）；审校完毕设 status: "pass"、unresolved: []。`,
+      `4. 汇总门禁与受控底本双轨自愈：每批 subagent 完成后，调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 校验。若发现上游转写截断（如跨页脚注缺漏、跨页断词空格如 honor able）、OCR 误字、空白衬页透印伪正文块，或 hints 含 source_defect，编排者【必须自行闭环解决，不得留作 unresolved 停机】：先查原页图（document/ai_convert/page_images/page_NNN.png 或 probe_page + read_image）区分两类处置：① 原图清晰可辨或可确证的转写错误：直接在对应 <auditDir>/results/编号.json 写入 source_corrections（修正用 {"blockId":"Bxxxx","pages":[页码],"source":"完整新原文块","translation":"完整新译文块","reason":"原图依据"}，已通过 source_corrections 提供完整新译文时无需在同一 blockId 重复写 patches；剔除空白衬页透印伪块用 {"blockId":"Bxxxx","delete":true,"pages":[页码],"reason":"空白衬页透印乱码"}）；② 底本 PDF 自身物理扫描裁切/破损缺字（原图边缘自身缺字）：严禁设 needs-work 或写入 unresolved 死锁整书，应据可见文字与语境修订译文 patches，在顶层写入 source_notes: [{"blockId":"Bxxxx","text":"底本第X页物理裁切缺字说明..."}]；处置后设 status: "pass"、unresolved: []，再次调用 review_assemble 直至 complete 为 true 且 unresolved 为空数组。`,
       `5. 合成与登记：将简明审校总结写入 <auditDir>/summary.md，最后调用 document_pipeline (action: "run", taskId: "${t.id}", stage: "review") 应用全部译文补丁与底本修正并生成正式审校报告。完成后停止，等待用户在面板确认发布。`
     ].join('\n')
     const result=await promptSession(id,promptText)
@@ -304,12 +324,23 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     await openSession(id);setMessage('已拉起审校编排会话并启动并发分包审校，可在会话中实时查看 subagent 进度或直接干预。')
   }
   const create=(startNow=false)=>act(async()=>{
-    const effWorker=form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault
-    const fbIds=[form.fallback1,form.fallback2].filter(Boolean)
-    const t=await api('/tasks','POST',{...form,workerId:effWorker,fallbackIds:fbIds})
+    const isCloud=form.executionTarget==='cloud'
+    const toColon=v=>v&&v.includes('/')?v.replace('/',':'):v
+    const effWorker=isCloud?(toColon(form.cloudModel||cloudDefaultModelKey(cloudStatus))||''):(form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault)
+    const fbIds=isCloud?[]:[form.fallback1,form.fallback2].filter(Boolean)
+    const t=await api('/tasks','POST',{...form,executionTarget:isCloud?'cloud':'local',workerId:effWorker,fallbackIds:fbIds})
     setSelected(t.id);setDetailTab('flow');setPhase('transcription');setNewForm(false)
     if(t.reused){setMessage('已打开同源任务，保留原模型、范围与处理记录。');return}
-    setTask(t);const actualWorker=`${t.worker.provider}:${t.worker.model}`;setWorkerChoice(actualWorker);setFallback1(fbIds[0]??'');setFallback2(fbIds[1]??'')
+    setTask(t)
+    if(isCloud){
+      if(startNow){
+        const cm=form.cloudModel||cloudDefaultModelKey(cloudStatus)
+        const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),models:cm?{workerId:toColon(cm),translationModel:cm,reviewModel:cm,orchestratorModel:cm}:{}})
+        setTask(dispatched);setMessage('任务已上传并派发至云服务端后台执行。');return
+      }
+      setMessage('云端任务已创建，可在详情页随时派发执行。');return
+    }
+    const actualWorker=`${t.worker.provider}:${t.worker.model}`;setWorkerChoice(actualWorker);setFallback1(fbIds[0]??'');setFallback2(fbIds[1]??'')
     const memOrch=newTaskOrch||(modelPrefs?.models?.transcription?.orchestratorModel&&models.some(m=>m.key===modelPrefs.models.transcription.orchestratorModel)?modelPrefs.models.transcription.orchestratorModel:'')
     const effEffort=newTaskOrch?newTaskEffort:(modelPrefs?.models?.transcription?.orchestratorEffort??'')
     if(memOrch)setModelKey(memOrch);setOrchestratorEffort(effEffort)
@@ -343,11 +374,17 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
       setMessage('');setTranslationProfile('')
       if(typeof modelPrefs==='object'&&modelPrefs?.models&&Array.isArray(typeof models==='object'?models:null)){
         const mem=modelPrefs.models[group.id]??{}
-        if(group.id!=='delivery'&&(!modelKey||approval?.phase!==group.id)&&mem.orchestratorModel&&models.some(m=>m.key===mem.orchestratorModel)){
+        if(group.id!=='delivery'&&(!modelKey||approval?.phase!==group.id)&&mem.orchestratorModel&&models.some(m=>m.key===mem.orchestratorModel&&m.selection?.provider!=='agy')){
           setModelKey(mem.orchestratorModel);setOrchestratorEffort(mem.orchestratorEffort??'')
         }
-        if(group.id==='translation'&&typeof setDomainChoices==='function'){
-          setDomainChoices(Array.isArray(task.glossaryDomains)?task.glossaryDomains:(modelPrefs.glossaryDomains??[]))
+        if(group.id==='transcription'&&approval?.phase!=='transcription'&&!fallback1&&!fallback2&&Array.isArray(mem.fallbackIds)&&mem.fallbackIds.length&&typeof setFallback1==='function'&&typeof setFallback2==='function'){
+          const vPool=typeof visionHarnessModels!=='undefined'&&Array.isArray(visionHarnessModels)&&visionHarnessModels.length?visionHarnessModels:null
+          const validFbs=mem.fallbackIds.filter(id=>id&&id!==workerChoice&&(!vPool||vPool.some(m=>m.id===id)))
+          setFallback1(validFbs[0]??'');setFallback2(validFbs[1]??'')
+        }
+        if(group.id==='translation'){
+          if(typeof setDomainChoices==='function')setDomainChoices(Array.isArray(task.glossaryDomains)?task.glossaryDomains:(modelPrefs.glossaryDomains??[]))
+          if(approval?.phase!=='translation'&&mem.translationProfile&&models.some(m=>m.key===mem.translationProfile&&m.selection?.provider!=='agy'))setTranslationProfile(mem.translationProfile)
         }
       }
       setPhaseRequest({taskId:task.id,phase:group.id,stage,options});return
@@ -417,7 +454,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
       setMessage('已归档旧编排会话并重置为空白编排会话（未自动下发指令），已完成产物全部保留。')
     })
   }
-  useEffect(()=>{if(mode!=='processing'||!task?.id||task.legacy||task.executionSessions?.sessions?.orchestrator)return;let live=true;api('/tasks/'+task.id+'/sessions','POST',{}).then(binding=>{if(live)setTask(prev=>prev?.id===task.id?{...prev,executionSessions:binding}:prev)}).catch(e=>{if(live)setMessage(e.message)});return()=>{live=false}},[mode,task?.id])
+  useEffect(()=>{if(mode!=='processing'||!task?.id||task.legacy||task.executionTarget==='cloud'||task.executionSessions?.sessions?.orchestrator)return;let live=true;api('/tasks/'+task.id+'/sessions','POST',{}).then(binding=>{if(live)setTask(prev=>prev?.id===task.id?{...prev,executionSessions:binding}:prev)}).catch(e=>{if(live)setMessage(e.message)});return()=>{live=false}},[mode,task?.id,task?.executionTarget])
   const activeBlocks=reading?.standaloneView==='translation'&&showOriginal&&reading.originalBlocks?reading.originalBlocks:reading?.blocks??[]
   const activeOutline=showOriginal?reading?.originalOutline??{outline:[],hiddenBlocks:[]}:reading??{outline:[],hiddenBlocks:[]}
   const currentView=showOriginal?'original':reading?.standaloneView??(reading?.blocks.some(b=>b.translation)?'translation':'original')
@@ -560,11 +597,17 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
   const findPageForBlock=(blocks,hidden,view,targetId)=>{const visible=(blocks||[]).filter(b=>!(hidden??[]).includes(b.id)),pages=paginateReadingBlocks(visible,view),idx=targetId?pages.findIndex(p=>p.some(b=>b.id===targetId)):-1;return {pages,pageIndex:idx}}
   const noteIndexes=useMemo(()=>({original:buildFootnoteIndex(reading?.standaloneView==='translation'?reading.originalBlocks??[]:reading?.blocks??[]),translation:buildFootnoteIndex(reading?.blocks??[],true)}),[reading])
   const noteNumbers=useMemo(()=>({original:footnoteDisplayNumbers(reading?.standaloneView==='translation'?reading.originalBlocks??[]:reading?.blocks??[],reading?.kind==='paper'?[]:reading?.originalOutline?.outline??[]),translation:footnoteDisplayNumbers(reading?.blocks??[],reading?.kind==='paper'?[]:reading?.outline??[],true)}),[reading])
-  const jumpBlock=(id,view=currentView,anchor='',opts={})=>{const targetView=view==='original'?'original':(reading?.standaloneView??(reading?.blocks.some(b=>b.translation)?'translation':'original')),blocks=blocksForView(view),index=blocks.findIndex(b=>b.id===id);
+  const jumpBlock=(id,view=currentView,anchor='',opts={})=>{
+    let jumpId=id,jumpView=view
+    if(bilingualMode&&reading?.comparisonAvailable&&jumpView==='original'){
+      const pairedId=reading.standaloneView==='translation'?(reading.blocks.find(b=>b.sourceBlockId===id)?.id??reading.blocks[(reading.originalBlocks??[]).findIndex(b=>b.id===id)]?.id??id):id
+      jumpId=pairedId;jumpView=reading.standaloneView??'translation'
+    }
+    const targetView=jumpView==='original'?'original':(reading?.standaloneView??(reading?.blocks.some(b=>b.translation)?'translation':'original')),blocks=blocksForView(jumpView),index=blocks.findIndex(b=>b.id===jumpId);
     if(index<0){setMessage('目标段落不存在');return false}
     if(!opts.fromChapterNav)lastChapterJumpRef.current=null
-    pendingJump.current=id;pendingAnchor.current=anchor;pendingAlign.current=opts.align??(anchor?'center':'start');setShowOriginal(targetView==='original');
-    const hidden=(targetView==='original'?reading?.originalOutline?.hiddenBlocks:reading?.hiddenBlocks)??[],{pageIndex}=findPageForBlock(blocks,hidden,targetView,id);
+    pendingJump.current=jumpId;pendingAnchor.current=anchor;pendingAlign.current=opts.align??(anchor?'center':'start');setShowOriginal(targetView==='original');
+    const hidden=(targetView==='original'?reading?.originalOutline?.hiddenBlocks:reading?.hiddenBlocks)??[],{pageIndex}=findPageForBlock(blocks,hidden,targetView,jumpId);
     setReaderPage(pageIndex>=0?pageIndex:0);setNavigationTick(n=>n+1);return true}
   const currentAnchorBlock=()=>{const scroller=readingRootRef.current?.closest('.rr-scroll'),toolbar=readingRootRef.current?.querySelector('.rr-readingToolbar'),top=Math.max(scroller?.getBoundingClientRect().top??0,toolbar?.getBoundingClientRect().bottom??0),pageBlocks=readerPages[readerPage]||activeBlocks;return pageBlocks.find(b=>{const node=blockRefs.current[b.id];return node&&node.getBoundingClientRect().bottom>top+4})||pageBlocks[0]||null}
   const resolveChapterPos=useCallback(()=>{
@@ -681,7 +724,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     })
   }
   const sendExplainToDsh=async promptText=>{try{if(!sessionForPaper||!promptSession||!openSession)throw new Error('当前环境不支持直连对话');const ws=environment?.root||task?.path?.replace(/\/[^/]+$/,'')||'';const sess=await sessionForPaper(ws,'paper:'+selected);await promptSession(sess.id,promptText);setAiExplain(null);await openSession(sess.id)}catch(e){setMessage(e.message)}}
-  const quickBookmarkCurrent=()=>{const b=currentAnchorBlock();if(!b)return;const raw=String(currentView==='translation'?(b.translation??b.text):(b.sourceText??b.text)||'').replace(/[#*_`\[\]>]/g,'').trim().slice(0,120);if(!raw)return;api('/bookmarks','POST',{source:{kind:'task',id:selected},selection:{exact:raw,prefix:'',suffix:'',startBlockId:b.id,endBlockId:b.id,view:currentView},comment:'',style:'line',color:'blue'}).then(()=>{reloadMarks();setMessage('已添加当前段落书签')}).catch(e=>setMessage(e.message))}
+  const quickBookmarkCurrent=()=>{const pageBlocks=readerPages[readerPage]||activeBlocks,anchor=currentAnchorBlock(),textOf=blk=>plainText(currentView==='translation'?(blk?.translation??blk?.text):(blk?.sourceText??blk?.text)),startIdx=anchor?Math.max(0,pageBlocks.indexOf(anchor)):0,b=[...pageBlocks.slice(startIdx),...pageBlocks.slice(0,startIdx)].find(blk=>textOf(blk)),raw=textOf(b).slice(0,120);if(!b||!raw)return;const targetBlockId=currentView==='original'&&bilingualMode?(b.sourceBlockId||b.id):b.id;api('/bookmarks','POST',{source:{kind:'task',id:selected},selection:{exact:raw,prefix:'',suffix:'',startBlockId:targetBlockId,endBlockId:targetBlockId,view:currentView},comment:'',style:'line',color:'blue'}).then(()=>{reloadMarks();setMessage('已添加当前段落书签')}).catch(e=>setMessage(e.message))}
   const editMenu=(event,block,view=currentView)=>{event.preventDefault();event.stopPropagation();const node=event.target?.nodeType===1?event.target:event.target?.parentElement,highlightIds=node?.closest?.('.rr-savedMark')?.dataset.highlightIds??'',locked=['code','table','list'].includes(block.type)||/(?:^|\n)\[footnote-|^!\[/.test(block.text);if(locked&&!highlightIds){setMessage('当前结构暂不支持直接编辑。');return}setContextMenu({block,view,x:event.clientX,y:event.clientY,highlightIds,locked})}
   const richText=(block,view,node,raw=view==='translation'?(block.translation??block.text):(block.sourceText??block.text))=>{
     const props={onContextMenu:event=>editMenu(event,block,view),onClick:openMarkPopoverFromClick};
@@ -773,10 +816,11 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
         const blockScript=readingScript==='hant'?'hant':detectZhScript(rawText,'hans')
         const hasInlineBilingual=bilingualMode&&reading.comparisonAvailable&&(b.sourceText||b.translation)&&(b.sourceText??b.text)!==(b.translation??b.text)
         const blockComments=(savedMarks??[]).filter(m=>m.comment&&(String(m.blockId)===String(b.id)||String(m.blockId)===String(b.sourceBlockId)))
-        return h('div',{key:b.id,ref:el=>{blockRefs.current[b.id]=el},id:'block-'+b.id,'data-bookmark-block':b.id,'data-note-definition':b.type==='footnote'||/^\s*\[footnote-/.test(b.text),...(blockScript!==readingScript?zhScriptAttrs(blockScript):{}),className:`rr-mdBlock ${hasInlineBilingual?(wrSettings.bilingualLayout==='stacked'?'rr-bilingualStacked':'rr-bilingualParallel'):''}`.trim()},
+        const origBlock={...b,id:b.sourceBlockId||b.id,text:b.sourceText??b.text}
+        return h('div',{key:b.id,ref:el=>{blockRefs.current[b.id]=el},id:'block-'+b.id,...(hasInlineBilingual?{}:{'data-bookmark-block':b.id,'data-bookmark-view':currentView}),'data-note-definition':b.type==='footnote'||/^\s*\[footnote-/.test(b.text),...(blockScript!==readingScript?zhScriptAttrs(blockScript):{}),className:`rr-mdBlock ${hasInlineBilingual?(wrSettings.bilingualLayout==='stacked'?'rr-bilingualStacked':'rr-bilingualParallel'):''}`.trim()},
           hasInlineBilingual?h(React.Fragment,null,
             h('div',{className:'rr-bilingualColPrimary','data-bookmark-block':b.id,'data-bookmark-view':'translation'},richText(b,'translation',renderTextForView(b,'translation'),b.translation??b.text)),
-            h('div',{className:'rr-bilingualColSource','data-bookmark-block':b.sourceBlockId||b.id,'data-bookmark-view':'original'},richText({...b,id:b.sourceBlockId||b.id,text:b.sourceText??b.text},'original',renderTextForView(b,'original'),b.sourceText??b.text))
+            h('div',{className:'rr-bilingualColSource','data-bookmark-block':origBlock.id,'data-bookmark-view':'original'},richText(origBlock,'original',renderTextForView(origBlock,'original'),b.sourceText??b.text))
           ):richText(b,currentView,renderText(b)),
           noteTrail.at(-1)?.target===b.id?button('返回引用位置',returnFootnote,'rr-buttonQuiet'):null,
           h('div',{className:'rr-readingBlockActions'},
@@ -831,56 +875,36 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
       h('optgroup',{label:'单篇处理'},h('option',{value:'paper'},'论文'),h('option',{value:'chapter'},'章节节选')),h('optgroup',{label:'多章处理'},
       h('option',{value:'book'},'整本书'),h('option',{value:'collection'},'文章合集'))))),typeSuggestion?h('div',{className:'rr-taskWarning',style:{margin:'8px 0',borderColor:typeSuggestion.confidence==='low'?'var(--dsw-alias-state-warning-primary,#e6a23c)':'var(--dsw-alias-brand-primary)'}},
       h('strong',null,'建议类型：'+({book:'整本书',paper:'论文',chapter:'章节节选',collection:'文章合集'})[typeSuggestion.kind])):null,
-      h('div',{style:{padding:'8px 10px',border:'1px solid var(--dsw-alias-border-l1)',borderRadius:8,margin:'8px 0'}},
+      h(NewTaskExecutionTargetSection,{form,setForm,cloudStatus,onOpenCloudConfig:()=>{setNewForm(false);setServices(true)}}),
+      form.executionTarget!=='cloud'?h('div',{style:{padding:'8px 10px',border:'1px solid var(--dsw-alias-border-l1)',borderRadius:8,margin:'8px 0'}},
         h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}},
           h('span',{className:'rr-pipelineNote',style:{margin:0}},
             '模型记忆：编排 '+(models.find(m=>m.key===newTaskOrch)?.name||(newTaskOrch||'首次使用待选'))+
             (newTaskEffort?`（${newTaskEffort}）`:'')+
             ' · 转写 '+(harnessModels.find(m=>m.id===(form.workerId||catalogDefault))?.name||(form.workerId||catalogDefault||'默认'))),
           button(adjustNewModels?'收起模型设置':'调整模型',()=>setAdjustNewModels(v=>!v),'rr-detailActionBtn')),
-        adjustNewModels?h('div',{className:'rr-pipelineFields',style:{marginTop:8}},
-          h('label',null,'转写编排模型',h('select',{'aria-label':'新任务编排模型',value:newTaskOrch,onChange:e=>{setNewTaskOrch(e.target.value);setNewTaskEffort('')}},
-            h('option',{value:''},'暂不预选（启动时确认）'),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))),
-          h('label',null,'编排思考强度',h('select',{'aria-label':'新任务编排思考强度',value:newTaskEffort,onChange:e=>setNewTaskEffort(e.target.value),disabled:!(models.find(m=>m.key===newTaskOrch)?.reasoning?.efforts?.length)},
-            [{id:'',name:'沿用会话当前档位'},...(models.find(m=>m.key===newTaskOrch)?.reasoning?.efforts??[])].map(e=>h('option',{key:e.id,value:e.id},e.name??e.id)))),
-          h('label',null,'转写模型',h('select',{'aria-label':'新任务转写模型',value:form.workerId,onChange:e=>{const workerId=e.target.value;
-            setForm({...form,workerId,fallback1:form.fallback1===workerId?'':form.fallback1,fallback2:form.fallback2===workerId?'':form.fallback2})}},
-            h('option',{value:''},'沿用 Harness 默认'),harnessModels.map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name)))),
-          h('label',null,'兜底模型 1',h('select',{'aria-label':'新任务兜底模型 1',value:form.fallback1??'',onChange:e=>setForm({...form,fallback1:e.target.value})},
-            h('option',{value:''},'不使用'),newTaskFallbackOptions(form.fallback1,form.fallback2).map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name)))),
-          h('label',null,'兜底模型 2',h('select',{'aria-label':'新任务兜底模型 2',value:form.fallback2??'',onChange:e=>setForm({...form,fallback2:e.target.value})},
-            h('option',{value:''},'不使用'),newTaskFallbackOptions(form.fallback2,form.fallback1).map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name))))):null),
+        adjustNewModels?h('div',{className:'rr-dialogSection',style:{marginTop:8}},
+          h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'转写编排模型'),
+            h(ProviderModelSelect,{ariaLabel:'新任务编排模型',options:dshModels,value:newTaskOrch,onChange:val=>{setNewTaskOrch(val);setNewTaskEffort('')},emptyLabel:'暂不预选（启动时确认）',modelPlaceholder:'启动时确认',compact:true})),
+          h('div',{className:'rr-inlineFieldRow'},h('span',{className:'rr-fieldTitle'},'编排思考强度'),
+            h('select',{'aria-label':'新任务编排思考强度',className:'rr-compactEffortSelect',value:newTaskEffort,onChange:e=>setNewTaskEffort(e.target.value),disabled:!(dshModels.find(m=>m.key===newTaskOrch)?.reasoning?.efforts?.length)},
+              [{id:'',name:'默认档位'},...(dshModels.find(m=>m.key===newTaskOrch)?.reasoning?.efforts??[])].map(e=>h('option',{key:e.id,value:e.id},e.name??e.id)))),
+          h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'主转写模型（支持图像输入）'),
+            h(ProviderModelSelect,{ariaLabel:'新任务转写模型',options:visionHarnessModels,value:form.workerId,onChange:workerId=>setForm({...form,workerId,fallback1:form.fallback1===workerId?'':form.fallback1,fallback2:form.fallback2===workerId?'':form.fallback2}),emptyLabel:'沿用 Harness 默认',modelPlaceholder:'沿用默认',compact:true})),
+          h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'兜底模型 1'),
+            h(ProviderModelSelect,{ariaLabel:'新任务兜底模型 1',options:newTaskFallbackOptions(form.fallback1,form.fallback2),value:form.fallback1??'',onChange:val=>setForm({...form,fallback1:val}),emptyLabel:'不使用',modelPlaceholder:'不使用',compact:true})),
+          h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'兜底模型 2'),
+            h(ProviderModelSelect,{ariaLabel:'新任务兜底模型 2',options:newTaskFallbackOptions(form.fallback2,form.fallback1),value:form.fallback2??'',onChange:val=>setForm({...form,fallback2:val}),emptyLabel:'不使用',modelPlaceholder:'不使用',compact:true}))):null):null,
       h('label',null,'已在项目中的源文件',h('select',{value:form.sourceId,onChange:e=>{nameEdited.current=false;setForm({...form,sourceId:e.target.value});
       detectSource(e.target.value)}},h('option',{value:''},'选择项目文件'),sourceOptions.map(x=>h('option',{key:x.id,value:x.id},x.displayName??x.name)))),
       h('label',{className:'rr-checkLabel'},h('input',{type:'checkbox',checked:form.forceNew,onChange:e=>setForm({...form,forceNew:e.target.checked})}),'同一源文件另建独立任务'),message?h('p',{className:'rr-pipelineNote',role:'status'},message):null,
       h('div',{className:'rr-rowActions'},
-        button('创建并开始转写',()=>create(true),'rr-buttonPrimary',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)}),
+        form.executionTarget==='cloud'
+          ? button(form.cloudAutoChain?'创建并云端全自动托管':'创建并派发云端执行',()=>create(true),'rr-buttonPrimary',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)||!(cloudStatus?.enabled&&cloudStatus?.modelsConfigured)})
+          : button('创建并开始转写',()=>create(true),'rr-buttonPrimary',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)}),
         button('仅创建任务',()=>create(false),'rr-buttonQuiet',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)}),
         button('取消',()=>setNewForm(false),'rr-buttonQuiet')))):null,
-    phaseRequest?h('div',{className:'rr-centeredOverlay'},h('section',{className:'rr-centeredDialog',role:'dialog','aria-modal':true,'aria-label':'确认处理阶段',style:{maxHeight:'85vh',overflowY:'auto'}},
-      h('h3',null,phaseRequest.phase==='delivery'?(phaseRequest.options?.supplemental?'补充重审配置（开启新会话）':phaseRequest.options?.newConversation?'更换审校模型（开启新会话）':'确认审校模型配置'):'确认'+(phaseGroups.find(g=>g.id===phaseRequest.phase)?.name??'本阶段')+'模型'),
-      h('p',null,phaseRequest.phase==='delivery'?(phaseRequest.options?.supplemental?((reviewOrchestratorChoice||'').startsWith('agy/')?'将基于当前最新原文与译文创建全新审校运行并启动新的 Antigravity CLI 会话，全部重新分包审校，完成后重新生成发布清单。':'将基于当前最新原文与译文创建全新审校运行与 0 上下文的 DSH 审校编排会话，全部重新分包审校，完成后重新生成发布清单。'):((reviewOrchestratorChoice||'').startsWith('agy/')?'将启动新的 Antigravity CLI 会话处理待审分包；已通过校验的分包全部保留，完成后等待单独确认发布。':(phaseRequest.options?.newConversation||!revInfo.hasReviewOrchestrator?'将创建 0 上下文的全新 DSH 审校编排会话（通过 subagent 并发审校剩余分包），已通过校验的分包全部保留。':`将沿用当前 DSH 审校编排会话（${revInfo.shortOrchId}）处理剩余待审分包；已通过校验的分包全部保留。`))):(phaseRequest.options?.newConversation?'确认模型后将开启新编排会话执行本阶段；已完成产物保留，本阶段结束后停止并等待下一阶段确认。':'本阶段完成后停止，下一阶段需要再次在面板确认。')),
-      phaseRequest.phase!=='delivery'?h('label',null,'本阶段编排模型',h('select',{'aria-label':'本阶段编排模型',value:modelKey,onChange:e=>{setModelKey(e.target.value);setOrchestratorEffort('')},disabled:busy},h('option',{value:''},'请选择模型'),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))):null,
-      phaseRequest.phase!=='delivery'?h('label',null,'编排者思考强度',h('select',{'aria-label':'编排者思考强度',value:orchestratorEffort,onChange:e=>setOrchestratorEffort(e.target.value),disabled:busy||task?.state==='running'||!(models.find(m=>m.key===modelKey)?.reasoning?.efforts?.length)},[{id:'',name:'沿用会话当前档位'},...(models.find(m=>m.key===modelKey)?.reasoning?.efforts??[])].map(e=>h('option',{key:e.id,value:e.id},e.name??e.id)))):null,
-      phaseRequest.phase==='transcription'&&task?.input.type==='pdf'?h('label',null,'转写模型',h('select',{'aria-label':'阶段转写模型',value:workerChoice,onChange:e=>{const value=e.target.value;setWorkerChoice(value);if(value===fallback1)setFallback1('');if(value===fallback2)setFallback2('')},disabled:busy||workerLocked},h('option',{value:''},'请选择模型'),transcriptionModels.map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name)))):null,
-      phaseRequest.phase==='translation'?h(React.Fragment,null,
-        h('label',null,'术语分析与翻译模型',h('select',{'aria-label':'术语分析与翻译模型',value:translationProfile,onChange:e=>setTranslationProfile(e.target.value),disabled:busy},h('option',{value:''},'确认当前：'+(linguaSettings?.model?.name||task?.translationModel?.name||'请先检查 CLI 配置')),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))),
-        (config?.glossaryDomains??[]).length?h('div',{style:{marginTop:8}},
-          h('span',{className:'rr-pipelineNote',style:{display:'block',marginBottom:4}},'领域术语库（按需挂载，避免跨学科误匹配）'),
-          h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
-            (config?.glossaryDomains??[]).map(dom=>{
-              const checked=domainChoices.includes(dom.id)
-              return h('label',{key:dom.id,className:'rr-checkLabel'},
-                h('input',{type:'checkbox',checked,disabled:busy,onChange:e=>{const on=e.target.checked;setDomainChoices(prev=>on?[...new Set([...prev,dom.id])]:prev.filter(x=>x!==dom.id))}}),
-                dom.name)
-            }))):null):null,
-      phaseRequest.phase==='delivery'?h(React.Fragment,null,
-        h('label',null,'审校编排模型',h('select',{'aria-label':'阶段审校模型',value:reviewOrchestratorChoice,onChange:e=>{setReviewOrchestratorChoice(e.target.value);setReviewEffortChoice('')},disabled:busy},h('option',{value:''},'请选择模型'),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))),
-        h('label',null,'审校分包 Worker 模型',h('select',{'aria-label':'阶段审校分包模型',value:reviewWorkerChoice,onChange:e=>setReviewWorkerChoice(e.target.value),disabled:busy},[{id:'inherit',name:'继承审校编排模型'},...models.map(m=>({id:m.key,name:m.name}))].map(m=>h('option',{key:m.id,value:m.id},m.name)))),
-        h('label',null,'思考档位',h('select',{'aria-label':'阶段审校思考档位',value:reviewEffortChoice,onChange:e=>setReviewEffortChoice(e.target.value),disabled:busy},[ {id:'',name:'沿用 DSH 默认'},...(models.find(m=>m.key===reviewOrchestratorChoice)?.reasoning?.efforts??[])].map(m=>h('option',{key:m.id,value:m.id},m.name)))),
-        phaseRequest.options?.force?h('label',null,'补充重审重点说明（可选）',h('textarea',{'aria-label':'补充重审重点说明',rows:3,placeholder:'例如：核查跨页断词并提交 source_corrections；统一核心概念译名。',value:reviewFocus,onChange:e=>setReviewFocus(e.target.value),disabled:busy})):null) :null,
-      h('div',{className:'rr-rowActions'},button(phaseRequest.phase==='delivery'?(phaseRequest.options?.supplemental?'确认并开始补充重审':(phaseRequest.options?.newConversation||!revInfo.hasReviewOrchestrator||(reviewOrchestratorChoice||'').startsWith('agy/'))?'确认并在新会话启动审校':'确认并在当前会话继续审校'):'确认模型并启动本阶段',confirmAndRun,'rr-buttonPrimary',{disabled:busy||(phaseRequest.phase==='delivery'?!reviewOrchestratorChoice:!modelKey)}),button('取消',()=>{setPhaseRequest(null);setReviewFocus('')},'rr-buttonQuiet',{disabled:busy})),
-      message?h('p',{role:'alert'},message):null)):null,
+    phaseRequest?h(PhaseConfirmationDialog,{phaseRequest,phaseGroups,task,revInfo,busy,workerLocked,models,dshModels,modelKey,setModelKey,orchestratorEffort,setOrchestratorEffort,workerChoice,setWorkerChoice,fallback1,setFallback1,fallback2,setFallback2,transcriptionModels,fallbackOptions,translationProfile,setTranslationProfile,linguaSettings,config,domainChoices,setDomainChoices,reviewOrchestratorChoice,setReviewOrchestratorChoice,reviewWorkerChoice,setReviewWorkerChoice,reviewEffortChoice,setReviewEffortChoice,reviewFocus,setReviewFocus,confirmAndRun,onCancel:()=>{setPhaseRequest(null);setReviewFocus('')},message}):null,
     renameForm?h('div',{className:'rr-centeredOverlay'},h('section',{className:'rr-centeredDialog',role:'dialog','aria-modal':true,'aria-label':'修改任务名称'},h('h3',null,'修改任务名称'),h('input',{'aria-label':'任务名称',value:renameValue,onChange:e=>setRenameValue(e.target.value),autoFocus:true,maxLength:150}),h('div',{className:'rr-rowActions'},button('保存名称',()=>act(async()=>{await api('/tasks/'+selected+'/name','POST',{name:renameValue});setRenameForm(false)}),'rr-buttonPrimary',{disabled:busy||!renameValue.trim()}),button('取消',()=>setRenameForm(false),'rr-buttonQuiet')))):null,
     notePreview?h('section',{className:'rr-footnotePreview',...zhScriptAttrs(detectZhScript(notePreview.entry?.text,readingScript)),ref:placePreview,role:'dialog','aria-label':'注释预览',style:{left:notePreview.left,top:notePreview.top,width:notePreview.width,maxHeight:notePreview.maxHeight},onMouseEnter:()=>clearTimeout(previewTimer.current),onMouseLeave:closePreviewSoon,onFocus:()=>clearTimeout(previewTimer.current),onBlur:e=>{if(!e.currentTarget.contains(e.relatedTarget))closePreviewSoon()},onKeyDown:e=>{if(e.key==='Escape'){e.stopPropagation();
       setNotePreview(null)}}},h('div',{className:'rr-sectionHead'},h('strong',null,'注释 '+footnoteLabel(noteNumbers[notePreview.view],notePreview.id)),
@@ -902,7 +926,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
           reading.comparisonAvailable?h(React.Fragment,null,
             h('span',{className:'rr-viewToggle',role:'group','aria-label':'阅读版本切换'},
               button(reading.zhConverted?'原文（繁体）':'原文',()=>{setBilingualMode(false);switchView('original')},!bilingualMode&&currentView==='original'?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':!bilingualMode&&currentView==='original',disabled:busy}),
-              button('双语',()=>setBilingualMode(v=>!v),bilingualMode?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':bilingualMode,disabled:busy,title:'在正文内直接开启双语对照阅读'}),
+              button('双语',()=>{if(!bilingualMode&&showOriginal){switchView('translation');setBilingualMode(true)}else{setBilingualMode(v=>!v)}},bilingualMode?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':bilingualMode,disabled:busy,title:'在正文内直接开启双语对照阅读'}),
               button(reading.zhConverted?'译文（简体）':'译文',()=>{setBilingualMode(false);switchView('translation')},!bilingualMode&&currentView==='translation'?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':!bilingualMode&&currentView==='translation',disabled:busy})
             ),reading.zhConverted?button('关闭繁简',()=>toggleZhConvert(false),'rr-buttonQuiet',{disabled:busy,title:'关闭繁简转换并恢复仅繁体视图'}):null
           ):h(React.Fragment,null,
@@ -950,9 +974,11 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
             : h('div',{className:'rr-splitPdfImgWrap'},h('img',{src:'/api/paper-reader/pipeline/tasks/'+selected+'/pdf-page/'+shownPdfPage+'?dpi=150',alt:'原 PDF 第 '+shownPdfPage+' 页',onLoad:()=>{pdfImageLoadedRef.current=true;setPdfPageError(false)},onError:()=>{if(!pdfImageLoadedRef.current)setPdfPageFallback(true);else setPdfPageError(true)}}))
       ),
       h('div',{className:'rr-splitReaderPane'},renderReaderBoard({padding:0,'--rr-paper-width':paperWidth+'px'})))})():renderReaderBoard({'--rr-paper-width':(isSpread?Math.max(paperWidth,1080):paperWidth)+'px'})):null,
-    !reading&&mode==='processing'?renderPipelineWorkspace({filteredTasks,itemMeta,folders,statusLabel,taskCaption,selected,draggedTaskId,setDraggedTaskId,setDragOverFolder,chooseTask,handleRemoveAssign,taskCounts,beginNew,taskQuery,setTaskQuery,setTaskOffset,pipelineSubFilter,setPipelineSubFilter,task,setSelectedFolder,setShowHidden,taskOffset,taskTotal,setServices,setDetailTab,setRenameValue,setRenameForm,setAssignModal,toggleHideTask,handleDeleteTask,phaseGroups,stages,currentGroup,revInfo,viewExecution,busy,rotateOrchestratorSession,nextAction,setReviewMonitor,stuckModel,setStuckModel,retryModels,retryStuckPages,advance,translationDone,reviewDone,deliveryDone,setMessage,setTranslationProfile,setPhaseRequest,launch,resetTranscription,run,readable,read,setPdfModal,openSystemPdf,detailTab,profileValue,editProfile,editProfileFields,firstSide,setFirstSide,lastSide,setLastSide,profile,setProfile,profileEdits,act,api,chapterLoading,chapters,updateChapter,removeChapter,addChapter,loadChapters,confirmChapterStructure,environment,stageState,glossaryReady,publicationAccepted,setPublicationAccepted,workerChoice,setWorkerChoice,fallback1,setFallback1,fallback2,setFallback2,transcriptionModels,fallbackOptions,refresh,modelKey,setModelKey,orchestratorEffort,setOrchestratorEffort,models,linguaSettings,setLinguaSettings,sourceMapPdfId,setSourceMapPdfId,catalog,translationRef,resumeWithAntigravity,startSupplementalReview,reviewWorkerChoice,setReviewWorkerChoice,reviewOrchestratorChoice,setReviewOrchestratorChoice,reviewEffortChoice,setReviewEffortChoice}):null,
+    !reading&&mode==='processing'?renderPipelineWorkspace({filteredTasks,itemMeta,folders,statusLabel,taskCaption,selected,draggedTaskId,setDraggedTaskId,setDragOverFolder,chooseTask,handleRemoveAssign,taskCounts,beginNew,taskQuery,setTaskQuery,setTaskOffset,pipelineSubFilter,setPipelineSubFilter,task,setTask,cloudStatus,setSelectedFolder,setShowHidden,taskOffset,taskTotal,setServices,setDetailTab,setRenameValue,setRenameForm,setAssignModal,toggleHideTask,handleDeleteTask,phaseGroups,stages,currentGroup,revInfo,viewExecution,busy,rotateOrchestratorSession,nextAction,setReviewMonitor,stuckModel,setStuckModel,retryModels,retryStuckPages,advance,translationDone,reviewDone,deliveryDone,setMessage,setTranslationProfile,setPhaseRequest,launch,resetTranscription,run,readable,read,setPdfModal,openSystemPdf,detailTab,profileValue,editProfile,editProfileFields,firstSide,setFirstSide,lastSide,setLastSide,profile,setProfile,profileEdits,act,api,chapterLoading,chapters,updateChapter,removeChapter,addChapter,loadChapters,confirmChapterStructure,environment,stageState,glossaryReady,publicationAccepted,setPublicationAccepted,workerChoice,setWorkerChoice,fallback1,setFallback1,fallback2,setFallback2,transcriptionModels,fallbackOptions,refresh,modelKey,setModelKey,orchestratorEffort,setOrchestratorEffort,models,dshModels,rememberPrefs,linguaSettings,setLinguaSettings,sourceMapPdfId,setSourceMapPdfId,catalog,translationRef,resumeWithAntigravity,startSupplementalReview,reviewWorkerChoice,setReviewWorkerChoice,reviewOrchestratorChoice,setReviewOrchestratorChoice,reviewEffortChoice,setReviewEffortChoice}):null,
     services&&!reading&&mode==='processing'?h('section',{className:'rr-workbenchSettings'},h('div',{className:'rr-sectionHead'},
-      h('h3',null,'服务设置'),button('关闭设置',()=>setServices(false),'rr-buttonQuiet')),h('h3',null,'OCR 服务'),h('div',{className:'rr-pipelineFields'},(config?.ocr??[]).map(s=>h('div',{key:s.id},
+      h('h3',null,'服务设置'),button('关闭设置',()=>setServices(false),'rr-buttonQuiet')),
+      h(CloudPipelineConfigCard,{api,cloudStatus,setCloudStatus,setMessage}),
+      h('h3',null,'本地 OCR 服务'),h('div',{className:'rr-pipelineFields'},(config?.ocr??[]).map(s=>h('div',{key:s.id},
       h('strong',null,s.name),h('p',{className:'rr-pipelineNote'},s.configured?'已配置':'未配置'),h('input',{type:'password',autoComplete:'new-password','aria-label':s.name+' API key',value:keys[s.id],placeholder:'输入密钥',onChange:e=>setKeys({...keys,[s.id]:e.target.value})}),
       button('保存配置',()=>act(async()=>{await api('/ocr-credential','POST',{service:s.id,apiKey:keys[s.id]});setKeys(prev=>({...prev,[s.id]:''}));
       setConfig(await api('/configuration'));setMessage('密钥已保存')}),'rr-buttonQuiet',{disabled:busy||!keys[s.id]?.trim()})))),

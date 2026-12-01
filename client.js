@@ -1688,6 +1688,108 @@ window.__ModuleLoader__.load({
 }
 .rr-libTitleMatchCard:hover { border-color:#93c5fd; background:#f8fafc; }
 
+/* =========================================================================
+   Cascade Provider-Model Picker & Modern Phase Confirmation Dialog
+   ========================================================================= */
+.rr-cascadePicker { display:grid; grid-template-columns:minmax(130px,38%) minmax(0,62%); gap:8px; align-items:end; width:100%; }
+.rr-cascadePickerCompact { gap:6px; }
+.rr-cascadeCol { display:flex; flex-direction:column; gap:3px; min-width:0; }
+.rr-cascadeSubLabel { font-size:10.5px; font-weight:600; color:#71717a; letter-spacing:0.02em; line-height:1.2; }
+.rr-shell .rr-cascadeSelect { display:block; width:100%; min-width:0; height:35px; margin:0!important; padding:0 28px 0 10px!important; font-size:12.5px!important; font-weight:500; color:#18181b!important; background-color:#ffffff!important; border:1px solid #d4d4d8!important; border-radius:8px!important; box-shadow:0 1px 2px rgba(0,0,0,0.03); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:border-color .15s,box-shadow .15s; }
+.rr-cascadePickerCompact .rr-cascadeSelect { height:32px; font-size:12px!important; }
+.rr-shell .rr-cascadeProviderSelect { background-color:#f8fafc!important; font-weight:600; color:#27272a!important; }
+.rr-shell .rr-cascadeSelect:hover:not(:disabled) { border-color:#a1a1aa!important; }
+.rr-shell .rr-cascadeSelect:focus { border-color:#18181b!important; box-shadow:0 0 0 2px rgba(24,24,27,0.08); outline:none!important; }
+.rr-shell .rr-cascadeSelect:disabled { opacity:0.6; cursor:not-allowed; background-color:#f4f4f5!important; }
+.rr-shell .rr-cascadeModelEmpty { color:#a1a1aa!important; font-weight:400; }
+
+.rr-shell .rr-centeredOverlay { background:rgba(15,23,42,0.36); backdrop-filter:blur(3px); }
+.rr-shell .rr-phaseConfirmDialog { width:min(520px,100%); max-height:min(88vh,760px); padding:22px 24px 20px; border-radius:16px; border:1px solid #e4e4e7; background:#ffffff; box-shadow:0 24px 60px rgba(15,23,42,0.18),0 2px 8px rgba(15,23,42,0.06); display:flex; flex-direction:column; gap:12px; }
+.rr-dialogHeadModern { display:flex; flex-direction:column; gap:5px; padding-bottom:10px; border-bottom:1px solid #f4f4f5; }
+.rr-dialogPhaseBadge { display:inline-flex; align-items:center; width:max-content; padding:2px 8px; font-size:10px; font-weight:700; letter-spacing:0.06em; color:#3f3f46; background:#f4f4f5; border:1px solid #e4e4e7; border-radius:999px; }
+.rr-dialogTitleModern { margin:2px 0 0!important; font-size:17px!important; font-weight:700; color:#18181b; line-height:1.3; }
+.rr-dialogSubtitleModern { margin:0!important; font-size:12px; line-height:1.55; color:#71717a; }
+
+.rr-dialogSection { display:flex; flex-direction:column; gap:10px; padding:12px 14px; background:#fafafa; border:1px solid #e4e4e7; border-radius:11px; }
+.rr-dialogSectionHead { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.rr-dialogSectionHead strong { font-size:12.5px; font-weight:700; color:#18181b; }
+.rr-dialogSectionHint { font-size:11px; color:#71717a; }
+.rr-dialogCapabilityTag { font-size:10.5px; font-weight:600; color:#0f766e; background:#f0fdfa; border:1px solid #ccfbf1; padding:1px 7px; border-radius:999px; }
+
+.rr-fieldBlock { display:flex; flex-direction:column; gap:5px; margin:0!important; }
+.rr-fieldTitle { font-size:11.5px; font-weight:600; color:#3f3f46; }
+.rr-inlineFieldRow { display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:6px; border-top:1px dashed #e4e4e7; }
+.rr-inlineFieldMeta { display:flex; flex-direction:column; gap:1px; min-width:0; }
+.rr-inlineFieldMeta small { font-size:11px; color:#71717a; }
+.rr-shell .rr-compactEffortSelect { width:148px!important; flex-shrink:0; height:32px; margin:0!important; padding:0 24px 0 10px!important; font-size:12px!important; font-weight:500; border-radius:7px!important; border:1px solid #d4d4d8!important; background:#ffffff!important; }
+
+.rr-fallbackCollapseWrap { border-top:1px dashed #e4e4e7; padding-top:8px; }
+.rr-fallbackToggleBtn { width:100%; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 8px; border:1px solid #e4e4e7; border-radius:7px; background:#ffffff; color:#27272a; font-size:11.5px; font-weight:600; cursor:pointer; transition:background .15s,border-color .15s; }
+.rr-fallbackToggleBtn:hover { background:#f4f4f5; border-color:#d4d4d8; }
+.rr-fallbackToggleBtn em { font-style:normal; margin-left:6px; font-size:10.5px; padding:1px 6px; border-radius:999px; }
+.rr-fallbackCountBadge { background:#eff6ff; color:#1d4ed8; border:1px solid #dbeafe; }
+.rr-fallbackMutedBadge { background:#f4f4f5; color:#71717a; font-weight:500; }
+.rr-fallbackChevron { font-size:11px; color:#52525b; font-weight:500; }
+.rr-fallbackBody { display:flex; flex-direction:column; gap:8px; margin-top:8px; padding:8px 10px; background:#ffffff; border:1px solid #e4e4e7; border-radius:8px; }
+
+.rr-domainBox { display:flex; flex-direction:column; gap:6px; padding-top:6px; border-top:1px dashed #e4e4e7; }
+.rr-domainChipGrid { display:flex; flex-wrap:wrap; gap:6px; }
+.rr-shell .rr-domainChip { display:inline-flex!important; align-items:center; gap:5px; margin:0!important; padding:4px 10px; border-radius:999px; border:1px solid #d4d4d8; background:#ffffff; color:#3f3f46!important; font-size:11.5px!important; font-weight:500; cursor:pointer; user-select:none; transition:all .15s; }
+.rr-shell .rr-domainChip:hover { border-color:#a1a1aa; background:#f4f4f5; }
+.rr-shell .rr-domainChipActive { background:#18181b!important; border-color:#18181b!important; color:#ffffff!important; }
+.rr-shell .rr-domainChip input { width:13px!important; height:13px; margin:0!important; accent-color:#18181b; }
+
+.rr-dialogFooterModern { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-top:10px; border-top:1px solid #f4f4f5; margin-top:2px; }
+.rr-dialogConfirmBtn { min-height:34px!important; padding:0 16px!important; font-size:12.5px!important; font-weight:600!important; border-radius:8px!important; }
+
+.rr-modelCardHead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+.rr-modelCardHead h3 { margin:0!important; font-size:13.5px!important; font-weight:700; color:#18181b; }
+.rr-modelStatusPill { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; background:#f4f4f5; border:1px solid #e4e4e7; border-radius:6px; font-size:11.5px; color:#27272a; font-weight:500; margin-bottom:8px; overflow-wrap:anywhere; }
+.rr-concurrencyTag { display:inline-block; margin-left:6px; padding:1px 6px; font-size:11px; font-weight:500; color:#52525b; background:#f4f4f5; border:1px solid #e4e4e7; border-radius:999px; }
+.rr-fallbackTag { color:#1d4ed8; background:#eff6ff; border-color:#dbeafe; }
+.rr-drawerSubTools { margin-top:8px!important; padding-top:8px; border-top:1px dashed #e4e4e7; }
+.rr-drawerSubTools summary { font-size:11.5px; font-weight:600; color:#52525b; margin-bottom:6px; }
+@container paper-reader (max-width:520px) {
+  .rr-cascadePicker { grid-template-columns:1fr; }
+  .rr-inlineFieldRow { flex-direction:column; align-items:stretch; }
+  .rr-shell .rr-compactEffortSelect { width:100%!important; }
+}
+
+.rr-cloudBadge { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:600; background:#e0f2fe; color:#0369a1; border:1px solid #bae6fd; white-space:nowrap; }
+.rr-execTargetSection { padding:10px 12px; border:1px solid #e4e4e7; border-radius:9px; margin:8px 0; background:#fafafa; }
+.rr-execTargetRow { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.rr-execToggle { display:inline-flex; padding:2px; border-radius:8px; background:#f4f4f5; border:1px solid #e4e4e7; gap:2px; }
+.rr-execToggleBtn { border:0; background:transparent; color:#52525b; padding:4px 10px; border-radius:6px; font-size:12px; font-weight:600; cursor:pointer; transition:all .15s; }
+.rr-execToggleBtn:hover:not(:disabled) { color:#18181b; }
+.rr-execToggleBtn.is-active { background:#ffffff; color:#18181b; box-shadow:0 1px 2px rgba(0,0,0,0.08); }
+.rr-execToggleBtn:disabled { opacity:0.55; cursor:not-allowed; }
+.rr-execTargetCard { margin:12px 0; padding:12px 14px; border:1px solid #e4e4e7; border-radius:10px; background:#fafafa; }
+.rr-execTargetCard.is-cloud { background:#f0f9ff; border-color:#bae6fd; }
+.rr-execTargetCardHead { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.rr-cloudConfigBox { padding:14px; border:1px solid #bae6fd; border-radius:10px; background:#f8fafc; margin-bottom:16px; }
+.rr-cloudPillRow { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.rr-cloudPill { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:500; background:#f4f4f5; color:#52525b; border:1px solid #e4e4e7; }
+.rr-cloudPill.is-ok { background:#ecfdf5; color:#047857; border-color:#a7f3d0; }
+.rr-cloudPill.is-warn { background:#fffbeb; color:#b45309; border-color:#fde68a; }
+.rr-cloudPill.is-running { background:#e0f2fe; color:#0369a1; border-color:#7dd3fc; }
+.rr-cloudProviderCard { padding:10px 12px; border:1px solid #e4e4e7; border-radius:8px; background:#ffffff; margin-bottom:8px; }
+.rr-cloudLiveDialog { width:min(920px, 94vw)!important; max-width:94vw!important; height:min(82vh, 760px); display:flex; flex-direction:column; }
+.rr-cloudLiveToolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; padding-bottom:8px; border-bottom:1px solid #e4e4e7; margin-bottom:8px; }
+.rr-cloudRoleTab { border:1px solid #e4e4e7; background:#ffffff; color:#52525b; padding:3px 10px; border-radius:999px; font-size:11.5px; font-weight:500; cursor:pointer; }
+.rr-cloudRoleTab.is-active { background:#18181b; border-color:#18181b; color:#ffffff; }
+.rr-cloudLiveFeed { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px 2px; background:#fafafa; border:1px solid #e4e4e7; border-radius:8px; }
+.rr-cloudLogItem { padding:9px 11px; margin:0 6px; border-radius:8px; background:#ffffff; border:1px solid #e4e4e7; border-left:3px solid #94a3b8; }
+.rr-cloudLogItem.role-orchestrator { border-left-color:#2563eb; }
+.rr-cloudLogItem.role-worker { border-left-color:#7c3aed; }
+.rr-cloudLogItem.role-linguagacha { border-left-color:#059669; }
+.rr-cloudLogItem.role-review { border-left-color:#d97706; }
+.rr-cloudLogMeta { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px; font-size:11px; color:#71717a; }
+.rr-cloudLogRole { font-weight:700; color:#18181b; }
+.rr-cloudLogStage { padding:1px 6px; border-radius:4px; background:#f4f4f5; color:#3f3f46; }
+.rr-cloudLogBody { margin:0; white-space:pre-wrap; word-break:break-word; font-family:inherit; font-size:12.5px; line-height:1.5; color:#27272a; }
+.rr-cloudTraceBox { margin-top:8px; padding:8px 10px; border-radius:6px; background:#f8fafc; border:1px solid #cbd5e1; font-size:12px; }
+.rr-cloudTracePre { margin:6px 0 0; padding:8px; max-height:240px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#ffffff; border:1px solid #e2e8f0; border-radius:6px; font-size:11.5px; line-height:1.45; }
+
 /* Active Obsidian Blue Topaz + book-reading-tune + citeframe reading settings. */
 .rr-shell,.rr-overlay{--rr-reading-font:Georgia,"方正屏显雅宋简体","FZPingXianYaSongS-R-GB","Source Han Serif SC VF","思源宋体 VF","Source Han Serif SC","Noto Serif CJK SC","Noto Serif SC","Songti SC","STSong",serif;--rr-reading-wght:470;--rr-reading-size:17.5px;--rr-reading-ink:#403f3c}
 .rr-mdLayout article,.rr-readingBody,.rr-dialogZh,.rr-dialogFr,.rr-liveEditor{font-family:var(--rr-reading-font)!important;font-size:var(--rr-font,var(--rr-reading-size))!important;line-height:var(--rr-reading-lh,1.82)!important;font-weight:400;font-variation-settings:"wght" var(--rr-reading-wght,470);font-synthesis:none;font-kerning:normal;font-variant-numeric:lining-nums proportional-nums;letter-spacing:var(--rr-reading-ls,0.01em)!important;text-align:justify;text-justify:inter-ideograph;text-align-last:auto;color:var(--rr-reading-ink);-webkit-font-smoothing:antialiased}
@@ -4705,6 +4807,17 @@ window.__ModuleLoader__.load({
       } catch {}
       return next
     }
+    function plainText(text) {
+      return String(text ?? '')
+        .replace(/^#{1,6}\s+/gm, '')
+        .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/\[\^([^\]]+)\](?::\s*)?/g, '')
+        .replace(/\[footnote-\d+\]\\[^\s]+\s*/g, '')
+        .replace(/[*`_]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }
     function matchQuoteRanges(raw, quote) {
       const needle = String(quote ?? '')
       if (!needle || !raw) return []
@@ -4816,14 +4929,26 @@ window.__ModuleLoader__.load({
       const [selection,setSelection]=useState(null),[editing,setEditing]=useState(false),[comment,setComment]=useState(''),[tags,setTags]=useState(''),[style,setStyle]=useState('highlight'),[color,setColor]=useState('gold'),[error,setError]=useState(''),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[capsulePos,setCapsulePos]=useState(null)
       const capsuleRef=useRef(null)
       useEffect(()=>{if(disabled)setSelection(null);const pick=()=>{if(editing||disabled)return;const selected=window.getSelection();
-        if(!selected||selected.isCollapsed||!selected.rangeCount){setSelection(null);return}const range=selected.getRangeAt(0),element=n=>n.nodeType===1?n:n.parentElement,start=element(range.startContainer)?.closest('[data-bookmark-block]'),end=element(range.endContainer)?.closest('[data-bookmark-block]');
+        if(!selected||selected.isCollapsed||!selected.rangeCount){setSelection(null);return}const range=selected.getRangeAt(0),element=n=>n.nodeType===1?n:n.parentElement;
+        const resolveEndpoints=()=>{
+          let sEl=element(range.startContainer),eEl=element(range.endContainer);
+          if(range.endOffset===0&&range.startContainer!==range.endContainer){
+            const root=element(range.commonAncestorContainer)||document.body;
+            const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.nodeValue?.trim()&&!element(n)?.closest?.('.rr-originalButton,.rr-blockBookmark,.rr-chapterNo,.rr-blockLabel,.rr-readingBlockActions,.rr-footnoteLink,.rr-footnoteAccordion,.rr-noteBubble')&&range.intersectsNode(n)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP});
+            let lastText=null,cur;while((cur=w.nextNode())){if(cur===range.endContainer)break;lastText=cur}
+            if(lastText)eEl=element(lastText);
+          }
+          return [sEl?.closest('[data-bookmark-block]'),eEl?.closest('[data-bookmark-block]')];
+        };
+        const [start,end]=resolveEndpoints();
         if(!start||!end||!start.closest(scope)||!end.closest(scope)){setSelection(null);return}const selectionView=start.dataset.bookmarkView??view;
         if(selectionView!==(end.dataset.bookmarkView??view)){setSelection(null);return}const clean=r=>{const box=document.createElement('div');
         box.append(r.cloneContents());box.querySelectorAll('.rr-originalButton,.rr-blockBookmark,.rr-chapterNo,.rr-blockLabel,.rr-readingBlockActions,.rr-footnoteLink,.rr-footnoteAccordion,.rr-noteBubble').forEach(n=>n.remove());
-        box.querySelectorAll('p,h2,h3,blockquote').forEach(n=>n.append(document.createTextNode(' ')));return box.textContent.replace(/\s+/g,' ').trim()};
+        box.querySelectorAll(selectionView==='original'?'.rr-bilingualColPrimary':'.rr-bilingualColSource').forEach(n=>n.remove());
+        box.querySelectorAll('p,h1,h2,h3,h4,h5,h6,blockquote,li,[data-bookmark-block]').forEach(n=>n.append(document.createTextNode(' ')));return box.textContent.replace(/\s+/g,' ').trim()};
         const exact=clean(range);if(!exact||exact.length>20000){setSelection(null);return}const prefixRange=range.cloneRange();
         prefixRange.selectNodeContents(start);prefixRange.setEnd(range.startContainer,range.startOffset);const suffixRange=range.cloneRange();
-        suffixRange.selectNodeContents(end);suffixRange.setStart(range.endContainer,range.endOffset);const rect=range.getBoundingClientRect();
+        suffixRange.selectNodeContents(end);const endInside=end.contains(range.endContainer);if(endInside)suffixRange.setStart(range.endContainer,range.endOffset);else suffixRange.collapse(false);const rect=range.getBoundingClientRect();
         const anchorRect={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}
         const initPos=measurePopupPosition(start,anchorRect,{preferAbove:true,gap:10,margin:12,fallbackWidth:360,fallbackHeight:84})
         setSelection({exact,prefix:clean(prefixRange).slice(-80),suffix:clean(suffixRange).slice(0,80),startBlockId:start.dataset.bookmarkBlock,endBlockId:end.dataset.bookmarkBlock,view:selectionView,anchorRect,left:initPos.left,top:initPos.top,below:initPos.below});
@@ -7547,6 +7672,7 @@ window.__ModuleLoader__.load({
                             'select',
                             { style: { width: '85px', fontSize: '11px', padding: '4px' }, value: ch.role_hint ?? 'chapter', onChange: e => updateChapter(idx, 'role_hint', e.target.value) },
                             h('option', { value: 'front_matter' }, '前言'),
+                            h('option', { value: 'part' }, '分部'),
                             h('option', { value: 'chapter' }, '正文'),
                             h('option', { value: 'notes' }, '注释'),
                             h('option', { value: 'back_matter' }, '附录')
@@ -7721,61 +7847,78 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'rr-modelCard rr-transcriptionCard' },
-            h('h3', null, '转写 worker'),
-            h('p', { className: 'rr-currentModel' }, '当前：' + task.worker.model),
-            h('p', { className: 'rr-pipelineNote' }, '主模型失败后依次尝试兜底模型，全部失败才 OCR 抄写。'),
             h(
-              'label',
-              null,
-              '选择转写模型',
-              h(
-                'select',
-                {
-                  'aria-label': '选择转写模型',
-                  value: workerChoice,
-                  onChange: e => {
-                    const value = e.target.value
-                    setWorkerChoice(value)
-                    if (value === fallback1) setFallback1('')
-                    if (value === fallback2) setFallback2('')
-                  },
-                  disabled: busy || task.state === 'running',
+              'div',
+              { className: 'rr-modelCardHead' },
+              h('h3', null, '转写引擎 · Vision Worker'),
+              h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层' : '视觉输入')
+            ),
+            h(
+              'div',
+              { className: 'rr-modelStatusPill' },
+              '当前主模型：' + (task.worker.provider && task.worker.provider !== 'not_required' ? `${task.worker.provider} / ${task.worker.model}` : task.worker.model) +
+                ((task.worker.fallbacks ?? []).length ? ' · 兜底：' + task.worker.fallbacks.map(f => f.model).join(' → ') : ' · 未设兜底')
+            ),
+            h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '主模型失败后依次尝试兜底模型，全部失败才进入 OCR 抄写兜底。'),
+            h(
+              'div',
+              { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '主转写模型'),
+              h(ProviderModelSelect, {
+                ariaLabel: '选择转写模型',
+                options: transcriptionModels,
+                value: workerChoice,
+                onChange: value => {
+                  setWorkerChoice(value)
+                  if (value === fallback1) setFallback1('')
+                  if (value === fallback2) setFallback2('')
                 },
-                h('option', { value: '' }, '请选择模型'),
-                transcriptionModels.map(m => h('option', { key: m.id, value: m.id, disabled: m.disabled }, m.name))
-              )
+                emptyLabel: '请选择供应商',
+                modelPlaceholder: '请先选择供应商',
+                disabled: busy || !!task.legacy || task.state === 'running',
+                compact: true,
+              })
             ),
             h(
-              'label',
-              null,
-              '兜底模型 1',
-              h(
-                'select',
-                { 'aria-label': '兜底模型 1', value: fallback1, onChange: e => setFallback1(e.target.value), disabled: busy || !!task.legacy || task.state === 'running' },
-                h('option', { value: '' }, '不使用'),
-                fallbackOptions(fallback1, fallback2).map(m => h('option', { key: m.id, value: m.id, disabled: m.disabled }, m.name))
-              )
+              'div',
+              { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '兜底模型 1'),
+              h(ProviderModelSelect, {
+                ariaLabel: '兜底模型 1',
+                options: fallbackOptions(fallback1, fallback2),
+                value: fallback1,
+                onChange: setFallback1,
+                emptyLabel: '不使用',
+                modelPlaceholder: '不使用',
+                disabled: busy || !!task.legacy || task.state === 'running',
+                compact: true,
+              })
             ),
             h(
-              'label',
-              null,
-              '兜底模型 2',
-              h(
-                'select',
-                { 'aria-label': '兜底模型 2', value: fallback2, onChange: e => setFallback2(e.target.value), disabled: busy || !!task.legacy || task.state === 'running' },
-                h('option', { value: '' }, '不使用'),
-                fallbackOptions(fallback2, fallback1).map(m => h('option', { key: m.id, value: m.id, disabled: m.disabled }, m.name))
-              )
+              'div',
+              { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '兜底模型 2'),
+              h(ProviderModelSelect, {
+                ariaLabel: '兜底模型 2',
+                options: fallbackOptions(fallback2, fallback1),
+                value: fallback2,
+                onChange: setFallback2,
+                emptyLabel: '不使用',
+                modelPlaceholder: '不使用',
+                disabled: busy || !!task.legacy || task.state === 'running',
+                compact: true,
+              })
             ),
             ['book', 'collection'].includes(task.kind)
               ? h(
-                  'label',
-                  null,
-                  '整书转写并发度',
+                  'div',
+                  { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+                  h('span', { className: 'rr-fieldTitle' }, '整书章节并发度'),
                   h(
                     'select',
                     {
                       'aria-label': '转写并发度',
+                      className: 'rr-compactEffortSelect',
                       value: task.transcriptionConcurrency ?? 2,
                       onChange: e =>
                         act(async () => {
@@ -7792,13 +7935,14 @@ window.__ModuleLoader__.load({
               : null,
             ['paper', 'chapter'].includes(task.kind)
               ? h(
-                  'label',
-                  null,
-                  '单篇转写并发度',
+                  'div',
+                  { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+                  h('span', { className: 'rr-fieldTitle' }, '单篇页面并发度'),
                   h(
                     'select',
                     {
                       'aria-label': '单篇转写并发度',
+                      className: 'rr-compactEffortSelect',
                       value: task.pageConcurrency ?? 4,
                       onChange: e =>
                         act(async () => {
@@ -7816,106 +7960,136 @@ window.__ModuleLoader__.load({
               : null,
             h(
               'div',
-              { className: 'rr-rowActions' },
+              { className: 'rr-rowActions', style: { marginTop: 8 } },
               button(
-                '保存转写模型',
+                '保存转写与兜底配置',
                 () =>
                   act(async () => {
-                    await api('/tasks/' + selected + '/worker', 'POST', { workerId: workerChoice })
-                    setMessage('转写模型已保存，继续时确认配置；已有成果与已用预算保留')
+                    const fbIds = [fallback1, fallback2].filter(Boolean)
+                    await api('/tasks/' + selected + '/worker', 'POST', { workerId: workerChoice, fallbackIds: fbIds })
+                    ctx.rememberPrefs?.('transcription', { workerId: workerChoice, fallbackIds: fbIds })
+                    setMessage('转写主模型与兜底配置已一并保存；已有成果与已用预算全部保留')
                   }),
                 'rr-buttonPrimary',
                 { disabled: busy || !!task.legacy || task.state === 'running' || !workerChoice }
-              ),
-              button(
-                '保存兜底模型',
-                () =>
-                  act(async () => {
-                    await api('/tasks/' + selected + '/worker', 'POST', { fallbackIds: [fallback1, fallback2].filter(Boolean) })
-                    setMessage('兜底模型已保存，主模型与已用预算不变')
-                  }),
-                'rr-buttonQuiet',
-                { disabled: busy || !!task.legacy || task.state === 'running' }
               )
             )
           ),
           h(
             'div',
             { className: 'rr-modelCard' },
-            h('h3', null, '编排者 · DSH'),
             h(
-              'label',
-              null,
-              '会话模型',
-              h(
-                'select',
-                {
-                  'aria-label': '编排者模型',
-                  disabled: busy || task.state === 'running',
-                  value: modelKey,
-                  onChange: e => {
-                    setModelKey(e.target.value)
-                    setOrchestratorEffort('')
-                  },
-                },
-                h('option', { value: '' }, '沿用 DSH 当前选择'),
-                models.map(m => h('option', { key: m.key, value: m.key }, m.name))
-              )
+              'div',
+              { className: 'rr-modelCardHead' },
+              h('h3', null, '编排者 · DSH Session'),
+              h('span', { className: 'rr-dialogSectionHint' }, '转写与翻译阶段会话')
             ),
             h(
-              'label',
-              null,
-              '编排者思考强度',
+              'div',
+              { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '会话编排模型'),
+              h(ProviderModelSelect, {
+                ariaLabel: '编排者模型',
+                options: ctx.dshModels ?? models,
+                value: modelKey,
+                onChange: val => {
+                  setModelKey(val)
+                  setOrchestratorEffort('')
+                },
+                emptyLabel: '沿用 DSH 当前选择',
+                modelPlaceholder: '沿用当前选择',
+                disabled: busy || task.state === 'running',
+                compact: true,
+              })
+            ),
+            h(
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '编排者思考强度'),
               h(
                 'select',
                 {
                   'aria-label': '编排者思考强度',
+                  className: 'rr-compactEffortSelect',
                   value: orchestratorEffort,
                   onChange: e => setOrchestratorEffort(e.target.value),
-                  disabled: busy || task?.state === 'running' || !(models.find(m => m.key === modelKey)?.reasoning?.efforts?.length),
+                  disabled: busy || task?.state === 'running' || !((ctx.dshModels ?? models).find(m => m.key === modelKey)?.reasoning?.efforts?.length),
                 },
-                [{ id: '', name: '沿用会话当前档位' }, ...(models.find(m => m.key === modelKey)?.reasoning?.efforts ?? [])].map(e => h('option', { key: e.id, value: e.id }, e.name ?? e.id))
+                [{ id: '', name: '沿用默认档位' }, ...((ctx.dshModels ?? models).find(m => m.key === modelKey)?.reasoning?.efforts ?? [])].map(e => h('option', { key: e.id, value: e.id }, e.name ?? e.id))
               )
             ),
-            button('打开编排检查', () => launch('inspect'), 'rr-buttonQuiet', { disabled: busy || !environment?.guardEnabled })
+            h(
+              'div',
+              { className: 'rr-rowActions' },
+              modelKey
+                ? button(
+                    '记忆为默认编排模型',
+                    () => {
+                      const targetGroup = ['glossary', 'lgProject', 'translate', 'translationCheck'].includes(task.stage) ? 'translation' : 'transcription'
+                      ctx.rememberPrefs?.(targetGroup, { orchestratorModel: modelKey, orchestratorEffort })
+                      setMessage('已记忆为后续阶段的默认编排模型配置')
+                    },
+                    'rr-buttonPrimary',
+                    { disabled: busy || task.state === 'running' }
+                  )
+                : null,
+              button('打开编排检查', () => launch('inspect'), 'rr-buttonQuiet', { disabled: busy || !environment?.guardEnabled })
+            )
           ),
           h(
             'div',
             { className: 'rr-modelCard' },
-            h('h3', null, '翻译 worker · LinguaGacha'),
-            task.translationModel ? h('p', { className: 'rr-pipelineNote' }, `${task.translationModel.name} · 并发 ${task.translationModel.threshold?.concurrency_limit ?? 4} · 凭证由 DSH 管理`) : null,
             h(
-              'label',
-              null,
-              '切换翻译模型通道',
-              h(
-                'select',
-                {
-                  'aria-label': '切换翻译模型通道',
-                  defaultValue: '',
-                  onChange: e => {
-                    const val = e.target.value
-                    if (val)
-                      act(async () => {
-                        const res = await api('/translation-model', 'POST', { profile: val })
-                        setLinguaSettings(await api('/translation-service'))
-                        setMessage(res.message)
-                        refresh()
-                      })
-                  },
-                },
-                h('option', { value: '' }, '保持当前：' + (linguaSettings?.model?.name || '沿用默认')),
-                models.map(m => h('option', { key: m.key, value: m.key }, m.name))
-              )
+              'div',
+              { className: 'rr-modelCardHead' },
+              h('h3', null, '翻译通道 · LinguaGacha'),
+              h('span', { className: 'rr-dialogCapabilityTag' }, 'DSH 网关托管')
             ),
             h(
-              'label',
-              null,
-              '术语与翻译并发度',
+              'div',
+              { className: 'rr-modelStatusPill' },
+              linguaSettings?.model
+                ? `当前通道：${linguaSettings.model.name} · 并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 4} 块`
+                : task.phaseApproval?.translationModel?.name
+                  ? `阶段确认：${task.phaseApproval.translationModel.name}`
+                  : '正在读取 LinguaGacha 通道配置…'
+            ),
+            linguaSettings?.model?.staleSelectionFallback
+              ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, linguaSettings.message)
+              : null,
+            h(
+              'div',
+              { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '切换术语与翻译模型通道'),
+              h(ProviderModelSelect, {
+                ariaLabel: '切换翻译模型通道',
+                options: ctx.dshModels ?? models,
+                value: linguaSettings?.model?.model || '',
+                onChange: val => {
+                  if (!val || val === linguaSettings?.model?.model) return
+                  act(async () => {
+                    const res = await api('/translation-model', 'POST', { profile: val })
+                    setLinguaSettings(await api('/translation-service'))
+                    ctx.rememberPrefs?.('translation', { translationProfile: val })
+                    setMessage(res.message)
+                    refresh()
+                  })
+                },
+                emptyLabel: '请选择供应商',
+                modelPlaceholder: '请先选择供应商',
+                disabled: busy || task.state === 'running',
+                compact: true,
+              })
+            ),
+            h(
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '术语与翻译并发度'),
               h(
                 'select',
                 {
                   'aria-label': '术语与翻译并发度',
+                  className: 'rr-compactEffortSelect',
                   value: linguaSettings?.model?.threshold?.concurrency_limit ?? '',
                   disabled: busy || !linguaSettings || task.state === 'running',
                   onChange: e =>
@@ -7923,7 +8097,7 @@ window.__ModuleLoader__.load({
                       const val = Number(e.target.value)
                       const res = await api('/translation-concurrency', 'POST', { concurrency: val })
                       setLinguaSettings(await api('/translation-service'))
-                      setMessage(res.message)
+                      setMessage(`翻译并发度已更新为 ${res.concurrency ?? val} 块并行`)
                       refresh()
                     }),
                 },
@@ -7934,139 +8108,986 @@ window.__ModuleLoader__.load({
                 h('option', { value: 8 }, '8 块并行')
               )
             ),
-            button(
-              '检查 CLI 配置',
-              () =>
-                act(async () => {
-                  const service = await api('/translation-service')
-                  setLinguaSettings(service)
-                  setMessage('LinguaGacha ' + service.version + ' · ' + service.model.name + '（并发度 ' + service.model.threshold.concurrency_limit + '） · 凭证由 DSH 管理，连接以实际请求为准')
-                }),
-              'rr-buttonQuiet'
+            h(
+              'div',
+              { className: 'rr-rowActions' },
+              button(
+                '刷新 CLI 状态',
+                () =>
+                  act(async () => {
+                    const service = await api('/translation-service')
+                    setLinguaSettings(service)
+                    setMessage('LinguaGacha ' + service.version + ' · ' + service.model.name + '（并发度 ' + service.model.threshold.concurrency_limit + '） · 凭证由 DSH 管理')
+                  }),
+                'rr-buttonQuiet'
+              )
             ),
             h(
-              'label',
-              null,
-              '导入映射对应的原 PDF',
-              h(
-                'select',
-                { 'aria-label': '导入映射对应的原 PDF', value: sourceMapPdfId, onChange: e => setSourceMapPdfId(e.target.value) },
-                h('option', { value: '' }, '沿用映射中的 PDF 位置'),
-                (catalog.sources ?? []).filter(s => s.type === 'pdf').map(s => h('option', { key: s.id, value: s.id }, s.displayName ?? s.name))
-              )
-            ),
-            ['original', 'translation'].map(view =>
+              'details',
+              { className: 'rr-drawerSubTools' },
+              h('summary', null, '高级导入工具（外部译文与来源映射）'),
               h(
                 'label',
-                { key: view, className: 'rr-button rr-buttonQuiet' },
-                view === 'original' ? '导入原文来源映射' : '导入译文来源映射',
-                h('input', {
-                  hidden: true,
-                  type: 'file',
-                  accept: '.json',
-                  disabled: busy || !!task.legacy || task.state === 'running',
-                  onChange: e => {
-                    const file = e.target.files?.[0]
-                    if (file)
-                      act(async () => {
-                        await api('/tasks/' + selected + '/source-map?view=' + view + (sourceMapPdfId ? '&pdfSourceId=' + encodeURIComponent(sourceMapPdfId) : ''), 'POST', JSON.parse(await file.text()))
-                        setMessage('来源映射已核验，请重新执行译文校验。')
-                      })
-                    e.target.value = ''
-                  },
-                })
-              )
-            ),
-            button('导入对应译文', () => translationRef.current?.click(), 'rr-buttonQuiet'),
-            h('input', {
-              hidden: true,
-              type: 'file',
-              accept: '.md,.markdown',
-              ref: translationRef,
-              onChange: e => {
-                const file = e.target.files?.[0]
-                if (file) act(() => api('/tasks/' + selected + '/translation', 'POST', file))
-                e.target.value = ''
-              },
-            })
+                null,
+                '导入映射对应的原 PDF',
+                h(
+                  'select',
+                  { 'aria-label': '导入映射对应的原 PDF', value: sourceMapPdfId, onChange: e => setSourceMapPdfId(e.target.value) },
+                  h('option', { value: '' }, '沿用映射中的 PDF 位置'),
+                  (catalog.sources ?? []).filter(s => s.type === 'pdf').map(s => h('option', { key: s.id, value: s.id }, s.displayName ?? s.name))
+                )
+              ),
+              h(
+                'div',
+                { className: 'rr-rowActions', style: { flexWrap: 'wrap', marginTop: 6 } },
+                ['original', 'translation'].map(view =>
+                  h(
+                    'label',
+                    { key: view, className: 'rr-button rr-buttonQuiet' },
+                    view === 'original' ? '导入原文来源映射' : '导入译文来源映射',
+                    h('input', {
+                      hidden: true,
+                      type: 'file',
+                      accept: '.json',
+                      disabled: busy || !!task.legacy || task.state === 'running',
+                      onChange: e => {
+                        const file = e.target.files?.[0]
+                        if (file)
+                          act(async () => {
+                            await api('/tasks/' + selected + '/source-map?view=' + view + (sourceMapPdfId ? '&pdfSourceId=' + encodeURIComponent(sourceMapPdfId) : ''), 'POST', JSON.parse(await file.text()))
+                            setMessage('来源映射已核验，请重新执行译文校验。')
+                          })
+                        e.target.value = ''
+                      },
+                    })
+                  )
+                ),
+                button('导入对应译文', () => translationRef.current?.click(), 'rr-buttonQuiet')
+              ),
+              h('input', {
+                hidden: true,
+                type: 'file',
+                accept: '.md,.markdown',
+                ref: translationRef,
+                onChange: e => {
+                  const file = e.target.files?.[0]
+                  if (file) act(() => api('/tasks/' + selected + '/translation', 'POST', file))
+                  e.target.value = ''
+                },
+              })
+            )
           ),
           h(
             'div',
             { className: 'rr-modelCard' },
-            h('h3', null, '审校配置 · DSH / CLI'),
-            h('p', { className: 'rr-pipelineNote' }, '更换审校模型或上下文过长时，先停止当前审校，确认新模型后将以全新会话接续，已通过校验的分包全部保留。'),
-            button('更换模型并新会话续审', resumeWithAntigravity, 'rr-buttonQuiet', { disabled: busy || task.state === 'running' || !translationDone || reviewDone || deliveryDone || !!task.legacy }),
-            reviewDone && !deliveryDone && !task.legacy
-              ? button('补充重审', startSupplementalReview, 'rr-buttonQuiet', {
-                  disabled: busy || task.state === 'running',
-                  title: '基于当前最新原文与译文开启新一轮审校（可选重点核查说明），完成后重新生成发布清单',
-                })
-              : null,
-            h('p', { className: 'rr-currentModel' }, '当前分包 Worker：' + (task?.reviewConfig?.workerModel === 'inherit' ? '继承审校编排模型' : task?.reviewConfig?.workerModel ?? '未选择')),
             h(
-              'label',
-              null,
-              '选择分包审校 Worker',
-              h(
-                'select',
-                {
-                  'aria-label': '选择分包审校 Worker',
-                  value: reviewWorkerChoice,
-                  onChange: e => setReviewWorkerChoice(e.target.value),
-                  disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
-                },
-                [{ id: 'inherit', name: '继承审校编排模型' }, ...models.map(m => ({ id: m.key, name: m.name }))].map(w => h('option', { key: w.id, value: w.id }, w.name))
-              )
+              'div',
+              { className: 'rr-modelCardHead' },
+              h('h3', null, '审校配置 · DSH / CLI'),
+              h('span', { className: 'rr-dialogSectionHint' }, '第三阶段分包审校')
+            ),
+            h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '更换审校模型或上下文过长时，先停止当前审校，确认新模型后将以全新会话接续，已通过校验的分包全部保留。'),
+            h(
+              'div',
+              { className: 'rr-modelStatusPill' },
+              '当前分包 Worker：' + (task?.reviewConfig?.workerModel === 'inherit' ? '继承审校编排模型' : task?.reviewConfig?.workerModel ?? '未选择')
             ),
             h(
-              'label',
-              null,
-              '审校编排者模型',
-              h(
-                'select',
-                {
-                  'aria-label': '审校编排者模型',
-                  value: reviewOrchestratorChoice,
-                  onChange: e => {
-                    setReviewOrchestratorChoice(e.target.value)
-                    setReviewEffortChoice('')
-                  },
-                  disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+              'div',
+              { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '审校编排者模型'),
+              h(ProviderModelSelect, {
+                ariaLabel: '审校编排者模型',
+                options: models,
+                value: reviewOrchestratorChoice,
+                onChange: val => {
+                  setReviewOrchestratorChoice(val)
+                  setReviewEffortChoice('')
+                  const nextIsAgy = (val || '').startsWith('agy/')
+                  if (!nextIsAgy) {
+                    if (reviewWorkerChoice !== 'inherit') setReviewWorkerChoice('inherit')
+                  } else if (!['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice)) {
+                    setReviewWorkerChoice('inherit')
+                  }
                 },
-                h('option', { value: '' }, '请选择审校模型'),
-                models.map(m => h('option', { key: m.key, value: m.key }, m.name))
-              )
+                emptyLabel: '请选择供应商',
+                modelPlaceholder: '请先选择供应商',
+                disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+                compact: true,
+              })
             ),
             h(
-              'label',
-              null,
-              '编排者思考档位',
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '编排者思考档位'),
               h(
                 'select',
                 {
                   'aria-label': '编排者思考档位',
+                  className: 'rr-compactEffortSelect',
                   value: reviewEffortChoice,
                   onChange: e => setReviewEffortChoice(e.target.value),
-                  disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+                  disabled: busy || (task?.state === 'running' && task?.stage === 'review') || !(models.find(m => m.key === reviewOrchestratorChoice)?.reasoning?.efforts?.length),
                 },
-                h('option', { value: '' }, '默认（沿用 DSH 默认）'),
+                h('option', { value: '' }, '沿用默认'),
                 (models.find(m => m.key === reviewOrchestratorChoice)?.reasoning?.efforts ?? []).map(m => h('option', { key: m.id, value: m.id }, m.name))
               )
             ),
-            button(
-              '仅保存审校模型设置',
-              () =>
-                act(async () => {
-                  await api('/tasks/' + selected + '/review-config', 'POST', {
-                    orchestratorModel: reviewOrchestratorChoice,
-                    orchestratorEffort: reviewEffortChoice,
-                    workerModel: reviewWorkerChoice,
+            (reviewOrchestratorChoice || '').startsWith('agy/')
+              ? h(
+                  'div',
+                  { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+                  h('span', { className: 'rr-fieldTitle' }, 'CLI 子代理档位'),
+                  h(
+                    'select',
+                    {
+                      'aria-label': '选择分包审校 Worker',
+                      className: 'rr-compactEffortSelect',
+                      value: ['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice) ? reviewWorkerChoice : 'inherit',
+                      onChange: e => setReviewWorkerChoice(e.target.value),
+                      disabled: busy || (task?.state === 'running' && task?.stage === 'review'),
+                    },
+                    h('option', { value: 'inherit' }, '继承审校编排模型'),
+                    h('option', { value: 'agy/pro' }, 'Pro 高阶推理'),
+                    h('option', { value: 'agy/flash' }, 'Flash 高速扫描'),
+                    h('option', { value: 'agy/flash_lite' }, 'Flash-Lite 极轻')
+                  )
+                )
+              : h(
+                  'div',
+                  { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+                  h('span', { className: 'rr-fieldTitle' }, '分包并发子代理'),
+                  h('span', { className: 'rr-dialogCapabilityTag' }, '继承审校编排模型')
+                ),
+            h(
+              'div',
+              { className: 'rr-rowActions', style: { flexWrap: 'wrap' } },
+              button(
+                '保存审校模型设置',
+                () =>
+                  act(async () => {
+                    await api('/tasks/' + selected + '/review-config', 'POST', {
+                      orchestratorModel: reviewOrchestratorChoice,
+                      orchestratorEffort: reviewEffortChoice,
+                      workerModel: reviewWorkerChoice,
+                    })
+                    setMessage('审校模型与分包 Worker 设置已保存')
+                  }),
+                'rr-buttonPrimary',
+                { disabled: busy || !reviewOrchestratorChoice || (task?.state === 'running' && task?.stage === 'review') }
+              ),
+              button('更换模型并新会话续审', resumeWithAntigravity, 'rr-buttonQuiet', { disabled: busy || task.state === 'running' || !translationDone || reviewDone || deliveryDone || !!task.legacy }),
+              reviewDone && !deliveryDone && !task.legacy
+                ? button('补充重审', startSupplementalReview, 'rr-buttonQuiet', {
+                    disabled: busy || task.state === 'running',
+                    title: '基于当前最新原文与译文开启新一轮审校（可选重点核查说明），完成后重新生成发布清单',
                   })
-                  setMessage('审校模型与分包 Worker 设置已保存')
-                }),
-              'rr-buttonPrimary',
-              { disabled: busy || (task?.state === 'running' && task?.stage === 'review') }
+                : null
             )
+          )
+        )
+      )
+    }
+    function cloudModelsFromStatus(cloudStatus) {
+      const groups = cloudStatus?.modelCatalog?.groups ?? []
+      return groups.flatMap(g =>
+        (g.models ?? []).map(m => ({
+          key: `${g.id}/${m.id}`,
+          id: `${g.id}:${m.id}`,
+          value: `${g.id}/${m.id}`,
+          name: `${g.name || g.id} · ${m.name || m.id}`,
+          providerId: g.id,
+          providerName: g.name || g.id,
+          modelId: m.id,
+          modelName: m.name || m.id,
+          inputModalities: m.inputModalities ?? ['text', 'image'],
+          vision: !m.inputModalities || m.inputModalities.includes('image'),
+        }))
+      )
+    }
+
+    function cloudDefaultModelKey(cloudStatus) {
+      const d = cloudStatus?.modelCatalog?.default
+      return d?.provider && d?.model ? `${d.provider}/${d.model}` : ''
+    }
+
+    function CloudPipelineConfigCard({ api, cloudStatus, setCloudStatus, setMessage }) {
+      const [enabled, setEnabled] = useState(false)
+      const [defaultModel, setDefaultModel] = useState('')
+      const [concurrency, setConcurrency] = useState(4)
+      const [providers, setProviders] = useState([])
+      const [ocrKeys, setOcrKeys] = useState({ paddle: '', mineru: '' })
+      const [saving, setSaving] = useState(false)
+      const [testingId, setTestingId] = useState('')
+      const [statusNote, setStatusNote] = useState('')
+      const [errorNote, setErrorNote] = useState('')
+
+      const hydrate = useCallback(st => {
+        const cfg = st?.config
+        setEnabled(Boolean(cfg?.enabled ?? st?.enabled))
+        setDefaultModel(cfg?.defaultModel || cloudDefaultModelKey(st) || '')
+        setConcurrency(cfg?.translationConcurrency ?? 4)
+        setProviders(
+          (cfg?.providers ?? []).map(p => ({
+            id: p.id,
+            name: p.name || p.id,
+            protocol: p.protocol || 'openai',
+            baseUrl: p.baseUrl || '',
+            apiKey: '',
+            hasApiKey: Boolean(p.hasApiKey),
+            apiKeyHint: p.apiKeyHint || '',
+            enabled: p.enabled !== false,
+            source: p.source || 'config',
+            modelsText: (p.models ?? []).map(m => m.id).join(', '),
+          }))
+        )
+      }, [])
+
+      useEffect(() => {
+        if (cloudStatus) hydrate(cloudStatus)
+      }, [cloudStatus, hydrate])
+
+      const reload = async () => {
+        setSaving(true)
+        setErrorNote('')
+        try {
+          const next = await api('/cloud-execution/status')
+          setCloudStatus(next)
+          hydrate(next)
+          setStatusNote('已刷新云服务器流水线状态')
+        } catch (e) {
+          setErrorNote(e.message)
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const addProvider = () => {
+        const idx = providers.length + 1
+        setProviders(prev => [
+          ...prev,
+          {
+            id: `provider-${idx}`,
+            name: `云端接口 ${idx}`,
+            protocol: 'openai',
+            baseUrl: 'https://api.openai.com/v1',
+            apiKey: '',
+            hasApiKey: false,
+            apiKeyHint: '',
+            enabled: true,
+            source: 'config',
+            modelsText: 'gpt-4.1, gpt-4o',
+          },
+        ])
+      }
+
+      const updateProvider = (index, field, value) => {
+        setProviders(prev => prev.map((p, i) => (i === index ? { ...p, [field]: value } : p)))
+      }
+
+      const removeProvider = index => {
+        setProviders(prev => prev.filter((_, i) => i !== index))
+      }
+
+      const buildProviderPayload = p => ({
+        id: String(p.id || '').trim(),
+        name: String(p.name || p.id || '').trim(),
+        protocol: p.protocol || 'openai',
+        baseUrl: String(p.baseUrl || '').trim(),
+        ...(p.apiKey?.trim() ? { apiKey: p.apiKey.trim() } : {}),
+        enabled: p.enabled !== false,
+        models: String(p.modelsText || '')
+          .split(/[\n,]+/)
+          .map(s => s.trim())
+          .filter(Boolean)
+          .map(id => ({ id, name: id, vision: true })),
+      })
+
+      const handleSave = async () => {
+        setSaving(true)
+        setErrorNote('')
+        setStatusNote('')
+        try {
+          const payload = {
+            enabled,
+            defaultModel: defaultModel.trim(),
+            translationConcurrency: Number(concurrency) || 4,
+            providers: providers.filter(p => p.source !== 'env' || p.apiKey?.trim()).map(buildProviderPayload),
+            ocr: {
+              ...(ocrKeys.paddle.trim() ? { paddle: { apiKey: ocrKeys.paddle.trim() } } : {}),
+              ...(ocrKeys.mineru.trim() ? { mineru: { apiKey: ocrKeys.mineru.trim() } } : {}),
+            },
+          }
+          const next = await api('/cloud-execution/config', 'POST', payload)
+          setCloudStatus(next)
+          hydrate(next)
+          setOcrKeys({ paddle: '', mineru: '' })
+          setStatusNote('云端流水线配置已保存至云服务器（密钥以 0600 加密权限持久化）')
+          setMessage?.('云端流水线配置已更新')
+        } catch (e) {
+          setErrorNote(e.message)
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const handleTest = async p => {
+        setTestingId(p.id)
+        setErrorNote('')
+        setStatusNote('')
+        try {
+          const res = await api('/cloud-execution/test-provider', 'POST', buildProviderPayload(p))
+          setStatusNote(`✓ 供应商 ${res.provider} (${res.model}) 连通成功，耗时 ${res.latencyMs} ms`)
+        } catch (e) {
+          setErrorNote(`测试失败（${p.id}）：${e.message}`)
+        } finally {
+          setTestingId('')
+        }
+      }
+
+      const configured = Boolean(cloudStatus?.configured)
+      const reachable = Boolean(cloudStatus?.reachable)
+      const allModelKeys = providers.flatMap(p =>
+        String(p.modelsText || '')
+          .split(/[\n,]+/)
+          .map(s => s.trim())
+          .filter(Boolean)
+          .map(m => `${p.id}/${m}`)
+      )
+
+      return h(
+        'div',
+        { className: 'rr-cloudConfigBox' },
+        h(
+          'div',
+          { className: 'rr-sectionHead' },
+          h('h3', null, '☁ 云端流水线执行引擎（方案 A）'),
+          button(saving ? '刷新中…' : '刷新状态', reload, 'rr-buttonQuiet', { disabled: saving })
+        ),
+        !configured
+          ? h('p', { className: 'rr-taskWarning' }, '尚未配置云服务器地址与同步密钥，请先在首页右上角「云同步」中绑定云服务器。')
+          : !reachable
+            ? h('p', { className: 'rr-taskWarning' }, `无法连接云服务器流水线接口：${cloudStatus?.error || '请确认云服务器已升级并运行'}`)
+            : h(
+                React.Fragment,
+                null,
+                h(
+                  'div',
+                  { className: 'rr-cloudPillRow' },
+                  h('span', { className: `rr-cloudPill ${cloudStatus.enabled ? 'is-ok' : ''}` }, cloudStatus.enabled ? '✓ 云端流水线已启用' : '未启用'),
+                  h('span', { className: `rr-cloudPill ${cloudStatus.modelsConfigured ? 'is-ok' : ''}` }, `可用云端模型 ${cloudStatus.modelsCount ?? 0} 个`),
+                  h('span', { className: `rr-cloudPill ${cloudStatus.markdownPipelineReady ? 'is-ok' : ''}` }, 'Markdown / 翻译 / 审校就绪'),
+                  h('span', { className: `rr-cloudPill ${cloudStatus.pdfPipelineReady ? 'is-ok' : 'is-warn'}` }, cloudStatus.pdfPipelineReady ? 'PDF 转写脚本就绪' : 'PDF 转写脚本未挂载')
+                ),
+                !cloudStatus.pdfPipelineReady && cloudStatus.missingPdfScripts?.length
+                  ? h('p', { className: 'rr-pipelineNote', style: { marginTop: 6 } }, `提示：Markdown 任务及翻译/审校阶段可直接在云端执行；如需云端直接转写 PDF，请在云服务器挂载 CLOUD_PIPELINE_SCRIPTS_DIR（缺少：${cloudStatus.missingPdfScripts.join('、')}）。`)
+                  : null,
+                h(
+                  'div',
+                  { className: 'rr-pipelineFields', style: { marginTop: 10 } },
+                  h(
+                    'label',
+                    { style: { flexDirection: 'row', alignItems: 'center', gap: 8 } },
+                    h('input', { type: 'checkbox', style: { width: 'auto' }, checked: enabled, onChange: e => setEnabled(e.target.checked) }),
+                    '允许任务在云服务端后台执行'
+                  ),
+                  h(
+                    'label',
+                    null,
+                    '云端默认模型',
+                    h(
+                      'select',
+                      { value: defaultModel, onChange: e => setDefaultModel(e.target.value) },
+                      h('option', { value: '' }, '自动选第一个可用模型'),
+                      allModelKeys.map(k => h('option', { key: k, value: k }, k))
+                    )
+                  ),
+                  h(
+                    'label',
+                    null,
+                    '云端翻译并发度',
+                    h(
+                      'select',
+                      { value: concurrency, onChange: e => setConcurrency(Number(e.target.value)) },
+                      [1, 2, 4, 6, 8].map(n => h('option', { key: n, value: n }, `${n} 块并行`))
+                    )
+                  )
+                ),
+                h(
+                  'div',
+                  { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '12px 0 8px' } },
+                  h('strong', { style: { fontSize: 13 } }, '云端 LLM API 供应商（直连官方或兼容中转站）'),
+                  button('+ 添加供应商', addProvider, 'rr-buttonQuiet')
+                ),
+                providers.length
+                  ? providers.map((p, idx) =>
+                      h(
+                        'div',
+                        { key: idx, className: 'rr-cloudProviderCard' },
+                        h(
+                          'div',
+                          { className: 'rr-pipelineFields' },
+                          h('label', null, '标识 ID', h('input', { value: p.id, onChange: e => updateProvider(idx, 'id', e.target.value), placeholder: '如 openai / deepseek / relay' })),
+                          h('label', null, '显示名称', h('input', { value: p.name, onChange: e => updateProvider(idx, 'name', e.target.value), placeholder: '供应商名称' })),
+                          h(
+                            'label',
+                            null,
+                            '接口协议',
+                            h(
+                              'select',
+                              { value: p.protocol, onChange: e => updateProvider(idx, 'protocol', e.target.value) },
+                              h('option', { value: 'openai' }, 'OpenAI 兼容 (/chat/completions)'),
+                              h('option', { value: 'anthropic' }, 'Anthropic Messages'),
+                              h('option', { value: 'gemini' }, 'Google Gemini')
+                            )
+                          ),
+                          h('label', null, 'Base URL', h('input', { value: p.baseUrl, onChange: e => updateProvider(idx, 'baseUrl', e.target.value), placeholder: 'https://api.openai.com/v1' })),
+                          h(
+                            'label',
+                            null,
+                            `API Key${p.hasApiKey ? `（已存 ${p.apiKeyHint}）` : ''}`,
+                            h('input', {
+                              type: 'password',
+                              autoComplete: 'new-password',
+                              value: p.apiKey,
+                              onChange: e => updateProvider(idx, 'apiKey', e.target.value),
+                              placeholder: p.hasApiKey ? '留空保留已存密钥' : '粘贴 API Key',
+                            })
+                          ),
+                          h('label', null, '模型列表（逗号分隔）', h('input', { value: p.modelsText, onChange: e => updateProvider(idx, 'modelsText', e.target.value), placeholder: 'gpt-4.1, gemini-2.5-pro' }))
+                        ),
+                        h(
+                          'div',
+                          { className: 'rr-rowActions', style: { marginTop: 8 } },
+                          button(testingId === p.id ? '测试中…' : '测试连通', () => handleTest(p), 'rr-buttonQuiet', { disabled: saving || Boolean(testingId) }),
+                          p.source !== 'env' ? button('删除', () => removeProvider(idx), 'rr-buttonQuiet', { disabled: saving }) : h('span', { className: 'rr-pipelineNote', style: { margin: 0 } }, '来自环境变量')
+                        )
+                      )
+                    )
+                  : h('p', { className: 'rr-pipelineNote' }, '尚未配置云端 LLM 供应商；点击「+ 添加供应商」或在云服务器设置 CLOUD_OPENAI_API_KEY 等环境变量。'),
+                h(
+                  'details',
+                  { style: { marginTop: 10 } },
+                  h('summary', null, '云端 OCR 密钥（可选，仅扫描件兜底时使用）'),
+                  h(
+                    'div',
+                    { className: 'rr-pipelineFields', style: { marginTop: 8 } },
+                    h(
+                      'label',
+                      null,
+                      `PaddleOCR${cloudStatus.config?.ocr?.paddle?.configured ? '（已配置）' : '（未配置）'}`,
+                      h('input', { type: 'password', autoComplete: 'new-password', value: ocrKeys.paddle, onChange: e => setOcrKeys({ ...ocrKeys, paddle: e.target.value }), placeholder: '留空保持不变' })
+                    ),
+                    h(
+                      'label',
+                      null,
+                      `MinerU${cloudStatus.config?.ocr?.mineru?.configured ? '（已配置）' : '（未配置）'}`,
+                      h('input', { type: 'password', autoComplete: 'new-password', value: ocrKeys.mineru, onChange: e => setOcrKeys({ ...ocrKeys, mineru: e.target.value }), placeholder: '留空保持不变' })
+                    )
+                  )
+                ),
+                errorNote ? h('p', { role: 'alert', className: 'rr-taskWarning', style: { marginTop: 8 } }, errorNote) : null,
+                statusNote ? h('p', { role: 'status', className: 'rr-pipelineNote', style: { color: '#15803d', marginTop: 8 } }, statusNote) : null,
+                h(
+                  'div',
+                  { className: 'rr-rowActions', style: { marginTop: 10 } },
+                  button(saving ? '保存中…' : '保存云端流水线配置', handleSave, 'rr-buttonPrimary', { disabled: saving })
+                )
+              )
+      )
+    }
+
+    function NewTaskExecutionTargetSection({ form, setForm, cloudStatus, onOpenCloudConfig }) {
+      const isCloud = form.executionTarget === 'cloud'
+      const cloudModels = useMemo(() => cloudModelsFromStatus(cloudStatus), [cloudStatus])
+      const cloudReady = Boolean(cloudStatus?.enabled && cloudStatus?.modelsConfigured)
+
+      return h(
+        'div',
+        { className: 'rr-execTargetSection' },
+        h(
+          'div',
+          { className: 'rr-execTargetRow' },
+          h('span', { className: 'rr-fieldTitle' }, '执行位置'),
+          h(
+            'div',
+            { className: 'rr-execToggle', role: 'radiogroup', 'aria-label': '流水线执行位置' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: `rr-execToggleBtn ${!isCloud ? 'is-active' : ''}`,
+                onClick: () => setForm(prev => ({ ...prev, executionTarget: 'local' })),
+              },
+              '本地 DSH'
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: `rr-execToggleBtn ${isCloud ? 'is-active' : ''}`,
+                onClick: () => setForm(prev => ({ ...prev, executionTarget: 'cloud', cloudModel: prev.cloudModel || cloudDefaultModelKey(cloudStatus) })),
+              },
+              '☁ 云服务端'
+            )
+          )
+        ),
+        isCloud
+          ? h(
+              'div',
+              { style: { marginTop: 8 } },
+              cloudReady
+                ? h(
+                    React.Fragment,
+                    null,
+                    h(
+                      'div',
+                      { className: 'rr-fieldBlock', style: { marginBottom: 6 } },
+                      h('span', { className: 'rr-fieldTitle' }, '云端执行模型（由云服务器直连 API）'),
+                      h(ProviderModelSelect, {
+                        ariaLabel: '新任务云端模型',
+                        options: cloudModels,
+                        value: form.cloudModel || cloudDefaultModelKey(cloudStatus),
+                        onChange: val => setForm(prev => ({ ...prev, cloudModel: val })),
+                        emptyLabel: '使用云端默认模型',
+                        modelPlaceholder: '选择云端模型',
+                        compact: true,
+                      })
+                    ),
+                    h(
+                      'label',
+                      { className: 'rr-checkLabel' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: Boolean(form.cloudAutoChain),
+                        onChange: e => setForm(prev => ({ ...prev, cloudAutoChain: e.target.checked })),
+                      }),
+                      '创建后云端全自动链式托管（转写 → 翻译 → 审校 → 发布到云书库）'
+                    ),
+                    h('p', { className: 'rr-pipelineNote', style: { margin: '4px 0 0' } }, '源文件将自动上传至云服务器，关闭电脑后云端继续后台执行。')
+                  )
+                : h(
+                    'div',
+                    { className: 'rr-taskWarning', style: { margin: '4px 0 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
+                    h('span', null, cloudStatus?.configured ? '云端流水线尚未启用或未配置 API 模型。' : '尚未绑定云服务器，请先配置云同步与云端模型。'),
+                    button('去配置', onOpenCloudConfig, 'rr-detailActionBtn')
+                  )
+            )
+          : null
+      )
+    }
+
+    function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessage, setServices, busy, nextAction }) {
+      const [cloudModel, setCloudModel] = useState('')
+      const [liveOpen, setLiveOpen] = useState(false)
+      const cloudModels = useMemo(() => cloudModelsFromStatus(cloudStatus), [cloudStatus])
+      const isCloud = task?.executionTarget === 'cloud'
+      const ce = task?.cloudExecution
+      const isCloudRunning = isCloud && (task.state === 'running' || ce?.state === 'running' || ce?.autoChaining)
+      const cloudReady = Boolean(cloudStatus?.enabled && cloudStatus?.modelsConfigured)
+
+      useEffect(() => {
+        setLiveOpen(false)
+      }, [task?.id])
+
+      useEffect(() => {
+        const savedModel = ce?.models?.workerId || ce?.models?.translationModel || cloudDefaultModelKey(cloudStatus)
+        setCloudModel(savedModel || '')
+      }, [task?.id, ce?.models?.workerId, ce?.models?.translationModel, cloudStatus])
+
+      if (!task || task.legacy) return null
+
+      const effectiveModel = cloudModel || cloudDefaultModelKey(cloudStatus)
+      const toColon = v => {
+        if (!v) return ''
+        if (v.includes(':')) return v
+        const i = v.indexOf('/')
+        return i > 0 ? `${v.slice(0, i)}:${v.slice(i + 1)}` : v
+      }
+
+      const switchTarget = target => {
+        if (target === (isCloud ? 'cloud' : 'local')) return
+        act(async () => {
+          const updated = await api(`/tasks/${task.id}/execution-target`, 'POST', { executionTarget: target })
+          setTask(updated)
+          setMessage(target === 'cloud' ? '已切换为云服务端执行模式' : '已切换为本地 DSH 执行模式')
+        })
+      }
+
+      const dispatchCloud = ({ autoChainAll = false } = {}) => {
+        const stage = autoChainAll ? undefined : (nextAction?.stage || undefined)
+        act(async () => {
+          const updated = await api(`/tasks/${task.id}/cloud/dispatch`, 'POST', {
+            stage,
+            autoChainAll,
+            models: effectiveModel
+              ? {
+                  workerId: toColon(effectiveModel),
+                  translationModel: effectiveModel,
+                  reviewModel: effectiveModel,
+                  orchestratorModel: effectiveModel,
+                }
+              : {},
+          })
+          setTask(updated)
+          setMessage(autoChainAll ? '已派发至云端全自动后台托管，关闭电脑后任务仍会继续运行。' : '已派发当前阶段至云端执行。')
+        })
+      }
+
+      const syncCloud = () => act(async () => {
+        const updated = await api(`/tasks/${task.id}/cloud/sync`, 'POST', { autoPull: true })
+        setTask(updated)
+        setMessage('已刷新云端任务状态')
+      })
+
+      const stopCloud = () => act(async () => {
+        const updated = await api(`/tasks/${task.id}/cloud/stop`, 'POST', {})
+        setTask(updated)
+        setMessage('已发送云端停止指令')
+      })
+
+      const pullCloud = () => act(async () => {
+        const updated = await api(`/tasks/${task.id}/cloud/pull`, 'POST', {})
+        setTask(updated)
+        setMessage('已将云端成果拉回本地工作区')
+      })
+
+      return h(
+        'section',
+        { className: `rr-execTargetCard ${isCloud ? 'is-cloud' : ''}` },
+        h(
+          'div',
+          { className: 'rr-execTargetCardHead' },
+          h(
+            'div',
+            { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+            h('strong', { style: { fontSize: 13 } }, '执行位置'),
+            h(
+              'div',
+              { className: 'rr-execToggle', role: 'radiogroup', 'aria-label': '切换任务执行位置' },
+              h('button', { type: 'button', className: `rr-execToggleBtn ${!isCloud ? 'is-active' : ''}`, disabled: busy || task.state === 'running', onClick: () => switchTarget('local') }, '本地 DSH'),
+              h('button', { type: 'button', className: `rr-execToggleBtn ${isCloud ? 'is-active' : ''}`, disabled: busy || task.state === 'running', onClick: () => switchTarget('cloud') }, '☁ 云服务端')
+            ),
+            isCloud && ce?.state
+              ? h('span', { className: `rr-cloudPill ${ce.state === 'running' ? 'is-running' : ce.publishedOnCloud ? 'is-ok' : ''}` }, ce.state === 'running' ? '☁ 云端运行中' : ce.publishedOnCloud ? '☁ 云端已发布' : `☁ ${ce.state}`)
+              : null
+          ),
+          button('云端引擎设置', () => setServices(true), 'rr-detailActionBtn')
+        ),
+        isCloud
+          ? h(
+              'div',
+              { style: { marginTop: 10 } },
+              !cloudReady
+                ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, '云服务器流水线尚未启用或未配置模型，请点击右上角「云端引擎设置」完成配置。')
+                : h(
+                    'div',
+                    { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+                    h('span', { className: 'rr-fieldTitle' }, '云端模型（API 直连）'),
+                    h(ProviderModelSelect, {
+                      ariaLabel: '任务云端执行模型',
+                      options: cloudModels,
+                      value: effectiveModel,
+                      onChange: setCloudModel,
+                      emptyLabel: '请选择云端供应商',
+                      modelPlaceholder: '请选择云端模型',
+                      disabled: busy || isCloudRunning,
+                      compact: true,
+                    })
+                  ),
+              ce?.lastSyncedAt
+                ? h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, `上次同步云端状态：${new Date(ce.lastSyncedAt).toLocaleTimeString('zh-CN', { hour12: false })}${ce.lastPulledAt ? ` · 已于 ${new Date(ce.lastPulledAt).toLocaleTimeString('zh-CN', { hour12: false })} 拉回本地` : ''}`)
+                : h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '任务将上传至云服务器后台运行（不占用本地 DSH 会话，关机不中断），完成后可一键拉回本地或直接在手机/墨水屏阅读。'),
+              h(
+                'div',
+                { className: 'rr-rowActions', style: { flexWrap: 'wrap', gap: 8 } },
+                isCloudRunning
+                  ? h(
+                      React.Fragment,
+                      null,
+                      button('⚡ 实时查看云端会话', () => setLiveOpen(true), 'rr-buttonPrimary'),
+                      button('停止云端任务', stopCloud, 'rr-detailActionBtn', { disabled: busy, style: { borderColor: '#fecaca', color: '#dc2626' } }),
+                      button('刷新云端进度', syncCloud, 'rr-detailActionBtn', { disabled: busy })
+                    )
+                  : h(
+                      React.Fragment,
+                      null,
+                      button('☁ 云端全自动托管', () => dispatchCloud({ autoChainAll: true }), 'rr-buttonPrimary', { disabled: busy || !cloudReady }),
+                      button('仅派发当前阶段到云端', () => dispatchCloud({ autoChainAll: false }), 'rr-detailActionBtn', { disabled: busy || !cloudReady }),
+                      ce?.cloudTaskId ? button('⚡ 查看云端会话记录', () => setLiveOpen(true), 'rr-detailActionBtn') : null,
+                      ce?.cloudTaskId ? button('刷新云端状态', syncCloud, 'rr-detailActionBtn', { disabled: busy }) : null,
+                      ce?.cloudTaskId ? button('拉回成果到本地', pullCloud, ce.publishedOnCloud || ce.translationPassed ? 'rr-buttonPrimary' : 'rr-detailActionBtn', { disabled: busy }) : null
+                    )
+              ),
+              liveOpen ? h(CloudSessionViewerModal, { task, api, onClose: () => setLiveOpen(false) }) : null
+            )
+          : null
+      )
+    }
+
+    const CLOUD_ROLE_LABELS = {
+      all: '全部角色',
+      orchestrator: '编排调度',
+      worker: '转写 Worker',
+      linguagacha: '术语与翻译',
+      review: '联合审校',
+    }
+
+    function CloudSessionViewerModal({ task, api, onClose }) {
+      const [connState, setConnState] = useState('connecting')
+      const [connError, setConnError] = useState('')
+      const [liveTask, setLiveTask] = useState(null)
+      const [events, setEvents] = useState([])
+      const [roleFilter, setRoleFilter] = useState('all')
+      const [autoScroll, setAutoScroll] = useState(true)
+      const [expandedTraces, setExpandedTraces] = useState({})
+      const listRef = useRef(null)
+      const cursorRef = useRef(null)
+
+      useEffect(() => {
+        const onKey = e => { if (e.key === 'Escape') onClose() }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      }, [onClose])
+
+      useEffect(() => {
+        let closed = false
+        let retryTimer = null
+        let activeCtrl = null
+
+        const appendEvent = ev => {
+          if (!ev?.id) return
+          setEvents(prev => {
+            if (prev.some(x => x.id === ev.id)) return prev
+            const next = [...prev, ev]
+            return next.length > 600 ? next.slice(-600) : next
+          })
+        }
+
+        const connect = async () => {
+          if (closed) return
+          activeCtrl = new AbortController()
+          setConnState('connecting')
+          setConnError('')
+          const qs = cursorRef.current != null ? `?cursor=${encodeURIComponent(String(cursorRef.current))}` : ''
+          try {
+            const res = await fetch(
+              `/api/paper-reader/pipeline/tasks/${encodeURIComponent(task.id)}/cloud/stream${qs}`,
+              { signal: activeCtrl.signal },
+            )
+            if (!res.ok) {
+              let msg = `连接失败 (${res.status})`
+              try { const j = await res.json(); if (j.error) msg = j.error } catch {}
+              throw new Error(msg)
+            }
+            setConnState('live')
+            const reader = res.body?.getReader()
+            if (!reader) throw new Error('浏览器不支持流式读取')
+            const decoder = new TextDecoder()
+            let buf = ''
+            let evName = 'message'
+            let dataLines = []
+            const flushFrame = () => {
+              if (!dataLines.length) return
+              const raw = dataLines.join('\n')
+              dataLines = []
+              let parsed
+              try { parsed = JSON.parse(raw) } catch { return }
+              if (evName === 'snapshot') {
+                if (parsed.task) setLiveTask(parsed.task)
+                if (typeof parsed.cursor === 'number') cursorRef.current = parsed.cursor
+                if (Array.isArray(parsed.events)) {
+                  setEvents(prev => {
+                    if (parsed.reset || !prev.length) return parsed.events.slice(-600)
+                    const seen = new Set(prev.map(x => x.id))
+                    const merged = [...prev]
+                    for (const item of parsed.events) {
+                      if (item?.id && !seen.has(item.id)) {
+                        seen.add(item.id)
+                        merged.push(item)
+                      }
+                    }
+                    return merged.slice(-600)
+                  })
+                }
+              } else if (evName === 'log') {
+                if (typeof parsed.cursor === 'number') cursorRef.current = parsed.cursor
+                if (parsed.event) appendEvent(parsed.event)
+              } else if (evName === 'task' && parsed.task) {
+                setLiveTask(prev => ({ ...(prev ?? {}), ...parsed.task }))
+              }
+              evName = 'message'
+            }
+            while (!closed) {
+              const { value, done } = await reader.read()
+              if (done) break
+              buf += decoder.decode(value, { stream: true })
+              let nl
+              while ((nl = buf.indexOf('\n')) !== -1) {
+                const line = buf.slice(0, nl).replace(/\r$/, '')
+                buf = buf.slice(nl + 1)
+                if (!line) {
+                  flushFrame()
+                } else if (line.startsWith('event:')) {
+                  evName = line.slice(6).trim()
+                } else if (line.startsWith('data:')) {
+                  dataLines.push(line.slice(5).trim())
+                }
+              }
+            }
+          } catch (err) {
+            if (closed) return
+            setConnState('reconnecting')
+            setConnError(String(err?.message ?? err))
+          }
+          if (!closed) {
+            retryTimer = setTimeout(connect, 2500)
+          }
+        }
+
+        void connect()
+        return () => {
+          closed = true
+          clearTimeout(retryTimer)
+          activeCtrl?.abort()
+        }
+      }, [task.id])
+
+      const filteredEvents = useMemo(
+        () => (roleFilter === 'all' ? events : events.filter(e => e.role === roleFilter)),
+        [events, roleFilter],
+      )
+
+      useEffect(() => {
+        if (autoScroll && listRef.current) {
+          listRef.current.scrollTop = listRef.current.scrollHeight
+        }
+      }, [filteredEvents.length, autoScroll])
+
+      const toggleTrace = async requestId => {
+        if (!requestId) return
+        const cur = expandedTraces[requestId]
+        if (cur?.open) {
+          setExpandedTraces(prev => ({ ...prev, [requestId]: { ...cur, open: false } }))
+          return
+        }
+        if (cur?.data) {
+          setExpandedTraces(prev => ({ ...prev, [requestId]: { ...cur, open: true } }))
+          return
+        }
+        setExpandedTraces(prev => ({ ...prev, [requestId]: { open: true, loading: true } }))
+        try {
+          const data = await api(`/tasks/${encodeURIComponent(task.id)}/cloud/traces/${encodeURIComponent(requestId)}`)
+          setExpandedTraces(prev => ({ ...prev, [requestId]: { open: true, loading: false, data } }))
+        } catch (err) {
+          setExpandedTraces(prev => ({ ...prev, [requestId]: { open: true, loading: false, error: err.message } }))
+        }
+      }
+
+      const curTask = liveTask ?? task
+      const statusText = connState === 'live' ? '● 实时连接' : connState === 'reconnecting' ? '↻ 重连中…' : '连接中…'
+
+      return h(
+        'div',
+        { className: 'rr-centeredOverlay', onClick: e => { if (e.target === e.currentTarget) onClose() } },
+        h(
+          'section',
+          { className: 'rr-centeredDialog rr-cloudLiveDialog', role: 'dialog', 'aria-modal': true, 'aria-label': '云端实时执行会话' },
+          h(
+            'div',
+            { className: 'rr-sectionHead', style: { marginBottom: 8 } },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 } },
+              h('h3', { style: { margin: 0 } }, `☁ 实时云端会话 · ${task.name}`),
+              h('span', { className: `rr-cloudPill ${connState === 'live' ? 'is-running' : 'is-warn'}` }, statusText),
+              curTask?.stage ? h('span', { className: 'rr-cloudPill' }, `阶段：${curTask.stage} · ${curTask.state}`) : null
+            ),
+            button('关闭', onClose, 'rr-buttonQuiet')
+          ),
+          curTask?.message ? h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, curTask.message) : null,
+          connError ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, connError) : null,
+          h(
+            'div',
+            { className: 'rr-cloudLiveToolbar' },
+            h(
+              'div',
+              { className: 'rr-cloudPillRow', style: { marginTop: 0 } },
+              Object.entries(CLOUD_ROLE_LABELS).map(([roleKey, label]) =>
+                h(
+                  'button',
+                  {
+                    key: roleKey,
+                    type: 'button',
+                    className: `rr-cloudRoleTab ${roleFilter === roleKey ? 'is-active' : ''}`,
+                    onClick: () => setRoleFilter(roleKey),
+                  },
+                  label
+                )
+              )
+            ),
+            h(
+              'label',
+              { className: 'rr-checkLabel', style: { margin: 0, fontSize: 12 } },
+              h('input', { type: 'checkbox', checked: autoScroll, onChange: e => setAutoScroll(e.target.checked) }),
+              '自动滚底'
+            )
+          ),
+          h(
+            'div',
+            { className: 'rr-cloudLiveFeed', ref: listRef },
+            filteredEvents.length
+              ? filteredEvents.map(ev => {
+                  const traceState = ev.requestId ? expandedTraces[ev.requestId] : null
+                  return h(
+                    'div',
+                    { key: ev.id, className: `rr-cloudLogItem role-${ev.role || 'orchestrator'}` },
+                    h(
+                      'div',
+                      { className: 'rr-cloudLogMeta' },
+                      h('span', { className: 'rr-cloudLogRole' }, CLOUD_ROLE_LABELS[ev.role] || ev.role || '系统'),
+                      ev.stage ? h('span', { className: 'rr-cloudLogStage' }, ev.stage) : null,
+                      h('span', { className: 'rr-cloudLogTime' }, new Date(ev.time).toLocaleTimeString('zh-CN', { hour12: false })),
+                      ev.requestId
+                        ? button(traceState?.open ? '收起模型请求详情' : '查看模型请求详情', () => toggleTrace(ev.requestId), 'rr-detailActionBtn', { style: { marginLeft: 'auto', padding: '1px 7px', fontSize: 11 } })
+                        : null
+                    ),
+                    h('pre', { className: 'rr-cloudLogBody' }, ev.text),
+                    traceState?.open
+                      ? h(
+                          'div',
+                          { className: 'rr-cloudTraceBox' },
+                          traceState.loading
+                            ? h('p', { className: 'rr-pipelineNote', style: { margin: 0 } }, '正在拉取云端请求证据…')
+                            : traceState.error
+                              ? h('p', { className: 'rr-taskWarning', style: { margin: 0 } }, traceState.error)
+                              : h(
+                                  React.Fragment,
+                                  null,
+                                  h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 6px' } }, `模型：${traceState.data.model} · 尝试 ${traceState.data.attempts?.length ?? 0} 次${traceState.data.usage ? ` · Tokens: ${traceState.data.usage.inputTokens ?? 0} / ${traceState.data.usage.outputTokens ?? 0}` : ''}`),
+                                  traceState.data.error ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 6px' } }, `${traceState.data.error.code || 'ERROR'}: ${traceState.data.error.message || ''}`) : null,
+                                  traceState.data.prompt || traceState.data.messages?.length
+                                    ? h(
+                                        'details',
+                                        null,
+                                        h('summary', null, '输入提示 (Prompt / Messages)'),
+                                        h('pre', { className: 'rr-cloudTracePre' }, traceState.data.prompt || traceState.data.messages.map(m => `[${m.role}${m.imageCount ? ` +${m.imageCount}图` : ''}]\n${m.text}`).join('\n---\n'))
+                                      )
+                                    : null,
+                                  traceState.data.response
+                                    ? h(
+                                        'details',
+                                        { open: true },
+                                        h('summary', null, '模型原始返回 (Response)'),
+                                        h('pre', { className: 'rr-cloudTracePre' }, traceState.data.response)
+                                      )
+                                    : null
+                                )
+                        )
+                      : null
+                  )
+                })
+              : h('p', { className: 'rr-pipelineNote', style: { textAlign: 'center', padding: '28px 12px' } }, '等待云端流水线输出事件…')
           )
         )
       )
@@ -8092,6 +9113,8 @@ window.__ModuleLoader__.load({
         pipelineSubFilter,
         setPipelineSubFilter,
         task,
+        setTask,
+        cloudStatus,
         setSelectedFolder,
         setShowHidden,
         taskOffset,
@@ -8173,7 +9196,12 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'rr-taskCardTopLine' },
             h('span', { className: 'rr-taskCardTitle' }, t.name),
-            h('span', { className: `rr-taskCardStatusTag ${tagClass}` }, statusBadge)
+            h(
+              'span',
+              { style: { display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 } },
+              t.executionTarget === 'cloud' ? h('span', { className: 'rr-cloudBadge' }, '☁ 云端') : null,
+              h('span', { className: `rr-taskCardStatusTag ${tagClass}` }, statusBadge)
+            )
           ),
           assigned.length || meta.hidden
             ? h(
@@ -8364,7 +9392,12 @@ window.__ModuleLoader__.load({
                   h(
                     'div',
                     null,
-                    h('span', { className: 'rr-taskDetailTypeTag' }, ({ book: '整本书', paper: '论文', chapter: '章节节选', collection: '文章合集' })[task.kind]),
+                    h(
+                      'div',
+                      { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                      h('span', { className: 'rr-taskDetailTypeTag' }, ({ book: '整本书', paper: '论文', chapter: '章节节选', collection: '文章合集' })[task.kind]),
+                      task.executionTarget === 'cloud' ? h('span', { className: 'rr-cloudBadge' }, '☁ 云服务端托管') : null
+                    ),
                     h('h1', { className: 'rr-taskDetailH1' }, task.name)
                   ),
                   h(
@@ -8413,6 +9446,19 @@ window.__ModuleLoader__.load({
                     )
                 ),
                 !task.legacy
+                  ? h(CloudTaskExecutionBar, {
+                      task,
+                      cloudStatus,
+                      api,
+                      act,
+                      setTask,
+                      setMessage,
+                      setServices,
+                      busy,
+                      nextAction,
+                    })
+                  : null,
+                !task.legacy && task.executionTarget !== 'cloud'
                   ? h(
                       'details',
                       {
@@ -8542,15 +9588,19 @@ window.__ModuleLoader__.load({
                           task.stuckPages.map(page => h('li', { key: page.chapterId + ':' + page.page }, `第 ${page.page} 页 · 章 ${page.chapterId} · ${page.reason}`))
                         ),
                         h(
-                          'label',
-                          null,
-                          '重试模型',
-                          h(
-                            'select',
-                            { 'aria-label': '重试无法处理的页面', value: stuckModel, onChange: e => setStuckModel(e.target.value), disabled: busy },
-                            h('option', { value: '' }, '请选择模型'),
-                            retryModels.map(m => h('option', { key: m.id, value: m.id }, m.name))
-                          )
+                          'div',
+                          { className: 'rr-fieldBlock', style: { margin: '8px 0' } },
+                          h('span', { className: 'rr-fieldTitle' }, '选择重试模型（仅限支持图像输入的视觉模型）'),
+                          h(ProviderModelSelect, {
+                            ariaLabel: '重试无法处理的页面',
+                            options: retryModels,
+                            value: stuckModel,
+                            onChange: setStuckModel,
+                            emptyLabel: '请选择供应商',
+                            modelPlaceholder: '请先选择供应商',
+                            disabled: busy,
+                            compact: true,
+                          })
                         ),
                         h('div', { className: 'rr-rowActions' }, button('用所选模型重试这些页', retryStuckPages, 'rr-buttonPrimary', { disabled: busy || !stuckModel }))
                       )
@@ -8715,7 +9765,7 @@ window.__ModuleLoader__.load({
                     h(
                       'p',
                       null,
-                      task.worker.model,
+                      task.worker.provider && task.worker.provider !== 'not_required' ? `${task.worker.provider} · ${task.worker.model}` : task.worker.model,
                       task.input.type !== 'markdown'
                         ? h('span', { className: 'rr-concurrencyTag' }, ['paper', 'chapter'].includes(task.kind) ? `${task.pageConcurrency ?? 4} 页并发` : `${task.transcriptionConcurrency ?? 2} 章并发`)
                         : null,
@@ -8757,6 +9807,564 @@ window.__ModuleLoader__.load({
     function shortSessionId(id) {
       return typeof id==='string'&&id?id.replace(/^session-/,'').slice(0,8):''
     }
+    function normalizeModelOption(item) {
+      if (!item) return null
+      const value = String(item.value ?? item.key ?? item.id ?? '')
+      if (!value) return null
+      const rawName = String(item.name ?? item.label ?? value)
+      let providerId = item.providerId ?? item.selection?.provider ?? ''
+      let modelId = item.modelId ?? item.selection?.model ?? ''
+      if (!providerId || !modelId) {
+        const colon = value.indexOf(':')
+        const slash = value.indexOf('/')
+        const sep = colon > 0 ? colon : slash
+        if (sep > 0 && sep < value.length - 1) {
+          providerId = providerId || value.slice(0, sep)
+          modelId = modelId || value.slice(sep + 1)
+        } else {
+          providerId = providerId || 'default'
+          modelId = modelId || value
+        }
+      }
+      const parts = rawName.split(' · ')
+      const providerName = item.providerName || (parts.length > 1 ? parts[0].trim() : providerId)
+      const modelName = item.modelName || (parts.length > 1 ? parts.slice(1).join(' · ').trim() : rawName)
+      return {
+        value,
+        providerId,
+        providerName,
+        modelId,
+        modelName,
+        fullName: rawName,
+        disabled: Boolean(item.disabled),
+        reasoning: item.reasoning ?? null,
+        vision: item.vision !== undefined ? Boolean(item.vision) : (!item.inputModalities || item.inputModalities.includes('image')),
+      }
+    }
+    function ProviderModelSelect({
+      options = [],
+      value = '',
+      onChange,
+      emptyValue = '',
+      emptyLabel = '请选择供应商',
+      modelPlaceholder = '请先选供应商',
+      disabled = false,
+      ariaLabel = '选择模型',
+      compact = false,
+    }) {
+      const { items, providers } = useMemo(() => {
+        const normalized = options.map(normalizeModelOption).filter(Boolean)
+        if (value && value !== emptyValue && !normalized.some(x => x.value === value)) {
+          const fallbackItem = normalizeModelOption({ value, name: value + '（当前记录）' })
+          if (fallbackItem) normalized.unshift(fallbackItem)
+        }
+        const map = new Map()
+        for (const item of normalized) {
+          let group = map.get(item.providerId)
+          if (!group) {
+            group = { id: item.providerId, name: item.providerName, models: [] }
+            map.set(item.providerId, group)
+          }
+          group.models.push(item)
+        }
+        return { items: normalized, providers: [...map.values()] }
+      }, [options, value, emptyValue])
+
+      const current = value && value !== emptyValue ? items.find(x => x.value === value) ?? null : null
+      const activeProviderId = current ? current.providerId : emptyValue
+      const activeGroup = current ? providers.find(p => p.id === current.providerId) ?? null : null
+
+      const handleProviderChange = e => {
+        const nextProv = e.target.value
+        if (nextProv === emptyValue) {
+          onChange?.(emptyValue)
+          return
+        }
+        const group = providers.find(p => p.id === nextProv)
+        const target = group?.models.find(m => !m.disabled) ?? group?.models[0]
+        if (target) onChange?.(target.value)
+      }
+
+      return h(
+        'div',
+        { className: 'rr-cascadePicker' + (compact ? ' rr-cascadePickerCompact' : '') + (disabled ? ' rr-cascadePickerDisabled' : '') },
+        h(
+          'div',
+          { className: 'rr-cascadeCol rr-cascadeColProvider' },
+          h('span', { className: 'rr-cascadeSubLabel' }, '供应商'),
+          h(
+            'select',
+            {
+              'aria-label': ariaLabel + ' · 供应商',
+              className: 'rr-cascadeSelect rr-cascadeProviderSelect',
+              value: activeProviderId,
+              disabled,
+              onChange: handleProviderChange,
+            },
+            h('option', { value: emptyValue }, emptyLabel),
+            providers.map(p =>
+              h(
+                'option',
+                { key: p.id, value: p.id },
+                `${p.name} (${p.models.length})`
+              )
+            )
+          )
+        ),
+        h(
+          'div',
+          { className: 'rr-cascadeCol rr-cascadeColModel' },
+          h('span', { className: 'rr-cascadeSubLabel' }, '具体模型'),
+          current && activeGroup
+            ? h(
+                'select',
+                {
+                  'aria-label': ariaLabel,
+                  className: 'rr-cascadeSelect rr-cascadeModelSelect',
+                  value: current.value,
+                  disabled,
+                  onChange: e => onChange?.(e.target.value),
+                },
+                activeGroup.models.map(m =>
+                  h(
+                    'option',
+                    { key: m.value, value: m.value, disabled: m.disabled },
+                    m.modelName
+                  )
+                )
+              )
+            : h(
+                'select',
+                {
+                  'aria-label': ariaLabel,
+                  className: 'rr-cascadeSelect rr-cascadeModelSelect rr-cascadeModelEmpty',
+                  value: '',
+                  disabled: true,
+                },
+                h('option', { value: '' }, emptyValue !== '' && value === emptyValue ? emptyLabel : modelPlaceholder)
+              )
+        )
+      )
+    }
+    function PhaseConfirmationDialog({
+      phaseRequest,
+      phaseGroups,
+      task,
+      revInfo,
+      busy,
+      workerLocked,
+      models,
+      dshModels,
+      modelKey,
+      setModelKey,
+      orchestratorEffort,
+      setOrchestratorEffort,
+      workerChoice,
+      setWorkerChoice,
+      fallback1,
+      setFallback1,
+      fallback2,
+      setFallback2,
+      transcriptionModels,
+      fallbackOptions,
+      translationProfile,
+      setTranslationProfile,
+      linguaSettings,
+      config,
+      domainChoices,
+      setDomainChoices,
+      reviewOrchestratorChoice,
+      setReviewOrchestratorChoice,
+      reviewWorkerChoice,
+      setReviewWorkerChoice,
+      reviewEffortChoice,
+      setReviewEffortChoice,
+      reviewFocus,
+      setReviewFocus,
+      confirmAndRun,
+      onCancel,
+      message,
+    }) {
+      const [showFallbacks, setShowFallbacks] = useState(() => Boolean(fallback1 || fallback2))
+      useEffect(() => {
+        if (fallback1 || fallback2) setShowFallbacks(true)
+      }, [fallback1, fallback2])
+
+      if (!phaseRequest) return null
+      const isDelivery = phaseRequest.phase === 'delivery'
+      const isTranscription = phaseRequest.phase === 'transcription'
+      const isTranslation = phaseRequest.phase === 'translation'
+      const phaseBadge = isTranscription ? 'STAGE 01 · 视觉转写与装配' : isTranslation ? 'STAGE 02 · 术语分析与翻译' : 'STAGE 03 · 联合审校与交付'
+      const title = isDelivery
+        ? (phaseRequest.options?.supplemental ? '补充重审配置（开启新会话）' : phaseRequest.options?.newConversation ? '更换审校模型（开启新会话）' : '确认审校模型配置')
+        : '确认' + (phaseGroups.find(g => g.id === phaseRequest.phase)?.name ?? '本阶段') + '模型'
+      const subtitle = isDelivery
+        ? (phaseRequest.options?.supplemental
+            ? ((reviewOrchestratorChoice || '').startsWith('agy/')
+                ? '基于当前最新原文与译文创建全新审校运行并启动新 Antigravity CLI 会话，全部重新分包审校。'
+                : '基于当前最新原文与译文创建全新审校运行与 0 上下文 DSH 审校编排会话，全部重新分包审校。')
+            : ((reviewOrchestratorChoice || '').startsWith('agy/')
+                ? '启动新 Antigravity CLI 会话处理待审分包；已通过校验的分包全部保留，完成后等待确认发布。'
+                : (phaseRequest.options?.newConversation || !revInfo.hasReviewOrchestrator
+                    ? '创建 0 上下文全新 DSH 审校编排会话（通过 subagent 并发审校剩余分包），已通过分包全部保留。'
+                    : `沿用当前 DSH 审校编排会话（${revInfo.shortOrchId}）处理剩余待审分包；已通过分包全部保留。`)))
+        : (phaseRequest.options?.newConversation
+            ? '确认后将开启新编排会话执行本阶段；已完成产物全部保留，本阶段结束后自动停止。'
+            : '先选择供应商再选具体模型。本阶段完成后自动停止，下一阶段须再次在面板确认。')
+
+      const orchEfforts = dshModels.find(m => m.key === modelKey)?.reasoning?.efforts ?? []
+      const revEfforts = models.find(m => m.key === reviewOrchestratorChoice)?.reasoning?.efforts ?? []
+      const activeLinguaModel = linguaSettings?.model?.model || task?.phaseApproval?.translationModel?.model || ''
+      const effectiveTranslationValue = translationProfile || (dshModels.some(m => m.key === activeLinguaModel) ? activeLinguaModel : '')
+      const fallbackCount = [fallback1, fallback2].filter(Boolean).length
+      const canConfirm = !busy && (isDelivery ? Boolean(reviewOrchestratorChoice) : Boolean(modelKey) && (!(isTranscription && task?.input.type === 'pdf') || Boolean(workerChoice)))
+
+      return h(
+        'div',
+        { className: 'rr-centeredOverlay' },
+        h(
+          'section',
+          {
+            className: 'rr-centeredDialog rr-phaseConfirmDialog',
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-label': '确认处理阶段',
+          },
+          h(
+            'div',
+            { className: 'rr-dialogHeadModern' },
+            h('span', { className: 'rr-dialogPhaseBadge' }, phaseBadge),
+            h('h3', { className: 'rr-dialogTitleModern' }, title),
+            h('p', { className: 'rr-dialogSubtitleModern' }, subtitle)
+          ),
+          !isDelivery
+            ? h(
+                'div',
+                { className: 'rr-dialogSection' },
+                h(
+                  'div',
+                  { className: 'rr-dialogSectionHead' },
+                  h('strong', null, '编排会话 · DSH Orchestrator'),
+                  h('span', { className: 'rr-dialogSectionHint' }, '负责调度工具与核验门禁')
+                ),
+                h(
+                  'div',
+                  { className: 'rr-fieldBlock' },
+                  h('span', { className: 'rr-fieldTitle' }, '本阶段编排模型'),
+                  h(ProviderModelSelect, {
+                    ariaLabel: '本阶段编排模型',
+                    options: dshModels,
+                    value: modelKey,
+                    onChange: next => {
+                      setModelKey(next)
+                      setOrchestratorEffort('')
+                    },
+                    emptyLabel: '请选择供应商',
+                    modelPlaceholder: '请先选择供应商',
+                    disabled: busy,
+                  })
+                ),
+                h(
+                  'div',
+                  { className: 'rr-inlineFieldRow' },
+                  h(
+                    'div',
+                    { className: 'rr-inlineFieldMeta' },
+                    h('span', { className: 'rr-fieldTitle' }, '编排者思考强度'),
+                    h('small', null, orchEfforts.length ? '支持推理强度调节' : '当前模型使用默认档位')
+                  ),
+                  h(
+                    'select',
+                    {
+                      'aria-label': '编排者思考强度',
+                      className: 'rr-compactEffortSelect',
+                      value: orchestratorEffort,
+                      onChange: e => setOrchestratorEffort(e.target.value),
+                      disabled: busy || task?.state === 'running' || !orchEfforts.length,
+                    },
+                    [{ id: '', name: '默认档位' }, ...orchEfforts].map(e => h('option', { key: e.id, value: e.id }, e.name ?? e.id))
+                  )
+                )
+              )
+            : null,
+          isTranscription && task?.input.type === 'pdf'
+            ? h(
+                'div',
+                { className: 'rr-dialogSection' },
+                h(
+                  'div',
+                  { className: 'rr-dialogSectionHead' },
+                  h('strong', null, '视觉转写引擎 · Vision Worker'),
+                  h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层模式' : '仅展示支持图像输入模型')
+                ),
+                h(
+                  'div',
+                  { className: 'rr-fieldBlock' },
+                  h('span', { className: 'rr-fieldTitle' }, '主转写模型'),
+                  h(ProviderModelSelect, {
+                    ariaLabel: '阶段转写模型',
+                    options: transcriptionModels,
+                    value: workerChoice,
+                    onChange: val => {
+                      setWorkerChoice(val)
+                      if (val === fallback1) setFallback1('')
+                      if (val === fallback2) setFallback2('')
+                    },
+                    emptyLabel: '请选择供应商',
+                    modelPlaceholder: '请先选择供应商',
+                    disabled: busy || workerLocked,
+                  })
+                ),
+                h(
+                  'div',
+                  { className: 'rr-fallbackCollapseWrap' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'rr-fallbackToggleBtn',
+                      onClick: () => setShowFallbacks(v => !v),
+                    },
+                    h(
+                      'span',
+                      null,
+                      '失败自动兜底链',
+                      fallbackCount > 0
+                        ? h('em', { className: 'rr-fallbackCountBadge' }, `已设 ${fallbackCount} 个`)
+                        : h('em', { className: 'rr-fallbackMutedBadge' }, '可选 · 防限流与连接中断')
+                    ),
+                    h('span', { className: 'rr-fallbackChevron' }, showFallbacks ? '收起 ▴' : '展开配置 ▾')
+                  ),
+                  showFallbacks
+                    ? h(
+                        'div',
+                        { className: 'rr-fallbackBody' },
+                        h(
+                          'div',
+                          { className: 'rr-fieldBlock' },
+                          h('span', { className: 'rr-fieldTitle' }, '兜底模型 1（主模型失败后首选切换）'),
+                          h(ProviderModelSelect, {
+                            ariaLabel: '阶段兜底模型 1',
+                            options: fallbackOptions(fallback1, fallback2),
+                            value: fallback1,
+                            onChange: setFallback1,
+                            emptyLabel: '不使用兜底 1',
+                            modelPlaceholder: '不使用',
+                            disabled: busy || workerLocked,
+                            compact: true,
+                          })
+                        ),
+                        h(
+                          'div',
+                          { className: 'rr-fieldBlock' },
+                          h('span', { className: 'rr-fieldTitle' }, '兜底模型 2（次级备选）'),
+                          h(ProviderModelSelect, {
+                            ariaLabel: '阶段兜底模型 2',
+                            options: fallbackOptions(fallback2, fallback1),
+                            value: fallback2,
+                            onChange: setFallback2,
+                            emptyLabel: '不使用兜底 2',
+                            modelPlaceholder: '不使用',
+                            disabled: busy || workerLocked,
+                            compact: true,
+                          })
+                        )
+                      )
+                    : null
+                )
+              )
+            : null,
+          isTranslation
+            ? h(
+                'div',
+                { className: 'rr-dialogSection' },
+                h(
+                  'div',
+                  { className: 'rr-dialogSectionHead' },
+                  h('strong', null, '翻译通道 · LinguaGacha'),
+                  h(
+                    'span',
+                    { className: 'rr-dialogCapabilityTag' },
+                    linguaSettings?.model
+                      ? `并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 4} 块 · DSH 凭证`
+                      : '读取通道状态中'
+                  )
+                ),
+                linguaSettings?.model?.staleSelectionFallback
+                  ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, linguaSettings.message)
+                  : null,
+                h(
+                  'div',
+                  { className: 'rr-fieldBlock' },
+                  h('span', { className: 'rr-fieldTitle' }, '术语分析与全文翻译模型'),
+                  h(ProviderModelSelect, {
+                    ariaLabel: '术语分析与翻译模型',
+                    options: dshModels,
+                    value: effectiveTranslationValue,
+                    onChange: val => setTranslationProfile(val === activeLinguaModel ? '' : val),
+                    emptyLabel: activeLinguaModel ? '保持当前：' + activeLinguaModel : '请选择供应商',
+                    modelPlaceholder: activeLinguaModel || '请先选择供应商',
+                    disabled: busy,
+                  })
+                ),
+                (config?.glossaryDomains ?? []).length
+                  ? h(
+                      'div',
+                      { className: 'rr-domainBox' },
+                      h('span', { className: 'rr-fieldTitle' }, '领域术语库挂载（按需勾选，避免跨学科误匹配）'),
+                      h(
+                        'div',
+                        { className: 'rr-domainChipGrid' },
+                        (config?.glossaryDomains ?? []).map(dom => {
+                          const checked = domainChoices.includes(dom.id)
+                          return h(
+                            'label',
+                            { key: dom.id, className: 'rr-domainChip' + (checked ? ' rr-domainChipActive' : '') },
+                            h('input', {
+                              type: 'checkbox',
+                              checked,
+                              disabled: busy,
+                              onChange: e => {
+                                const on = e.target.checked
+                                setDomainChoices(prev => (on ? [...new Set([...prev, dom.id])] : prev.filter(x => x !== dom.id)))
+                              },
+                            }),
+                            h('span', null, dom.name)
+                          )
+                        })
+                      )
+                    )
+                  : null
+              )
+            : null,
+          isDelivery
+            ? h(
+                'div',
+                { className: 'rr-dialogSection' },
+                h(
+                  'div',
+                  { className: 'rr-dialogSectionHead' },
+                  h('strong', null, '审校模型与并发子代理'),
+                  h('span', { className: 'rr-dialogSectionHint' }, (reviewOrchestratorChoice || '').startsWith('agy/') ? 'Antigravity CLI 通道' : 'DSH 0 上下文审校会话')
+                ),
+                h(
+                  'div',
+                  { className: 'rr-fieldBlock' },
+                  h('span', { className: 'rr-fieldTitle' }, '审校编排模型'),
+                  h(ProviderModelSelect, {
+                    ariaLabel: '阶段审校模型',
+                    options: models,
+                    value: reviewOrchestratorChoice,
+                    onChange: val => {
+                      setReviewOrchestratorChoice(val)
+                      setReviewEffortChoice('')
+                      const nextIsAgy = (val || '').startsWith('agy/')
+                      if (!nextIsAgy) {
+                        if (reviewWorkerChoice !== 'inherit') setReviewWorkerChoice('inherit')
+                      } else if (!['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice)) {
+                        setReviewWorkerChoice('inherit')
+                      }
+                    },
+                    emptyLabel: '请选择供应商',
+                    modelPlaceholder: '请先选择供应商',
+                    disabled: busy,
+                  })
+                ),
+                h(
+                  'div',
+                  { className: 'rr-inlineFieldRow' },
+                  h(
+                    'div',
+                    { className: 'rr-inlineFieldMeta' },
+                    h('span', { className: 'rr-fieldTitle' }, '审校思考档位'),
+                    h('small', null, revEfforts.length ? '控制审校深度推理强度' : '当前模型沿用默认档位')
+                  ),
+                  h(
+                    'select',
+                    {
+                      'aria-label': '阶段审校思考档位',
+                      className: 'rr-compactEffortSelect',
+                      value: reviewEffortChoice,
+                      onChange: e => setReviewEffortChoice(e.target.value),
+                      disabled: busy || !revEfforts.length,
+                    },
+                    [{ id: '', name: '沿用默认' }, ...revEfforts].map(m => h('option', { key: m.id, value: m.id }, m.name ?? m.id))
+                  )
+                ),
+                (reviewOrchestratorChoice || '').startsWith('agy/')
+                  ? h(
+                      'div',
+                      { className: 'rr-inlineFieldRow' },
+                      h(
+                        'div',
+                        { className: 'rr-inlineFieldMeta' },
+                        h('span', { className: 'rr-fieldTitle' }, 'CLI 子代理档位'),
+                        h('small', null, 'invoke_subagent 分包并发模型档位')
+                      ),
+                      h(
+                        'select',
+                        {
+                          'aria-label': '阶段审校分包模型',
+                          className: 'rr-compactEffortSelect',
+                          value: ['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice) ? reviewWorkerChoice : 'inherit',
+                          onChange: e => setReviewWorkerChoice(e.target.value),
+                          disabled: busy,
+                        },
+                        h('option', { value: 'inherit' }, '继承编排模型（推荐）'),
+                        h('option', { value: 'agy/pro' }, 'Pro 高阶推理'),
+                        h('option', { value: 'agy/flash' }, 'Flash 高速扫描'),
+                        h('option', { value: 'agy/flash_lite' }, 'Flash-Lite 极轻')
+                      )
+                    )
+                  : h(
+                      'div',
+                      { className: 'rr-inlineFieldRow' },
+                      h(
+                        'div',
+                        { className: 'rr-inlineFieldMeta' },
+                        h('span', { className: 'rr-fieldTitle' }, '分包并发子代理'),
+                        h('small', null, 'DSH subagent 统一继承所选审校编排模型并发执行')
+                      ),
+                      h('span', { className: 'rr-dialogCapabilityTag' }, '继承编排模型')
+                    ),
+                phaseRequest.options?.force
+                  ? h(
+                      'label',
+                      { className: 'rr-fieldBlock' },
+                      h('span', { className: 'rr-fieldTitle' }, '补充重审重点说明（可选）'),
+                      h('textarea', {
+                        'aria-label': '补充重审重点说明',
+                        rows: 3,
+                        placeholder: '例如：核查跨页断词并提交 source_corrections；统一核心概念译名。',
+                        value: reviewFocus,
+                        onChange: e => setReviewFocus(e.target.value),
+                        disabled: busy,
+                      })
+                    )
+                  : null
+              )
+            : null,
+          message ? h('p', { role: 'alert', className: 'rr-taskWarning', style: { margin: '4px 0 0' } }, message) : null,
+          h(
+            'div',
+            { className: 'rr-dialogFooterModern' },
+            button('取消', onCancel, 'rr-buttonQuiet', { disabled: busy }),
+            button(
+              isDelivery
+                ? (phaseRequest.options?.supplemental
+                    ? '确认并开始补充重审'
+                    : phaseRequest.options?.newConversation || !revInfo.hasReviewOrchestrator || (reviewOrchestratorChoice || '').startsWith('agy/')
+                      ? '确认并在新会话启动审校'
+                      : '确认并在当前会话继续审校')
+                : '确认模型并启动本阶段',
+              confirmAndRun,
+              'rr-buttonPrimary rr-dialogConfirmBtn',
+              { disabled: !canConfirm }
+            )
+          )
+        )
+      )
+    }
     function reviewSessionInfo(task) {
       const orchModel=task?.reviewConfig?.orchestratorModel??''
       const isAgyReview=orchModel.startsWith('agy/')
@@ -8783,7 +10391,7 @@ window.__ModuleLoader__.load({
         return {
           label:'停止当前任务',
           title:'正在'+stageName,
-          note:task.stage==='glossary'?({analysis:'正在分析全文术语。',consolidation:'正在一次完成清洗、译名冲突处理与概念归并。'}[task.glossaryProgress?.phase]??'正在使用 LinguaGacha 分析全文术语。')+(task.glossaryProgress?.providerRetry?`请求失败后第 ${task.glossaryProgress.providerRetry}/3 次重试。`:'')+'停止后保留已完成的结果与分析记录。':task.stage==='review'?(rev.isAgyReview?'Antigravity CLI 正在执行分包审校，停止后保留已保存的分包结果。':`DSH 编排会话${rev.shortOrchId?'（'+rev.shortOrchId+'）':''}正在并发执行分包审校，停止后保留已保存的分包结果。`):'停止后保留现有产物与处理记录。',
+          note:task.stage==='glossary'?({analysis:'正在分析全文术语。',consolidation:'正在一次完成清洗、译名冲突处理与概念归并。'}[task.glossaryProgress?.phase]??'正在使用 LinguaGacha 分析全文术语。')+(task.glossaryProgress?.providerRetry?`请求失败后第 ${task.glossaryProgress.providerRetry}/${task.glossaryProgress.providerRetryLimit??10} 次重试。`:'')+'停止后保留已完成的结果与分析记录。':task.stage==='review'?(rev.isAgyReview?'Antigravity CLI 正在执行分包审校，停止后保留已保存的分包结果。':`DSH 编排会话${rev.shortOrchId?'（'+rev.shortOrchId+'）':''}正在并发执行分包审校，停止后保留已保存的分包结果。`):'停止后保留现有产物与处理记录。',
           kind:'stop'
         }
       }
@@ -8887,7 +10495,7 @@ window.__ModuleLoader__.load({
       const [phaseRequest,setPhaseRequest]=useState(null),[translationProfile,setTranslationProfile]=useState(''),[reviewMonitor,setReviewMonitor]=useState(false),[reviewFocus,setReviewFocus]=useState('')
       const [modelPrefs,setModelPrefs]=useState(()=>{try{const raw=localStorage.getItem('paper-reader:model-prefs');if(raw)return JSON.parse(raw)}catch{}return {models:{transcription:{},translation:{},delivery:{}},glossaryDomains:[]}}),[newTaskOrch,setNewTaskOrch]=useState(''),[newTaskEffort,setNewTaskEffort]=useState(''),[adjustNewModels,setAdjustNewModels]=useState(false),[domainChoices,setDomainChoices]=useState([])
       const [detailTab,setDetailTab]=useState('flow'), [phase,setPhase]=useState('input'), [services,setServices]=useState(false), [workerChoice,setWorkerChoice]=useState(''), [fallback1,setFallback1]=useState(''), [fallback2,setFallback2]=useState(''), [stuckModel,setStuckModel]=useState('')
-      const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false}), [profile,setProfile]=useState('')
+      const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false,executionTarget:'local',cloudModel:'',cloudAutoChain:false}), [profile,setProfile]=useState(''), [cloudStatus,setCloudStatus]=useState(null)
       const [message,setMessage]=useState(''), [busy,setBusy]=useState(false), [models,setModels]=useState([]), [catalogDefault,setCatalogDefault]=useState(''), [modelKey,setModelKey]=useState(''), [orchestratorEffort,setOrchestratorEffort]=useState(''), [keys,setKeys]=useState({paddle:'',mineru:''}), [lgUrl,setLgUrl]=useState(''), [reviewWorkerChoice,setReviewWorkerChoice]=useState('inherit'), [reviewOrchestratorChoice,setReviewOrchestratorChoice]=useState(''), [reviewEffortChoice,setReviewEffortChoice]=useState('')
       const [fontStep,setFontStep]=useState(1);const [contextMenu,setContextMenu]=useState(null),[comparison,setComparison]=useState(null),[tocOpen,setTocOpen]=useState(true),[tocWidth,setTocWidth]=useState(220),[editBlock,setEditBlock]=useState(null),[editText,setEditText]=useState(''),[editReason,setEditReason]=useState('');
       /* 正文阅读框宽度：可拖动左右边缘调整，独立于容器宽度，持久化到 localStorage。 */
@@ -8920,7 +10528,7 @@ window.__ModuleLoader__.load({
       const searchInputRef=useRef(null)
       const updateWrSettings=patch=>setWrSettings(prev=>{const next=saveDesktopReaderSettings({...prev,...patch});return next})
       useEffect(()=>{if(exitReadingRef)exitReadingRef.current=()=>setReading(null)},[exitReadingRef]);
-      const [typeSuggestion,setTypeSuggestion]=useState(null),[dragging,setDragging]=useState(false),[renameForm,setRenameForm]=useState(false),[renameValue,setRenameValue]=useState(''),[chapters,setChapters]=useState([]),[chapterSource,setChapterSource]=useState(''),[chapterLoading,setChapterLoading]=useState(false);const nameEdited=useRef(false),detectionEpoch=useRef(0),profileEdits=useRef({});const readingRootRef=useRef(null),fileRef=useRef(null), translationRef=useRef(null), blockRefs=useRef({}), pendingJump=useRef(''),pendingAnchor=useRef(''),pendingAlign=useRef('center'),lastChapterJumpRef=useRef(null),lastAutoPdfPageRef=useRef(null),pdfImageLoadedRef=useRef(false),markerRefs=useRef({}),previewTimer=useRef(null)
+      const [typeSuggestion,setTypeSuggestion]=useState(null),[dragging,setDragging]=useState(false),[renameForm,setRenameForm]=useState(false),[renameValue,setRenameValue]=useState(''),[chapters,setChapters]=useState([]),[chapterSource,setChapterSource]=useState(''),[chapterLoading,setChapterLoading]=useState(false);const nameEdited=useRef(false),detectionEpoch=useRef(0),profileEdits=useRef({}),modelsSigRef=useRef('');const readingRootRef=useRef(null),fileRef=useRef(null), translationRef=useRef(null), blockRefs=useRef({}), pendingJump=useRef(''),pendingAnchor=useRef(''),pendingAlign=useRef('center'),lastChapterJumpRef=useRef(null),lastAutoPdfPageRef=useRef(null),pdfImageLoadedRef=useRef(false),markerRefs=useRef({}),previewTimer=useRef(null)
       const api=async (route,method='GET',body) => { const res=await fetch('/api/paper-reader/pipeline'+route,{method,headers:body instanceof File?{}:body===undefined?{}:{'content-type':'application/json'},body:body instanceof File?body:body===undefined?undefined:JSON.stringify(body)});let value;try{value=await res.json()}catch{throw new Error('服务返回异常')};if(!res.ok)throw new Error(value.error||'处理失败');return value }
       const marksTicket=useRef(0)
       const reloadMarks=()=>{const ticket=++marksTicket.current,id=selected;if(!id||!reading){setSavedMarks([]);return Promise.resolve()}return api('/highlights?kind=task&id='+encodeURIComponent(id)).then(value=>{if(marksTicket.current===ticket)setSavedMarks(value.marks??[])}).catch(()=>{})}
@@ -8976,8 +10584,8 @@ window.__ModuleLoader__.load({
         })
       },[tasks,itemMeta,selectedFolder,showHidden,selected])
       useEffect(()=>{let live=true;if(mode==='reader'){if(initialTaskId)setSelected(initialTaskId);return}
-        Promise.all([api(''),api('/configuration'),api('/preferences').catch(()=>null)]).then(([c,d,prefs])=>{if(!live)return;setCatalog(prev=>({...prev,stages:c.stages??[]}));setEnvironment(c);setConfig(d);if(prefs?.models){setModelPrefs(prefs);try{localStorage.setItem('paper-reader:model-prefs',JSON.stringify(prefs))}catch{}}if(initialTaskId)setSelected(initialTaskId)}).catch(e=>live&&setMessage(e.message))
-        const refreshModels=()=>api('/models').then(v=>{if(!live)return;const d=v.default??{};setModels((v.groups??[]).flatMap(g=>(g.models??[]).map(m=>({key:g.id+'/'+m.id,name:g.name+' · '+m.name,reasoning:m.reasoning,inputModalities:m.inputModalities??null,selection:{provider:g.id,model:m.id}}))));setCatalogDefault(d.provider&&d.model?d.provider+':'+d.model:'')}).catch(e=>{if(live){setModels([]);setCatalogDefault('');setMessage('DSH 模型目录读取失败：'+e.message)}});refreshModels()
+        Promise.all([api(''),api('/configuration'),api('/preferences').catch(()=>null),api('/cloud-execution/status').catch(()=>null)]).then(([c,d,prefs,cs])=>{if(!live)return;setCatalog(prev=>({...prev,stages:c.stages??[]}));setEnvironment(c);setConfig(d);if(cs)setCloudStatus(cs);if(prefs?.models){setModelPrefs(prefs);try{localStorage.setItem('paper-reader:model-prefs',JSON.stringify(prefs))}catch{}}if(initialTaskId)setSelected(initialTaskId)}).catch(e=>live&&setMessage(e.message))
+        const refreshModels=()=>api('/models').then(v=>{if(!live)return;const d=v.default??{},nextDefault=d.provider&&d.model?d.provider+':'+d.model:'';const nextList=(v.groups??[]).flatMap(g=>(g.models??[]).map(m=>({key:g.id+'/'+m.id,name:g.name+' · '+m.name,providerId:g.id,providerName:g.name||g.id,modelId:m.id,modelName:m.name||m.id,reasoning:m.reasoning,inputModalities:m.inputModalities??null,selection:{provider:g.id,model:m.id}})));const sig=nextDefault+'|'+nextList.map(m=>m.key+':'+(m.inputModalities??[]).join(',')+':'+(m.reasoning?.efforts??[]).map(e=>e.id).join(',')).join(';');if(modelsSigRef.current!==sig){modelsSigRef.current=sig;setModels(nextList);setCatalogDefault(nextDefault)}}).catch(e=>{if(live){modelsSigRef.current='';setModels([]);setCatalogDefault('');setMessage('DSH 模型目录读取失败：'+e.message)}});refreshModels()
         const timer=setInterval(()=>{if(live){refresh().catch(()=>{});refreshModels()}},10000);return()=>{live=false;clearInterval(timer)}
       },[])
       useEffect(()=>{setReading(null);setDetailTab('flow');setServices(false);setMessage('')},[mode])
@@ -8985,19 +10593,23 @@ window.__ModuleLoader__.load({
       useEffect(()=>{let live=true;if(selected)api('/tasks/'+selected).then(t=>live&&setTask(t)).catch(e=>{if(live){setMessage(e.message);if(e.message.includes('任务不存在')){try{localStorage.removeItem('paper-reader:selected-task')}catch{}setSelected('')}}});else setTask(null);return()=>{live=false}},[selected])
       useEffect(()=>{if(mode==='reader')return;let live=true;const page={...taskPageRef.current};api(taskPageUrl(page)).then(v=>{if(live)applyTaskPage(v,page)}).catch(e=>live&&setMessage(e.message));return()=>{live=false}},[taskQuery,taskOffset,pipelineSubFilter,selectedFolder,showHidden])
       useEffect(()=>{setComparison(null);setContextMenu(null);setMarkPopover(null);setBookSearchCursor(0);setEditBlock(null);setSplitPdfCompare(false);setPdfPage(null);setPdfDisplayPage(null);setPdfManualPage(null);setPdfPageFallback(false);setPdfPageError(false);pdfImageLoadedRef.current=false;lastAutoPdfPageRef.current=null;lastChapterJumpRef.current=null;setChapterPos(-1)},[selected]);
-      useEffect(()=>{if(mode!=='processing'||!selected||task?.state!=='running')return;let live=true,pending=false;const timer=setInterval(async()=>{if(pending)return;pending=true;try{const value=await api('/tasks/'+selected);if(live)setTask(value)}catch(e){if(live)setMessage('进度刷新失败：'+e.message)}finally{pending=false}},2000);return()=>{live=false;clearInterval(timer)}},[mode,selected,task?.state,task?.stage])
+      useEffect(()=>{if(mode!=='processing'||!selected||task?.state!=='running')return;let live=true,pending=false;const isCloud=task?.executionTarget==='cloud';const timer=setInterval(async()=>{if(pending)return;pending=true;try{const value=await api('/tasks/'+selected+(isCloud?'?syncCloud=1':''));if(live)setTask(value)}catch(e){if(live)setMessage('进度刷新失败：'+e.message)}finally{pending=false}},isCloud?3000:2000);return()=>{live=false;clearInterval(timer)}},[mode,selected,task?.state,task?.stage,task?.executionTarget])
       const workerLocked=!!task&&(!!task.legacy||task.state==='running')
       const savedFallbackKey=(task?.worker?.fallbacks??[]).map(f=>`${f.provider}:${f.model}`).join('|')
+      const savedDomainsKey=Array.isArray(task?.glossaryDomains)?task.glossaryDomains.join('|'):'__unset__'
       const primaryWorkerId=task?.worker?`${task.worker.provider}:${task.worker.model}`:''
       const excludedPrimary=workerChoice||primaryWorkerId
-      const harnessModels=models.flatMap(m=>{const provider=m.selection?.provider??'',model=m.selection?.model??'';if(!provider||!model||provider==='agy'||provider.includes(':')||model.includes(':'))return [];return [{id:provider+':'+model,name:m.name}]})
+      const dshModels=useMemo(()=>models.filter(m=>m.selection?.provider!=='agy'),[models])
+      const harnessModels=useMemo(()=>dshModels.flatMap(m=>{const provider=m.selection?.provider??'',model=m.selection?.model??'';if(!provider||!model||provider.includes(':')||model.includes(':'))return [];const vision=!m.inputModalities||m.inputModalities.includes('image');return [{id:provider+':'+model,name:m.name,providerId:provider,providerName:m.providerName||provider,modelId:model,modelName:m.modelName||model,vision,inputModalities:m.inputModalities}]}),[dshModels])
+      const visionHarnessModels=useMemo(()=>harnessModels.filter(m=>m.vision),[harnessModels])
+      const workerPool=task?.profile?.transcription_method==='text_layer'?harnessModels:visionHarnessModels
       const choiceLabel=id=>{const saved=(task?.worker?.fallbacks??[]).find(f=>f.provider+':'+f.model===id);if(saved)return saved.provider+' · '+saved.model;if(id&&id===primaryWorkerId&&task?.worker)return task.worker.provider+' · '+task.worker.model;return id}
-      const withSaved=(list,id)=>!id||list.some(m=>m.id===id)?list:[{id,name:choiceLabel(id)+'（已不在 DSH 目录中）',disabled:true},...list]
-      const transcriptionModels=withSaved(harnessModels,primaryWorkerId)
-      const retryModels=harnessModels.filter(m=>{const info=models.find(item=>item.selection&&item.selection.provider+':'+item.selection.model===m.id);return !info?.inputModalities||info.inputModalities.includes('image')})
-      const fallbackOptions=(current,other)=>withSaved(harnessModels,current).filter(m=>m.id!==excludedPrimary&&m.id!==other)
+      const withSaved=(list,id)=>!id||list.some(m=>m.id===id)?list:[{id,name:choiceLabel(id)+'（已不在可用目录中）',disabled:true},...list]
+      const transcriptionModels=withSaved(workerPool,primaryWorkerId)
+      const retryModels=visionHarnessModels
+      const fallbackOptions=(current,other)=>withSaved(workerPool,current).filter(m=>m.id!==excludedPrimary&&m.id!==other)
       const newTaskPrimary=form.workerId||catalogDefault
-      const newTaskFallbackOptions=(current,other)=>withSaved(harnessModels,current).filter(m=>m.id!==newTaskPrimary&&m.id!==other)
+      const newTaskFallbackOptions=(current,other)=>withSaved(visionHarnessModels,current).filter(m=>m.id!==newTaskPrimary&&m.id!==other)
       useEffect(()=>{
         setWorkerChoice(primaryWorkerId)
         const saved=savedFallbackKey?savedFallbackKey.split('|'):[]
@@ -9010,15 +10622,28 @@ window.__ModuleLoader__.load({
         setReviewOrchestratorChoice(savedRevOrch||memRevOrch)
         setReviewEffortChoice(task?.reviewConfig?.orchestratorEffort??(memRevOrch?memDelivery.orchestratorEffort??'':''))
         setDomainChoices(Array.isArray(task?.glossaryDomains)?task.glossaryDomains:(modelPrefs?.glossaryDomains??[]))
-      },[selected,task?.worker.model,task?.worker.provider,savedFallbackKey,task?.reviewConfig?.orchestratorModel,task?.reviewConfig?.workerModel,task?.reviewConfig?.orchestratorEffort,task?.glossaryDomains,config,modelPrefs,models])
+      },[selected,primaryWorkerId,savedFallbackKey,task?.reviewConfig?.orchestratorModel,task?.reviewConfig?.workerModel,task?.reviewConfig?.orchestratorEffort,savedDomainsKey])
       useEffect(()=>{
         const approvedOrch=task?.phaseApproval?.orchestratorModel??''
         if(approvedOrch){setModelKey(approvedOrch);setOrchestratorEffort(task?.phaseApproval?.orchestratorEffort??'');return}
         const stage=task?.stage??'',memGroup=['glossary','lgProject','translate','translationCheck'].includes(stage)?'translation':['review','publish'].includes(stage)?'delivery':'transcription'
         const mem=modelPrefs?.models?.[memGroup]??{}
-        const memKey=mem.orchestratorModel&&models.some(m=>m.key===mem.orchestratorModel)?mem.orchestratorModel:''
+        const pool=memGroup==='delivery'?models:dshModels
+        const memKey=mem.orchestratorModel&&pool.some(m=>m.key===mem.orchestratorModel)?mem.orchestratorModel:''
         setModelKey(memKey);setOrchestratorEffort(memKey?(mem.orchestratorEffort??''):'')
-      },[selected,task?.id,task?.stage,task?.phaseApproval?.orchestratorModel,task?.phaseApproval?.orchestratorEffort,modelPrefs,models])
+      },[selected,task?.id,task?.stage,task?.phaseApproval?.orchestratorModel,task?.phaseApproval?.orchestratorEffort])
+      useEffect(()=>{
+        if(!models.length||phaseRequest)return
+        if(!task?.phaseApproval?.orchestratorModel&&!modelKey){
+          const stage=task?.stage??'',memGroup=['glossary','lgProject','translate','translationCheck'].includes(stage)?'translation':['review','publish'].includes(stage)?'delivery':'transcription'
+          const mem=modelPrefs?.models?.[memGroup]??{},pool=memGroup==='delivery'?models:dshModels
+          if(mem.orchestratorModel&&pool.some(m=>m.key===mem.orchestratorModel)){setModelKey(mem.orchestratorModel);setOrchestratorEffort(mem.orchestratorEffort??'')}
+        }
+        if(!task?.reviewConfig?.orchestratorModel&&!reviewOrchestratorChoice){
+          const memD=modelPrefs?.models?.delivery??{}
+          if(memD.orchestratorModel&&models.some(m=>m.key===memD.orchestratorModel)){setReviewOrchestratorChoice(memD.orchestratorModel);setReviewEffortChoice(memD.orchestratorEffort??'')}
+        }
+      },[models.length,modelPrefs,selected])
       const phaseGroups=[{id:'transcription',name:'转写',ids:['inspect','normalize','images','paddle','mineru','prepare','transcribe','verify','assemble']},{id:'translation',name:'术语分析与翻译',ids:['glossary','lgProject','translate','translationCheck']},{id:'delivery',name:'审校与发布',ids:['review','publish']}]
       const chooseTask=id=>{setPhaseRequest(null);setTask(null);setSelected(id);setReading(null);setDetailTab('flow');setServices(false);setMessage('');setPhase('transcription')}
 
@@ -9120,11 +10745,12 @@ window.__ModuleLoader__.load({
       const act=async fn=>{if(busy)return;setBusy(true);try{await fn();await refresh()}catch(e){setMessage(e.message)}finally{setBusy(false)}}
       const beginNew=()=>{
         api('/catalog').then(setCatalog).catch(e=>setMessage(e.message))
+        api('/cloud-execution/status').then(setCloudStatus).catch(()=>{})
         const memT=modelPrefs?.models?.transcription??{}
-        const memWorker=memT.workerId&&harnessModels.some(m=>m.id===memT.workerId)?memT.workerId:''
-        const memFb=Array.isArray(memT.fallbackIds)?memT.fallbackIds.filter(id=>id&&id!==memWorker&&harnessModels.some(m=>m.id===id)):[]
-        const memOrch=memT.orchestratorModel&&models.some(m=>m.key===memT.orchestratorModel)?memT.orchestratorModel:''
-        setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false})
+        const memWorker=memT.workerId&&visionHarnessModels.some(m=>m.id===memT.workerId)?memT.workerId:''
+        const memFb=Array.isArray(memT.fallbackIds)?memT.fallbackIds.filter(id=>id&&id!==memWorker&&visionHarnessModels.some(m=>m.id===id)):[]
+        const memOrch=memT.orchestratorModel&&dshModels.some(m=>m.key===memT.orchestratorModel)?memT.orchestratorModel:''
+        setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false,executionTarget:'local',cloudModel:cloudDefaultModelKey(cloudStatus),cloudAutoChain:false})
         setNewTaskOrch(memOrch);setNewTaskEffort(memOrch?(memT.orchestratorEffort??''):'');setAdjustNewModels(false)
         setTypeSuggestion(null);nameEdited.current=false;setMessage('');setNewForm(true)
       }
@@ -9171,15 +10797,17 @@ window.__ModuleLoader__.load({
         const choice=await selectSessionModel(id,selection);if(!choice?.ok)throw new Error(choice?.error??'审校编排模型选择失败，审校尚未启动')
         const taskDir=`${environment.root}/.pipeline/tasks/${t.id}`
         const focusNote=typeof options.note==='string'&&options.note.trim()?options.note.trim():''
+        const activeDomains=Array.isArray(t.glossaryDomains)&&t.glossaryDomains.length?t.glossaryDomains:(Array.isArray(t.profile?.glossary_domains)?t.profile.glossary_domains:[])
+        const domainRule=activeDomains.length?`本书已挂载领域术语库（${activeDomains.join('、')}）：领域专词设 publicEligible: true, tier: "domain", domain: "<上述领域标识之一>"；跨学科通词设 tier: "common"；本书特定用法设 publicEligible: false, tier: "local"。`:'跨书可复用领域词设 publicEligible: true, tier: "domain", domain: "<领域标识>"；通用词设 tier: "common"；本书特定用法默认 tier: "local", publicEligible: false。'
         const promptText=[
           `文档任务 ${t.id}，名称：《${t.name}》。工作目录：${environment.root}。目标阶段：review（正文与术语联合审校${options.force?' · 补充重审':''}）。`,
           ...(options.force?['【补充重审说明】程序已基于当前最新原文与译文创建全新审校运行目录，请全部重新分包审校。']:[]),
           ...(focusNote?[`【本轮补充重审重点指令】${focusNote}`]:[]),
           `【强制执行规范】本次审校由本编排者会话通过 subagent 并发调度完成，严禁在待审分包未完成前直接调用 document_pipeline run(stage: "review")！请严格按以下 5 步执行：`,
           `1. 准备与定位：调用 document_pipeline (action: "review_prepare", taskId: "${t.id}")，获取返回的 auditDir、manifest 与 pendingPackets（不要猜测目录路径）。`,
-          `2. 先消解已有分包冲突与伪未决项（若有）：调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 查看当前 validation。如果已有 results/编号.json 中存在普通多义词误报的 unresolved 或跨包术语裁决冲突（glossaryConflicts），请立即处理：对于普通多义词/代词/随语境自然分译的词（如法语 je/moi/soi/personne/propre/sujet/identité/vérité/vie/modèle/procès/appel/reprise/souvenirs/chimère/personnage/grand/a priori/a contrario 等），直接写入 ${taskDir} 下当前 auditDir 的 glossary-decisions.json（格式：[{"src":"词","polysemous":true,"reason":"多义词随语境分译"}]，或对需统一译名的词设 {"src":"词","dst":"唯一译名","override":true,"reason":"统一译名"}），并用 write/edit 将已有 results/编号.json 中的伪未决项清空（设 status: "pass", unresolved: []，保留原有的有效 patches）。`,
-          `3. 并发派发 subagent 审校待审分包：针对剩余 pendingPackets，使用 subagent 工具按批次并发派发子代理（建议每轮并发调用 4–8 个 subagent，每个 subagent 负责 1–2 个分包）。给每个 subagent 的指令中必须原样附带如下 JSON 结构示例与铁律：读取 <auditDir>/packets/编号.json，逐块核对原译文，将结果用 write 写入 <auditDir>/results/编号.json，结构为 {packet: "编号", status: "pass", patches: [{blockId, edits: [{old, new}], reason}], candidate_decisions: [], glossary_decisions: [{src, dst, category, publicEligible, reason}], source_corrections: [{blockId, pages: [页码], source: "完整新原文", translation: "完整新译文", reason}], source_notes: [{blockId, text}], unresolved: []}；明确要求子代理：① patches 必须含 edits 数组与非空 reason，严禁写成扁平 {blockId, old, new}；同一 blockId 在同包内只能出现一条 patch，多处改动合并进该块的 edits 数组；glossary_decisions 须含非空 reason 且不得附带 scope，仅限全书唯一译名的专名/单义术语（拿不准或属多义词则保持空数组 []），普通多义词直接在 patches 中按语境修订，严禁写入 glossary_decisions 或 unresolved；source_notes 使用 {blockId, text}；无旧 candidate 行时 candidate_decisions 须为空数组 []；② 严查标题结构与形式规范化：空转节星号（## *）降为普通段落 *，题献/作者署名/半扉页与封底重复书名/丛书书目/书末目录内部条目不得保留为 ##/### 标题（降为斜体或粗体普通段），跨块断行标题合并至首块并将残留块转为 HTML 注释占位（<!-- ... -->），统一全书章标题形式（如 ## I. 标题），严格区分部/编/章（##）与章内小节及注释（###）；审校完毕设 status: "pass"、unresolved: []。`,
-          `4. 汇总门禁与受控底本自愈：每批 subagent 完成后，调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 校验。若发现上游转写截断（如跨页脚注缺漏）、OCR 误字或空白衬页透印伪正文块，编排者【必须自行闭环解决，不得留作 unresolved 停机】：先用 probe_page + read_image 核实对应原页，直接在对应 <auditDir>/results/编号.json 中写入 source_corrections 数组（补齐/修正原文与译文用 {"blockId":"Bxxxx","pages":[页码],"source":"完整新原文块","translation":"完整新译文块","reason":"原图依据"}；剔除空白衬页透印伪块用 {"blockId":"Bxxxx","delete":true,"pages":[页码],"reason":"空白衬页透印乱码"}），并将该包设 status: "pass"、unresolved: []，再次调用 review_assemble 直至 complete 为 true 且 unresolved 为空数组。`,
+          `2. 先消解已有分包冲突与伪未决项（若有）：调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 查看当前 validation。如果已有 results/编号.json 中存在普通多义词误报的 unresolved 或跨包术语裁决冲突（glossaryConflicts），请立即处理：对于普通多义词/代词/随语境自然分译的词（如法语 je/moi/soi/personne/propre/sujet/identité/vérité/vie/modèle/procès/appel/reprise/souvenirs/chimère/personnage/grand/a priori/a contrario 等），直接写入 ${taskDir} 下当前 auditDir 的 glossary-decisions.json（格式：[{"src":"词","polysemous":true,"reason":"多义词随语境分译"}]，或对需统一译名的词设 {"src":"词","dst":"唯一译名","override":true,"tier":"local|domain|common","domain":"可选","publicEligible":false,"reason":"统一译名"}），并用 write/edit 将已有 results/编号.json 中的伪未决项清空（设 status: "pass", unresolved: []，保留原有的有效 patches）。`,
+          `3. 并发派发 subagent 审校待审分包：针对剩余 pendingPackets，使用 subagent 工具按批次并发派发子代理（建议每轮并发调用 4–8 个 subagent，每个 subagent 负责 1–2 个分包）。给每个 subagent 的指令中必须原样附带如下 JSON 结构示例与铁律：读取 <auditDir>/packets/编号.json，逐块核对原译文，将结果用 write 写入 <auditDir>/results/编号.json，结构为 {packet: "编号", status: "pass", patches: [{blockId, edits: [{old, new}], reason}], candidate_decisions: [], glossary_decisions: [{src, dst, category, tier: "local|domain|common", domain: "可选领域标识", publicEligible, reason}], source_corrections: [{blockId, pages: [页码], source: "完整新原文", translation: "完整新译文", reason}], source_notes: [{blockId, text}], unresolved: []}；明确要求子代理：① patches 必须含 edits 数组与非空 reason，严禁写成扁平 {blockId, old, new}；同一 blockId 在同包内只能出现一条 patch，多处改动合并进该块的 edits 数组；glossary_decisions 须含非空 reason 且不得附带 scope，仅限全书唯一译名的专名/单义术语（拿不准或属多义词则保持空数组 []），普通多义词直接在 patches 中按语境修订，严禁写入 glossary_decisions 或 unresolved；${domainRule}；对篇名/章名核心概念及派生短语各包须统一申报并由编排者汇总跨包回查对齐；source_notes 使用 {blockId, text}；无旧 candidate 行时 candidate_decisions 须为空数组 []；保留全部脚注锚点（含多附录分节前缀如 [^B1]、[^Be1]、[^C1]）与附件路径；② 严查标题结构与形式规范化：空转节星号（## *）降为普通段落 *，题献/作者署名/半扉页与封底重复书名/丛书书目/书末目录内部条目不得保留为 ##/### 标题（降为斜体或粗体普通段），跨块断行标题合并至首块并将残留块转为 HTML 注释占位（<!-- ... -->），统一全书章标题形式（如 ## I. 标题），严格区分部/编/章（##）与章内小节及注释（###）；审校完毕设 status: "pass"、unresolved: []。`,
+          `4. 汇总门禁与受控底本双轨自愈：每批 subagent 完成后，调用 document_pipeline (action: "review_assemble", taskId: "${t.id}") 校验。若发现上游转写截断（如跨页脚注缺漏、跨页断词空格如 honor able）、OCR 误字、空白衬页透印伪正文块，或 hints 含 source_defect，编排者【必须自行闭环解决，不得留作 unresolved 停机】：先查原页图（document/ai_convert/page_images/page_NNN.png 或 probe_page + read_image）区分两类处置：① 原图清晰可辨或可确证的转写错误：直接在对应 <auditDir>/results/编号.json 写入 source_corrections（修正用 {"blockId":"Bxxxx","pages":[页码],"source":"完整新原文块","translation":"完整新译文块","reason":"原图依据"}，已通过 source_corrections 提供完整新译文时无需在同一 blockId 重复写 patches；剔除空白衬页透印伪块用 {"blockId":"Bxxxx","delete":true,"pages":[页码],"reason":"空白衬页透印乱码"}）；② 底本 PDF 自身物理扫描裁切/破损缺字（原图边缘自身缺字）：严禁设 needs-work 或写入 unresolved 死锁整书，应据可见文字与语境修订译文 patches，在顶层写入 source_notes: [{"blockId":"Bxxxx","text":"底本第X页物理裁切缺字说明..."}]；处置后设 status: "pass"、unresolved: []，再次调用 review_assemble 直至 complete 为 true 且 unresolved 为空数组。`,
           `5. 合成与登记：将简明审校总结写入 <auditDir>/summary.md，最后调用 document_pipeline (action: "run", taskId: "${t.id}", stage: "review") 应用全部译文补丁与底本修正并生成正式审校报告。完成后停止，等待用户在面板确认发布。`
         ].join('\n')
         const result=await promptSession(id,promptText)
@@ -9188,12 +10816,23 @@ window.__ModuleLoader__.load({
         await openSession(id);setMessage('已拉起审校编排会话并启动并发分包审校，可在会话中实时查看 subagent 进度或直接干预。')
       }
       const create=(startNow=false)=>act(async()=>{
-        const effWorker=form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault
-        const fbIds=[form.fallback1,form.fallback2].filter(Boolean)
-        const t=await api('/tasks','POST',{...form,workerId:effWorker,fallbackIds:fbIds})
+        const isCloud=form.executionTarget==='cloud'
+        const toColon=v=>v&&v.includes('/')?v.replace('/',':'):v
+        const effWorker=isCloud?(toColon(form.cloudModel||cloudDefaultModelKey(cloudStatus))||''):(form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault)
+        const fbIds=isCloud?[]:[form.fallback1,form.fallback2].filter(Boolean)
+        const t=await api('/tasks','POST',{...form,executionTarget:isCloud?'cloud':'local',workerId:effWorker,fallbackIds:fbIds})
         setSelected(t.id);setDetailTab('flow');setPhase('transcription');setNewForm(false)
         if(t.reused){setMessage('已打开同源任务，保留原模型、范围与处理记录。');return}
-        setTask(t);const actualWorker=`${t.worker.provider}:${t.worker.model}`;setWorkerChoice(actualWorker);setFallback1(fbIds[0]??'');setFallback2(fbIds[1]??'')
+        setTask(t)
+        if(isCloud){
+          if(startNow){
+            const cm=form.cloudModel||cloudDefaultModelKey(cloudStatus)
+            const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),models:cm?{workerId:toColon(cm),translationModel:cm,reviewModel:cm,orchestratorModel:cm}:{}})
+            setTask(dispatched);setMessage('任务已上传并派发至云服务端后台执行。');return
+          }
+          setMessage('云端任务已创建，可在详情页随时派发执行。');return
+        }
+        const actualWorker=`${t.worker.provider}:${t.worker.model}`;setWorkerChoice(actualWorker);setFallback1(fbIds[0]??'');setFallback2(fbIds[1]??'')
         const memOrch=newTaskOrch||(modelPrefs?.models?.transcription?.orchestratorModel&&models.some(m=>m.key===modelPrefs.models.transcription.orchestratorModel)?modelPrefs.models.transcription.orchestratorModel:'')
         const effEffort=newTaskOrch?newTaskEffort:(modelPrefs?.models?.transcription?.orchestratorEffort??'')
         if(memOrch)setModelKey(memOrch);setOrchestratorEffort(effEffort)
@@ -9227,11 +10866,17 @@ window.__ModuleLoader__.load({
           setMessage('');setTranslationProfile('')
           if(typeof modelPrefs==='object'&&modelPrefs?.models&&Array.isArray(typeof models==='object'?models:null)){
             const mem=modelPrefs.models[group.id]??{}
-            if(group.id!=='delivery'&&(!modelKey||approval?.phase!==group.id)&&mem.orchestratorModel&&models.some(m=>m.key===mem.orchestratorModel)){
+            if(group.id!=='delivery'&&(!modelKey||approval?.phase!==group.id)&&mem.orchestratorModel&&models.some(m=>m.key===mem.orchestratorModel&&m.selection?.provider!=='agy')){
               setModelKey(mem.orchestratorModel);setOrchestratorEffort(mem.orchestratorEffort??'')
             }
-            if(group.id==='translation'&&typeof setDomainChoices==='function'){
-              setDomainChoices(Array.isArray(task.glossaryDomains)?task.glossaryDomains:(modelPrefs.glossaryDomains??[]))
+            if(group.id==='transcription'&&approval?.phase!=='transcription'&&!fallback1&&!fallback2&&Array.isArray(mem.fallbackIds)&&mem.fallbackIds.length&&typeof setFallback1==='function'&&typeof setFallback2==='function'){
+              const vPool=typeof visionHarnessModels!=='undefined'&&Array.isArray(visionHarnessModels)&&visionHarnessModels.length?visionHarnessModels:null
+              const validFbs=mem.fallbackIds.filter(id=>id&&id!==workerChoice&&(!vPool||vPool.some(m=>m.id===id)))
+              setFallback1(validFbs[0]??'');setFallback2(validFbs[1]??'')
+            }
+            if(group.id==='translation'){
+              if(typeof setDomainChoices==='function')setDomainChoices(Array.isArray(task.glossaryDomains)?task.glossaryDomains:(modelPrefs.glossaryDomains??[]))
+              if(approval?.phase!=='translation'&&mem.translationProfile&&models.some(m=>m.key===mem.translationProfile&&m.selection?.provider!=='agy'))setTranslationProfile(mem.translationProfile)
             }
           }
           setPhaseRequest({taskId:task.id,phase:group.id,stage,options});return
@@ -9301,7 +10946,7 @@ window.__ModuleLoader__.load({
           setMessage('已归档旧编排会话并重置为空白编排会话（未自动下发指令），已完成产物全部保留。')
         })
       }
-      useEffect(()=>{if(mode!=='processing'||!task?.id||task.legacy||task.executionSessions?.sessions?.orchestrator)return;let live=true;api('/tasks/'+task.id+'/sessions','POST',{}).then(binding=>{if(live)setTask(prev=>prev?.id===task.id?{...prev,executionSessions:binding}:prev)}).catch(e=>{if(live)setMessage(e.message)});return()=>{live=false}},[mode,task?.id])
+      useEffect(()=>{if(mode!=='processing'||!task?.id||task.legacy||task.executionTarget==='cloud'||task.executionSessions?.sessions?.orchestrator)return;let live=true;api('/tasks/'+task.id+'/sessions','POST',{}).then(binding=>{if(live)setTask(prev=>prev?.id===task.id?{...prev,executionSessions:binding}:prev)}).catch(e=>{if(live)setMessage(e.message)});return()=>{live=false}},[mode,task?.id,task?.executionTarget])
       const activeBlocks=reading?.standaloneView==='translation'&&showOriginal&&reading.originalBlocks?reading.originalBlocks:reading?.blocks??[]
       const activeOutline=showOriginal?reading?.originalOutline??{outline:[],hiddenBlocks:[]}:reading??{outline:[],hiddenBlocks:[]}
       const currentView=showOriginal?'original':reading?.standaloneView??(reading?.blocks.some(b=>b.translation)?'translation':'original')
@@ -9444,11 +11089,17 @@ window.__ModuleLoader__.load({
       const findPageForBlock=(blocks,hidden,view,targetId)=>{const visible=(blocks||[]).filter(b=>!(hidden??[]).includes(b.id)),pages=paginateReadingBlocks(visible,view),idx=targetId?pages.findIndex(p=>p.some(b=>b.id===targetId)):-1;return {pages,pageIndex:idx}}
       const noteIndexes=useMemo(()=>({original:buildFootnoteIndex(reading?.standaloneView==='translation'?reading.originalBlocks??[]:reading?.blocks??[]),translation:buildFootnoteIndex(reading?.blocks??[],true)}),[reading])
       const noteNumbers=useMemo(()=>({original:footnoteDisplayNumbers(reading?.standaloneView==='translation'?reading.originalBlocks??[]:reading?.blocks??[],reading?.kind==='paper'?[]:reading?.originalOutline?.outline??[]),translation:footnoteDisplayNumbers(reading?.blocks??[],reading?.kind==='paper'?[]:reading?.outline??[],true)}),[reading])
-      const jumpBlock=(id,view=currentView,anchor='',opts={})=>{const targetView=view==='original'?'original':(reading?.standaloneView??(reading?.blocks.some(b=>b.translation)?'translation':'original')),blocks=blocksForView(view),index=blocks.findIndex(b=>b.id===id);
+      const jumpBlock=(id,view=currentView,anchor='',opts={})=>{
+        let jumpId=id,jumpView=view
+        if(bilingualMode&&reading?.comparisonAvailable&&jumpView==='original'){
+          const pairedId=reading.standaloneView==='translation'?(reading.blocks.find(b=>b.sourceBlockId===id)?.id??reading.blocks[(reading.originalBlocks??[]).findIndex(b=>b.id===id)]?.id??id):id
+          jumpId=pairedId;jumpView=reading.standaloneView??'translation'
+        }
+        const targetView=jumpView==='original'?'original':(reading?.standaloneView??(reading?.blocks.some(b=>b.translation)?'translation':'original')),blocks=blocksForView(jumpView),index=blocks.findIndex(b=>b.id===jumpId);
         if(index<0){setMessage('目标段落不存在');return false}
         if(!opts.fromChapterNav)lastChapterJumpRef.current=null
-        pendingJump.current=id;pendingAnchor.current=anchor;pendingAlign.current=opts.align??(anchor?'center':'start');setShowOriginal(targetView==='original');
-        const hidden=(targetView==='original'?reading?.originalOutline?.hiddenBlocks:reading?.hiddenBlocks)??[],{pageIndex}=findPageForBlock(blocks,hidden,targetView,id);
+        pendingJump.current=jumpId;pendingAnchor.current=anchor;pendingAlign.current=opts.align??(anchor?'center':'start');setShowOriginal(targetView==='original');
+        const hidden=(targetView==='original'?reading?.originalOutline?.hiddenBlocks:reading?.hiddenBlocks)??[],{pageIndex}=findPageForBlock(blocks,hidden,targetView,jumpId);
         setReaderPage(pageIndex>=0?pageIndex:0);setNavigationTick(n=>n+1);return true}
       const currentAnchorBlock=()=>{const scroller=readingRootRef.current?.closest('.rr-scroll'),toolbar=readingRootRef.current?.querySelector('.rr-readingToolbar'),top=Math.max(scroller?.getBoundingClientRect().top??0,toolbar?.getBoundingClientRect().bottom??0),pageBlocks=readerPages[readerPage]||activeBlocks;return pageBlocks.find(b=>{const node=blockRefs.current[b.id];return node&&node.getBoundingClientRect().bottom>top+4})||pageBlocks[0]||null}
       const resolveChapterPos=useCallback(()=>{
@@ -9565,7 +11216,7 @@ window.__ModuleLoader__.load({
         })
       }
       const sendExplainToDsh=async promptText=>{try{if(!sessionForPaper||!promptSession||!openSession)throw new Error('当前环境不支持直连对话');const ws=environment?.root||task?.path?.replace(/\/[^/]+$/,'')||'';const sess=await sessionForPaper(ws,'paper:'+selected);await promptSession(sess.id,promptText);setAiExplain(null);await openSession(sess.id)}catch(e){setMessage(e.message)}}
-      const quickBookmarkCurrent=()=>{const b=currentAnchorBlock();if(!b)return;const raw=String(currentView==='translation'?(b.translation??b.text):(b.sourceText??b.text)||'').replace(/[#*_`\[\]>]/g,'').trim().slice(0,120);if(!raw)return;api('/bookmarks','POST',{source:{kind:'task',id:selected},selection:{exact:raw,prefix:'',suffix:'',startBlockId:b.id,endBlockId:b.id,view:currentView},comment:'',style:'line',color:'blue'}).then(()=>{reloadMarks();setMessage('已添加当前段落书签')}).catch(e=>setMessage(e.message))}
+      const quickBookmarkCurrent=()=>{const pageBlocks=readerPages[readerPage]||activeBlocks,anchor=currentAnchorBlock(),textOf=blk=>plainText(currentView==='translation'?(blk?.translation??blk?.text):(blk?.sourceText??blk?.text)),startIdx=anchor?Math.max(0,pageBlocks.indexOf(anchor)):0,b=[...pageBlocks.slice(startIdx),...pageBlocks.slice(0,startIdx)].find(blk=>textOf(blk)),raw=textOf(b).slice(0,120);if(!b||!raw)return;const targetBlockId=currentView==='original'&&bilingualMode?(b.sourceBlockId||b.id):b.id;api('/bookmarks','POST',{source:{kind:'task',id:selected},selection:{exact:raw,prefix:'',suffix:'',startBlockId:targetBlockId,endBlockId:targetBlockId,view:currentView},comment:'',style:'line',color:'blue'}).then(()=>{reloadMarks();setMessage('已添加当前段落书签')}).catch(e=>setMessage(e.message))}
       const editMenu=(event,block,view=currentView)=>{event.preventDefault();event.stopPropagation();const node=event.target?.nodeType===1?event.target:event.target?.parentElement,highlightIds=node?.closest?.('.rr-savedMark')?.dataset.highlightIds??'',locked=['code','table','list'].includes(block.type)||/(?:^|\n)\[footnote-|^!\[/.test(block.text);if(locked&&!highlightIds){setMessage('当前结构暂不支持直接编辑。');return}setContextMenu({block,view,x:event.clientX,y:event.clientY,highlightIds,locked})}
       const richText=(block,view,node,raw=view==='translation'?(block.translation??block.text):(block.sourceText??block.text))=>{
         const props={onContextMenu:event=>editMenu(event,block,view),onClick:openMarkPopoverFromClick};
@@ -9657,10 +11308,11 @@ window.__ModuleLoader__.load({
             const blockScript=readingScript==='hant'?'hant':detectZhScript(rawText,'hans')
             const hasInlineBilingual=bilingualMode&&reading.comparisonAvailable&&(b.sourceText||b.translation)&&(b.sourceText??b.text)!==(b.translation??b.text)
             const blockComments=(savedMarks??[]).filter(m=>m.comment&&(String(m.blockId)===String(b.id)||String(m.blockId)===String(b.sourceBlockId)))
-            return h('div',{key:b.id,ref:el=>{blockRefs.current[b.id]=el},id:'block-'+b.id,'data-bookmark-block':b.id,'data-note-definition':b.type==='footnote'||/^\s*\[footnote-/.test(b.text),...(blockScript!==readingScript?zhScriptAttrs(blockScript):{}),className:`rr-mdBlock ${hasInlineBilingual?(wrSettings.bilingualLayout==='stacked'?'rr-bilingualStacked':'rr-bilingualParallel'):''}`.trim()},
+            const origBlock={...b,id:b.sourceBlockId||b.id,text:b.sourceText??b.text}
+            return h('div',{key:b.id,ref:el=>{blockRefs.current[b.id]=el},id:'block-'+b.id,...(hasInlineBilingual?{}:{'data-bookmark-block':b.id,'data-bookmark-view':currentView}),'data-note-definition':b.type==='footnote'||/^\s*\[footnote-/.test(b.text),...(blockScript!==readingScript?zhScriptAttrs(blockScript):{}),className:`rr-mdBlock ${hasInlineBilingual?(wrSettings.bilingualLayout==='stacked'?'rr-bilingualStacked':'rr-bilingualParallel'):''}`.trim()},
               hasInlineBilingual?h(React.Fragment,null,
                 h('div',{className:'rr-bilingualColPrimary','data-bookmark-block':b.id,'data-bookmark-view':'translation'},richText(b,'translation',renderTextForView(b,'translation'),b.translation??b.text)),
-                h('div',{className:'rr-bilingualColSource','data-bookmark-block':b.sourceBlockId||b.id,'data-bookmark-view':'original'},richText({...b,id:b.sourceBlockId||b.id,text:b.sourceText??b.text},'original',renderTextForView(b,'original'),b.sourceText??b.text))
+                h('div',{className:'rr-bilingualColSource','data-bookmark-block':origBlock.id,'data-bookmark-view':'original'},richText(origBlock,'original',renderTextForView(origBlock,'original'),b.sourceText??b.text))
               ):richText(b,currentView,renderText(b)),
               noteTrail.at(-1)?.target===b.id?button('返回引用位置',returnFootnote,'rr-buttonQuiet'):null,
               h('div',{className:'rr-readingBlockActions'},
@@ -9715,56 +11367,36 @@ window.__ModuleLoader__.load({
           h('optgroup',{label:'单篇处理'},h('option',{value:'paper'},'论文'),h('option',{value:'chapter'},'章节节选')),h('optgroup',{label:'多章处理'},
           h('option',{value:'book'},'整本书'),h('option',{value:'collection'},'文章合集'))))),typeSuggestion?h('div',{className:'rr-taskWarning',style:{margin:'8px 0',borderColor:typeSuggestion.confidence==='low'?'var(--dsw-alias-state-warning-primary,#e6a23c)':'var(--dsw-alias-brand-primary)'}},
           h('strong',null,'建议类型：'+({book:'整本书',paper:'论文',chapter:'章节节选',collection:'文章合集'})[typeSuggestion.kind])):null,
-          h('div',{style:{padding:'8px 10px',border:'1px solid var(--dsw-alias-border-l1)',borderRadius:8,margin:'8px 0'}},
+          h(NewTaskExecutionTargetSection,{form,setForm,cloudStatus,onOpenCloudConfig:()=>{setNewForm(false);setServices(true)}}),
+          form.executionTarget!=='cloud'?h('div',{style:{padding:'8px 10px',border:'1px solid var(--dsw-alias-border-l1)',borderRadius:8,margin:'8px 0'}},
             h('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}},
               h('span',{className:'rr-pipelineNote',style:{margin:0}},
                 '模型记忆：编排 '+(models.find(m=>m.key===newTaskOrch)?.name||(newTaskOrch||'首次使用待选'))+
                 (newTaskEffort?`（${newTaskEffort}）`:'')+
                 ' · 转写 '+(harnessModels.find(m=>m.id===(form.workerId||catalogDefault))?.name||(form.workerId||catalogDefault||'默认'))),
               button(adjustNewModels?'收起模型设置':'调整模型',()=>setAdjustNewModels(v=>!v),'rr-detailActionBtn')),
-            adjustNewModels?h('div',{className:'rr-pipelineFields',style:{marginTop:8}},
-              h('label',null,'转写编排模型',h('select',{'aria-label':'新任务编排模型',value:newTaskOrch,onChange:e=>{setNewTaskOrch(e.target.value);setNewTaskEffort('')}},
-                h('option',{value:''},'暂不预选（启动时确认）'),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))),
-              h('label',null,'编排思考强度',h('select',{'aria-label':'新任务编排思考强度',value:newTaskEffort,onChange:e=>setNewTaskEffort(e.target.value),disabled:!(models.find(m=>m.key===newTaskOrch)?.reasoning?.efforts?.length)},
-                [{id:'',name:'沿用会话当前档位'},...(models.find(m=>m.key===newTaskOrch)?.reasoning?.efforts??[])].map(e=>h('option',{key:e.id,value:e.id},e.name??e.id)))),
-              h('label',null,'转写模型',h('select',{'aria-label':'新任务转写模型',value:form.workerId,onChange:e=>{const workerId=e.target.value;
-                setForm({...form,workerId,fallback1:form.fallback1===workerId?'':form.fallback1,fallback2:form.fallback2===workerId?'':form.fallback2})}},
-                h('option',{value:''},'沿用 Harness 默认'),harnessModels.map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name)))),
-              h('label',null,'兜底模型 1',h('select',{'aria-label':'新任务兜底模型 1',value:form.fallback1??'',onChange:e=>setForm({...form,fallback1:e.target.value})},
-                h('option',{value:''},'不使用'),newTaskFallbackOptions(form.fallback1,form.fallback2).map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name)))),
-              h('label',null,'兜底模型 2',h('select',{'aria-label':'新任务兜底模型 2',value:form.fallback2??'',onChange:e=>setForm({...form,fallback2:e.target.value})},
-                h('option',{value:''},'不使用'),newTaskFallbackOptions(form.fallback2,form.fallback1).map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name))))):null),
+            adjustNewModels?h('div',{className:'rr-dialogSection',style:{marginTop:8}},
+              h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'转写编排模型'),
+                h(ProviderModelSelect,{ariaLabel:'新任务编排模型',options:dshModels,value:newTaskOrch,onChange:val=>{setNewTaskOrch(val);setNewTaskEffort('')},emptyLabel:'暂不预选（启动时确认）',modelPlaceholder:'启动时确认',compact:true})),
+              h('div',{className:'rr-inlineFieldRow'},h('span',{className:'rr-fieldTitle'},'编排思考强度'),
+                h('select',{'aria-label':'新任务编排思考强度',className:'rr-compactEffortSelect',value:newTaskEffort,onChange:e=>setNewTaskEffort(e.target.value),disabled:!(dshModels.find(m=>m.key===newTaskOrch)?.reasoning?.efforts?.length)},
+                  [{id:'',name:'默认档位'},...(dshModels.find(m=>m.key===newTaskOrch)?.reasoning?.efforts??[])].map(e=>h('option',{key:e.id,value:e.id},e.name??e.id)))),
+              h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'主转写模型（支持图像输入）'),
+                h(ProviderModelSelect,{ariaLabel:'新任务转写模型',options:visionHarnessModels,value:form.workerId,onChange:workerId=>setForm({...form,workerId,fallback1:form.fallback1===workerId?'':form.fallback1,fallback2:form.fallback2===workerId?'':form.fallback2}),emptyLabel:'沿用 Harness 默认',modelPlaceholder:'沿用默认',compact:true})),
+              h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'兜底模型 1'),
+                h(ProviderModelSelect,{ariaLabel:'新任务兜底模型 1',options:newTaskFallbackOptions(form.fallback1,form.fallback2),value:form.fallback1??'',onChange:val=>setForm({...form,fallback1:val}),emptyLabel:'不使用',modelPlaceholder:'不使用',compact:true})),
+              h('div',{className:'rr-fieldBlock'},h('span',{className:'rr-fieldTitle'},'兜底模型 2'),
+                h(ProviderModelSelect,{ariaLabel:'新任务兜底模型 2',options:newTaskFallbackOptions(form.fallback2,form.fallback1),value:form.fallback2??'',onChange:val=>setForm({...form,fallback2:val}),emptyLabel:'不使用',modelPlaceholder:'不使用',compact:true}))):null):null,
           h('label',null,'已在项目中的源文件',h('select',{value:form.sourceId,onChange:e=>{nameEdited.current=false;setForm({...form,sourceId:e.target.value});
           detectSource(e.target.value)}},h('option',{value:''},'选择项目文件'),sourceOptions.map(x=>h('option',{key:x.id,value:x.id},x.displayName??x.name)))),
           h('label',{className:'rr-checkLabel'},h('input',{type:'checkbox',checked:form.forceNew,onChange:e=>setForm({...form,forceNew:e.target.checked})}),'同一源文件另建独立任务'),message?h('p',{className:'rr-pipelineNote',role:'status'},message):null,
           h('div',{className:'rr-rowActions'},
-            button('创建并开始转写',()=>create(true),'rr-buttonPrimary',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)}),
+            form.executionTarget==='cloud'
+              ? button(form.cloudAutoChain?'创建并云端全自动托管':'创建并派发云端执行',()=>create(true),'rr-buttonPrimary',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)||!(cloudStatus?.enabled&&cloudStatus?.modelsConfigured)})
+              : button('创建并开始转写',()=>create(true),'rr-buttonPrimary',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)}),
             button('仅创建任务',()=>create(false),'rr-buttonQuiet',{disabled:busy||!form.sourceId||(form.kind==='auto'&&!typeSuggestion)}),
             button('取消',()=>setNewForm(false),'rr-buttonQuiet')))):null,
-        phaseRequest?h('div',{className:'rr-centeredOverlay'},h('section',{className:'rr-centeredDialog',role:'dialog','aria-modal':true,'aria-label':'确认处理阶段',style:{maxHeight:'85vh',overflowY:'auto'}},
-          h('h3',null,phaseRequest.phase==='delivery'?(phaseRequest.options?.supplemental?'补充重审配置（开启新会话）':phaseRequest.options?.newConversation?'更换审校模型（开启新会话）':'确认审校模型配置'):'确认'+(phaseGroups.find(g=>g.id===phaseRequest.phase)?.name??'本阶段')+'模型'),
-          h('p',null,phaseRequest.phase==='delivery'?(phaseRequest.options?.supplemental?((reviewOrchestratorChoice||'').startsWith('agy/')?'将基于当前最新原文与译文创建全新审校运行并启动新的 Antigravity CLI 会话，全部重新分包审校，完成后重新生成发布清单。':'将基于当前最新原文与译文创建全新审校运行与 0 上下文的 DSH 审校编排会话，全部重新分包审校，完成后重新生成发布清单。'):((reviewOrchestratorChoice||'').startsWith('agy/')?'将启动新的 Antigravity CLI 会话处理待审分包；已通过校验的分包全部保留，完成后等待单独确认发布。':(phaseRequest.options?.newConversation||!revInfo.hasReviewOrchestrator?'将创建 0 上下文的全新 DSH 审校编排会话（通过 subagent 并发审校剩余分包），已通过校验的分包全部保留。':`将沿用当前 DSH 审校编排会话（${revInfo.shortOrchId}）处理剩余待审分包；已通过校验的分包全部保留。`))):(phaseRequest.options?.newConversation?'确认模型后将开启新编排会话执行本阶段；已完成产物保留，本阶段结束后停止并等待下一阶段确认。':'本阶段完成后停止，下一阶段需要再次在面板确认。')),
-          phaseRequest.phase!=='delivery'?h('label',null,'本阶段编排模型',h('select',{'aria-label':'本阶段编排模型',value:modelKey,onChange:e=>{setModelKey(e.target.value);setOrchestratorEffort('')},disabled:busy},h('option',{value:''},'请选择模型'),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))):null,
-          phaseRequest.phase!=='delivery'?h('label',null,'编排者思考强度',h('select',{'aria-label':'编排者思考强度',value:orchestratorEffort,onChange:e=>setOrchestratorEffort(e.target.value),disabled:busy||task?.state==='running'||!(models.find(m=>m.key===modelKey)?.reasoning?.efforts?.length)},[{id:'',name:'沿用会话当前档位'},...(models.find(m=>m.key===modelKey)?.reasoning?.efforts??[])].map(e=>h('option',{key:e.id,value:e.id},e.name??e.id)))):null,
-          phaseRequest.phase==='transcription'&&task?.input.type==='pdf'?h('label',null,'转写模型',h('select',{'aria-label':'阶段转写模型',value:workerChoice,onChange:e=>{const value=e.target.value;setWorkerChoice(value);if(value===fallback1)setFallback1('');if(value===fallback2)setFallback2('')},disabled:busy||workerLocked},h('option',{value:''},'请选择模型'),transcriptionModels.map(m=>h('option',{key:m.id,value:m.id,disabled:m.disabled},m.name)))):null,
-          phaseRequest.phase==='translation'?h(React.Fragment,null,
-            h('label',null,'术语分析与翻译模型',h('select',{'aria-label':'术语分析与翻译模型',value:translationProfile,onChange:e=>setTranslationProfile(e.target.value),disabled:busy},h('option',{value:''},'确认当前：'+(linguaSettings?.model?.name||task?.translationModel?.name||'请先检查 CLI 配置')),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))),
-            (config?.glossaryDomains??[]).length?h('div',{style:{marginTop:8}},
-              h('span',{className:'rr-pipelineNote',style:{display:'block',marginBottom:4}},'领域术语库（按需挂载，避免跨学科误匹配）'),
-              h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
-                (config?.glossaryDomains??[]).map(dom=>{
-                  const checked=domainChoices.includes(dom.id)
-                  return h('label',{key:dom.id,className:'rr-checkLabel'},
-                    h('input',{type:'checkbox',checked,disabled:busy,onChange:e=>{const on=e.target.checked;setDomainChoices(prev=>on?[...new Set([...prev,dom.id])]:prev.filter(x=>x!==dom.id))}}),
-                    dom.name)
-                }))):null):null,
-          phaseRequest.phase==='delivery'?h(React.Fragment,null,
-            h('label',null,'审校编排模型',h('select',{'aria-label':'阶段审校模型',value:reviewOrchestratorChoice,onChange:e=>{setReviewOrchestratorChoice(e.target.value);setReviewEffortChoice('')},disabled:busy},h('option',{value:''},'请选择模型'),models.map(m=>h('option',{key:m.key,value:m.key},m.name)))),
-            h('label',null,'审校分包 Worker 模型',h('select',{'aria-label':'阶段审校分包模型',value:reviewWorkerChoice,onChange:e=>setReviewWorkerChoice(e.target.value),disabled:busy},[{id:'inherit',name:'继承审校编排模型'},...models.map(m=>({id:m.key,name:m.name}))].map(m=>h('option',{key:m.id,value:m.id},m.name)))),
-            h('label',null,'思考档位',h('select',{'aria-label':'阶段审校思考档位',value:reviewEffortChoice,onChange:e=>setReviewEffortChoice(e.target.value),disabled:busy},[ {id:'',name:'沿用 DSH 默认'},...(models.find(m=>m.key===reviewOrchestratorChoice)?.reasoning?.efforts??[])].map(m=>h('option',{key:m.id,value:m.id},m.name)))),
-            phaseRequest.options?.force?h('label',null,'补充重审重点说明（可选）',h('textarea',{'aria-label':'补充重审重点说明',rows:3,placeholder:'例如：核查跨页断词并提交 source_corrections；统一核心概念译名。',value:reviewFocus,onChange:e=>setReviewFocus(e.target.value),disabled:busy})):null) :null,
-          h('div',{className:'rr-rowActions'},button(phaseRequest.phase==='delivery'?(phaseRequest.options?.supplemental?'确认并开始补充重审':(phaseRequest.options?.newConversation||!revInfo.hasReviewOrchestrator||(reviewOrchestratorChoice||'').startsWith('agy/'))?'确认并在新会话启动审校':'确认并在当前会话继续审校'):'确认模型并启动本阶段',confirmAndRun,'rr-buttonPrimary',{disabled:busy||(phaseRequest.phase==='delivery'?!reviewOrchestratorChoice:!modelKey)}),button('取消',()=>{setPhaseRequest(null);setReviewFocus('')},'rr-buttonQuiet',{disabled:busy})),
-          message?h('p',{role:'alert'},message):null)):null,
+        phaseRequest?h(PhaseConfirmationDialog,{phaseRequest,phaseGroups,task,revInfo,busy,workerLocked,models,dshModels,modelKey,setModelKey,orchestratorEffort,setOrchestratorEffort,workerChoice,setWorkerChoice,fallback1,setFallback1,fallback2,setFallback2,transcriptionModels,fallbackOptions,translationProfile,setTranslationProfile,linguaSettings,config,domainChoices,setDomainChoices,reviewOrchestratorChoice,setReviewOrchestratorChoice,reviewWorkerChoice,setReviewWorkerChoice,reviewEffortChoice,setReviewEffortChoice,reviewFocus,setReviewFocus,confirmAndRun,onCancel:()=>{setPhaseRequest(null);setReviewFocus('')},message}):null,
         renameForm?h('div',{className:'rr-centeredOverlay'},h('section',{className:'rr-centeredDialog',role:'dialog','aria-modal':true,'aria-label':'修改任务名称'},h('h3',null,'修改任务名称'),h('input',{'aria-label':'任务名称',value:renameValue,onChange:e=>setRenameValue(e.target.value),autoFocus:true,maxLength:150}),h('div',{className:'rr-rowActions'},button('保存名称',()=>act(async()=>{await api('/tasks/'+selected+'/name','POST',{name:renameValue});setRenameForm(false)}),'rr-buttonPrimary',{disabled:busy||!renameValue.trim()}),button('取消',()=>setRenameForm(false),'rr-buttonQuiet')))):null,
         notePreview?h('section',{className:'rr-footnotePreview',...zhScriptAttrs(detectZhScript(notePreview.entry?.text,readingScript)),ref:placePreview,role:'dialog','aria-label':'注释预览',style:{left:notePreview.left,top:notePreview.top,width:notePreview.width,maxHeight:notePreview.maxHeight},onMouseEnter:()=>clearTimeout(previewTimer.current),onMouseLeave:closePreviewSoon,onFocus:()=>clearTimeout(previewTimer.current),onBlur:e=>{if(!e.currentTarget.contains(e.relatedTarget))closePreviewSoon()},onKeyDown:e=>{if(e.key==='Escape'){e.stopPropagation();
           setNotePreview(null)}}},h('div',{className:'rr-sectionHead'},h('strong',null,'注释 '+footnoteLabel(noteNumbers[notePreview.view],notePreview.id)),
@@ -9786,7 +11418,7 @@ window.__ModuleLoader__.load({
               reading.comparisonAvailable?h(React.Fragment,null,
                 h('span',{className:'rr-viewToggle',role:'group','aria-label':'阅读版本切换'},
                   button(reading.zhConverted?'原文（繁体）':'原文',()=>{setBilingualMode(false);switchView('original')},!bilingualMode&&currentView==='original'?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':!bilingualMode&&currentView==='original',disabled:busy}),
-                  button('双语',()=>setBilingualMode(v=>!v),bilingualMode?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':bilingualMode,disabled:busy,title:'在正文内直接开启双语对照阅读'}),
+                  button('双语',()=>{if(!bilingualMode&&showOriginal){switchView('translation');setBilingualMode(true)}else{setBilingualMode(v=>!v)}},bilingualMode?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':bilingualMode,disabled:busy,title:'在正文内直接开启双语对照阅读'}),
                   button(reading.zhConverted?'译文（简体）':'译文',()=>{setBilingualMode(false);switchView('translation')},!bilingualMode&&currentView==='translation'?'rr-buttonPrimary':'rr-buttonQuiet',{'aria-pressed':!bilingualMode&&currentView==='translation',disabled:busy})
                 ),reading.zhConverted?button('关闭繁简',()=>toggleZhConvert(false),'rr-buttonQuiet',{disabled:busy,title:'关闭繁简转换并恢复仅繁体视图'}):null
               ):h(React.Fragment,null,
@@ -9834,9 +11466,11 @@ window.__ModuleLoader__.load({
                 : h('div',{className:'rr-splitPdfImgWrap'},h('img',{src:'/api/paper-reader/pipeline/tasks/'+selected+'/pdf-page/'+shownPdfPage+'?dpi=150',alt:'原 PDF 第 '+shownPdfPage+' 页',onLoad:()=>{pdfImageLoadedRef.current=true;setPdfPageError(false)},onError:()=>{if(!pdfImageLoadedRef.current)setPdfPageFallback(true);else setPdfPageError(true)}}))
           ),
           h('div',{className:'rr-splitReaderPane'},renderReaderBoard({padding:0,'--rr-paper-width':paperWidth+'px'})))})():renderReaderBoard({'--rr-paper-width':(isSpread?Math.max(paperWidth,1080):paperWidth)+'px'})):null,
-        !reading&&mode==='processing'?renderPipelineWorkspace({filteredTasks,itemMeta,folders,statusLabel,taskCaption,selected,draggedTaskId,setDraggedTaskId,setDragOverFolder,chooseTask,handleRemoveAssign,taskCounts,beginNew,taskQuery,setTaskQuery,setTaskOffset,pipelineSubFilter,setPipelineSubFilter,task,setSelectedFolder,setShowHidden,taskOffset,taskTotal,setServices,setDetailTab,setRenameValue,setRenameForm,setAssignModal,toggleHideTask,handleDeleteTask,phaseGroups,stages,currentGroup,revInfo,viewExecution,busy,rotateOrchestratorSession,nextAction,setReviewMonitor,stuckModel,setStuckModel,retryModels,retryStuckPages,advance,translationDone,reviewDone,deliveryDone,setMessage,setTranslationProfile,setPhaseRequest,launch,resetTranscription,run,readable,read,setPdfModal,openSystemPdf,detailTab,profileValue,editProfile,editProfileFields,firstSide,setFirstSide,lastSide,setLastSide,profile,setProfile,profileEdits,act,api,chapterLoading,chapters,updateChapter,removeChapter,addChapter,loadChapters,confirmChapterStructure,environment,stageState,glossaryReady,publicationAccepted,setPublicationAccepted,workerChoice,setWorkerChoice,fallback1,setFallback1,fallback2,setFallback2,transcriptionModels,fallbackOptions,refresh,modelKey,setModelKey,orchestratorEffort,setOrchestratorEffort,models,linguaSettings,setLinguaSettings,sourceMapPdfId,setSourceMapPdfId,catalog,translationRef,resumeWithAntigravity,startSupplementalReview,reviewWorkerChoice,setReviewWorkerChoice,reviewOrchestratorChoice,setReviewOrchestratorChoice,reviewEffortChoice,setReviewEffortChoice}):null,
+        !reading&&mode==='processing'?renderPipelineWorkspace({filteredTasks,itemMeta,folders,statusLabel,taskCaption,selected,draggedTaskId,setDraggedTaskId,setDragOverFolder,chooseTask,handleRemoveAssign,taskCounts,beginNew,taskQuery,setTaskQuery,setTaskOffset,pipelineSubFilter,setPipelineSubFilter,task,setTask,cloudStatus,setSelectedFolder,setShowHidden,taskOffset,taskTotal,setServices,setDetailTab,setRenameValue,setRenameForm,setAssignModal,toggleHideTask,handleDeleteTask,phaseGroups,stages,currentGroup,revInfo,viewExecution,busy,rotateOrchestratorSession,nextAction,setReviewMonitor,stuckModel,setStuckModel,retryModels,retryStuckPages,advance,translationDone,reviewDone,deliveryDone,setMessage,setTranslationProfile,setPhaseRequest,launch,resetTranscription,run,readable,read,setPdfModal,openSystemPdf,detailTab,profileValue,editProfile,editProfileFields,firstSide,setFirstSide,lastSide,setLastSide,profile,setProfile,profileEdits,act,api,chapterLoading,chapters,updateChapter,removeChapter,addChapter,loadChapters,confirmChapterStructure,environment,stageState,glossaryReady,publicationAccepted,setPublicationAccepted,workerChoice,setWorkerChoice,fallback1,setFallback1,fallback2,setFallback2,transcriptionModels,fallbackOptions,refresh,modelKey,setModelKey,orchestratorEffort,setOrchestratorEffort,models,dshModels,rememberPrefs,linguaSettings,setLinguaSettings,sourceMapPdfId,setSourceMapPdfId,catalog,translationRef,resumeWithAntigravity,startSupplementalReview,reviewWorkerChoice,setReviewWorkerChoice,reviewOrchestratorChoice,setReviewOrchestratorChoice,reviewEffortChoice,setReviewEffortChoice}):null,
         services&&!reading&&mode==='processing'?h('section',{className:'rr-workbenchSettings'},h('div',{className:'rr-sectionHead'},
-          h('h3',null,'服务设置'),button('关闭设置',()=>setServices(false),'rr-buttonQuiet')),h('h3',null,'OCR 服务'),h('div',{className:'rr-pipelineFields'},(config?.ocr??[]).map(s=>h('div',{key:s.id},
+          h('h3',null,'服务设置'),button('关闭设置',()=>setServices(false),'rr-buttonQuiet')),
+          h(CloudPipelineConfigCard,{api,cloudStatus,setCloudStatus,setMessage}),
+          h('h3',null,'本地 OCR 服务'),h('div',{className:'rr-pipelineFields'},(config?.ocr??[]).map(s=>h('div',{key:s.id},
           h('strong',null,s.name),h('p',{className:'rr-pipelineNote'},s.configured?'已配置':'未配置'),h('input',{type:'password',autoComplete:'new-password','aria-label':s.name+' API key',value:keys[s.id],placeholder:'输入密钥',onChange:e=>setKeys({...keys,[s.id]:e.target.value})}),
           button('保存配置',()=>act(async()=>{await api('/ocr-credential','POST',{service:s.id,apiKey:keys[s.id]});setKeys(prev=>({...prev,[s.id]:''}));
           setConfig(await api('/configuration'));setMessage('密钥已保存')}),'rr-buttonQuiet',{disabled:busy||!keys[s.id]?.trim()})))),

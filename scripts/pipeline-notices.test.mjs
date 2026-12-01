@@ -10,6 +10,7 @@ import {
   deviceWantsPipelineNotices,
   publishTaskNotice,
   sanitizeNotices,
+  settleOrchestratorNotice,
 } from '../modules/pipeline/notices.js'
 import {
   deviceWantsPipelineNotices as phoneWantsNotices,
@@ -196,5 +197,70 @@ test('notice storage key is scoped by server and vault, and denied permission do
     assert.deepEqual(saved.ids, ['n-1'])
   } finally {
     globalThis.localStorage = prevStorage
+  }
+})
+
+test('orchestrated problems wait until the orchestrator stops, and clear if resolved first', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pipeline-notice-orch-'))
+  const store = createNoticeStore(path.join(root, 'notices.json'), { notify: () => true })
+  try {
+    let currentTask = { id: 'task-1', name: '疯癫与文明', state: 'blocked', message: '第 5 页校验未通过' }
+    const manager = {
+      notices: store,
+      active: new Map(),
+      get: async () => currentTask,
+    }
+
+    // 1. Intermediate failure while orchestrator is running stays silent
+    const deferred = await publishTaskNotice(manager, currentTask, {
+      phase: 'transcription',
+      phaseComplete: false,
+      orchestrated: true,
+      sessionId: 'sess-orch-1',
+    })
+    assert.equal(deferred, null)
+    assert.equal((await store.list()).length, 0)
+
+    // 2. Subagent going idle does not trigger the orchestrator notice
+    assert.equal(await settleOrchestratorNotice(manager, {
+      sessionId: 'sess-orch-1',
+      isSubagent: true,
+      taskId: 'task-1',
+    }), null)
+    assert.equal((await store.list()).length, 0)
+
+    // 3. If the orchestrator itself stops while still blocked, the problem notice is published
+    const settled = await settleOrchestratorNotice(manager, {
+      sessionId: 'sess-orch-1',
+      isSubagent: false,
+      taskId: 'task-1',
+    })
+    assert.equal(settled.outcome, 'problem')
+    assert.equal(settled.title, '转写遇到问题')
+    assert.equal((await store.list()).length, 1)
+
+    // 4. If a deferred problem is resolved before the orchestrator stops, settling does not emit a problem notice
+    await publishTaskNotice(manager, currentTask, {
+      phase: 'translation',
+      phaseComplete: false,
+      orchestrated: true,
+      sessionId: 'sess-orch-2',
+    })
+    currentTask = { id: 'task-1', name: '疯癫与文明', state: 'idle', message: '已完成' }
+    const done = await publishTaskNotice(manager, currentTask, {
+      phase: 'translation',
+      phaseComplete: true,
+      orchestrated: true,
+      sessionId: 'sess-orch-2',
+    })
+    assert.equal(done.outcome, 'done')
+    assert.equal(await settleOrchestratorNotice(manager, {
+      sessionId: 'sess-orch-2',
+      isSubagent: false,
+      taskId: 'task-1',
+    }), null)
+    assert.equal((await store.list()).length, 2)
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
   }
 })

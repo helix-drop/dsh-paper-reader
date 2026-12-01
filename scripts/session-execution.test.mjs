@@ -65,3 +65,33 @@ test('verify never expands into transcription or translation even with incomplet
  }finally{await f.close()}
 })
 
+test('owning orchestrator attaches to retryStuckPages on transcribe and waits before verify',async()=>{
+ const f=await fixture(),entered=deferred(),release=deferred();const verifyCalls=[]
+ try{
+  const retryActive={
+   sessionId:'real-orchestrator',
+   kind:'retryStuckPages',
+   cancel:false,
+   child:null,
+   children:new Set(),
+   requestedStage:'transcribe',
+   promise:(async()=>{entered.resolve();await release.promise;f.manager.active.delete(f.task.id);f.task.state='blocked';f.task.stage='verify';await f.manager.save(f.task)})()
+  }
+  f.manager.active.set(f.task.id,retryActive)
+  await entered.promise
+  await assert.rejects(executeInSession(f.manager,f.task.id,'transcribe',{},{agent:{session:{id:'other'}}}),/卡住页重试/)
+  await assert.rejects(f.manager.applySourceEdit(f.task.id,{chapterId:'001',review:{type:'body_text_patch'}}),/卡住页重试/)
+  const attachTranscribe=executeInSession(f.manager,f.task.id,'transcribe',{},f.exec)
+  f.manager.confirmed=async()=>{}
+  f.manager.perform=async(_task,stage)=>{verifyCalls.push(stage)}
+  const attachVerify=executeInSession(f.manager,f.task.id,'verify',{},f.exec)
+  await new Promise(r=>setImmediate(r))
+  assert.deepEqual(verifyCalls,[])
+  release.resolve()
+  const [tr,vr]=await Promise.all([attachTranscribe,attachVerify])
+  assert.equal(tr.stage,'verify')
+  assert.deepEqual(verifyCalls,['verify'])
+  assert.equal(vr.state,'idle')
+ }finally{release.resolve();await f.close()}
+})
+

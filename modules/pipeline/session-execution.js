@@ -6,8 +6,18 @@ export async function executeInSession(manager, taskId, stage, options, exec) {
   const signal = exec.signal
   signal?.throwIfAborted()
   let active = manager.active.get(taskId)
-  if (active && (active.sessionId !== sessionId || active.requestedStage !== stage)) {
-    throw new Error('任务已由其他执行请求运行，请查看对应编排者会话')
+  const waitRetryBeforeVerify = (
+    active?.kind === 'retryStuckPages'
+    && Boolean(active.sessionId)
+    && active.sessionId === sessionId
+    && stage === 'verify'
+  )
+  if (active && !waitRetryBeforeVerify && (active.sessionId !== sessionId || active.requestedStage !== stage)) {
+    throw new Error(
+      active.kind === 'retryStuckPages'
+        ? '任务正在执行卡住页重试，请等待当前重试结束后再继续'
+        : '任务已由其他执行请求运行，请查看对应编排者会话',
+    )
   }
   let stopping
   const cancel = () => {
@@ -16,6 +26,15 @@ export async function executeInSession(manager, taskId, stage, options, exec) {
   }
   signal?.addEventListener('abort', cancel, { once: true })
   try {
+    if (waitRetryBeforeVerify) {
+      if (signal?.aborted) cancel()
+      await active?.promise
+      await stopping
+      if (!signal?.aborted && !active?.cancel) {
+        active = manager.active.get(taskId)
+        if (active) throw new Error('任务正在运行，请等待当前执行结束后再继续')
+      }
+    }
     if (!active) {
       await manager.start(taskId, stage, options, { sessionId, signal })
       active = manager.active.get(taskId)

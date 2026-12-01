@@ -516,21 +516,38 @@ export const readingPublicationMethods = {
   },
 
   async readingMarks(source) {
-    const doc = await this.bookmarkDocument(source, 'original')
+    let docId
+    let blocksByView
+    if (source?.kind === 'task') {
+      const t = await this.get(source.id)
+      const doc = await this.reading(t.id)
+      docId = t.documentId ?? 'document:' + t.input.fingerprint
+      blocksByView = doc.standaloneView === 'translation'
+        ? {
+            original: doc.originalBlocks ?? [],
+            translation: doc.blocks.map(b => ({ ...b, translation: b.text })),
+          }
+        : { original: doc.blocks, translation: doc.blocks }
+    } else {
+      const doc = await this.bookmarkDocument(source, 'original')
+      docId = doc.id
+      blocksByView = { original: doc.blocks, translation: doc.blocks }
+    }
     const [highlights, bookmarks] = await Promise.all([
-      this.bookmarkStore.highlights({ documentId: doc.id }),
-      this.bookmarkStore.list({ documentId: doc.id }),
+      this.bookmarkStore.highlights({ documentId: docId }),
+      this.bookmarkStore.list({ documentId: docId }),
     ])
     const marks = []
     const push = (item, kind) => {
       if (item.selector?.type !== 'TextQuoteSelector') return
-      for (const slice of quoteSlices(doc.blocks, item.selector)) {
+      const view = item.selector.view === 'translation' ? 'translation' : 'original'
+      for (const slice of quoteSlices(blocksByView[view], item.selector)) {
         marks.push({
           id: item.id,
           kind,
           style: item.style ?? 'highlight',
           color: item.color ?? 'gold',
-          view: item.selector.view === 'translation' ? 'translation' : 'original',
+          view,
           blockId: slice.blockId,
           quote: slice.quote,
           exact: item.quote,

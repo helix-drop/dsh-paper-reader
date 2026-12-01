@@ -366,20 +366,21 @@ export class ReaderController {
     const html = blocks
       .map(b => {
         const mainText = this.viewMode === 'original' ? (b.sourceText ?? b.text) : this.reading.standaloneView === 'translation' ? b.text : (b.translation ?? b.text)
+        const origBlockId = b.sourceBlockId || b.id
         const blockMarks = (marksByBlock.get(b.id) ?? []).filter(m => m.view === (this.viewMode === 'original' ? 'original' : 'translation'))
-        const bubble = renderBlockCommentsBubbleHtml((marksByBlock.get(b.id) ?? []).filter(m => m.comment))
+        const bubble = renderBlockCommentsBubbleHtml([...(marksByBlock.get(b.id) ?? []), ...(origBlockId !== b.id ? (marksByBlock.get(origBlockId) ?? []) : [])].filter(m => m.comment))
         const body = renderBlockBodyHtml(mainText, b, {
           view: this.viewMode === 'original' ? 'original' : 'translation',
           marks: blockMarks, noteNumbers, showDrawerTrigger: this.viewMode === 'translation' && Boolean(b.sourceText || b.pdfPage), searchQuery: this.searchQuery,
         })
         if (this.viewMode === 'bilingual' && b.sourceText && b.sourceText !== mainText) {
-          const srcMarks = (marksByBlock.get(b.id) ?? []).filter(m => m.view === 'original')
-          const srcHtml = renderBlockBodyHtml(b.sourceText, b, { view: 'original', marks: srcMarks, noteNumbers: origNoteNumbers, showDrawerTrigger: Boolean(b.pdfPage), searchQuery: this.searchQuery })
+          const srcMarks = (marksByBlock.get(origBlockId) ?? []).filter(m => m.view === 'original')
+          const srcHtml = renderBlockBodyHtml(b.sourceText, { ...b, id: origBlockId }, { view: 'original', marks: srcMarks, noteNumbers: origNoteNumbers, showDrawerTrigger: Boolean(b.pdfPage), searchQuery: this.searchQuery })
           if (useParallelBilingual) {
-            return `<div class="wr-block bilingual-parallel" data-block-id="${escapeHtml(b.id)}"><div class="wr-bilingualPrimary" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="translation">${body}${bubble}</div><div class="wr-bilingualSource" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="original">${srcHtml}</div></div>`
+            return `<div class="wr-block bilingual-parallel" data-block-id="${escapeHtml(b.id)}"><div class="wr-bilingualPrimary" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="translation">${body}${bubble}</div><div class="wr-bilingualSource" data-bookmark-block="${escapeHtml(origBlockId)}" data-bookmark-view="original">${srcHtml}</div></div>`
           }
-          const bilingualExtra = `<div class="wr-bilingualSource" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="original">${srcHtml}</div>`
-          return `<div class="wr-block" data-block-id="${escapeHtml(b.id)}" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="translation">${body}${bubble}${bilingualExtra}</div>`
+          const bilingualExtra = `<div class="wr-bilingualSource" data-bookmark-block="${escapeHtml(origBlockId)}" data-bookmark-view="original">${srcHtml}</div>`
+          return `<div class="wr-block" data-block-id="${escapeHtml(b.id)}"><div class="wr-bilingualPrimary" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="translation">${body}${bubble}</div>${bilingualExtra}</div>`
         }
         return `<div class="wr-block" data-block-id="${escapeHtml(b.id)}" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="${this.viewMode === 'original' ? 'original' : 'translation'}">${body}${bubble}</div>`
       })
@@ -840,8 +841,9 @@ export class ReaderController {
     const clean = r => {
       const box = document.createElement('div')
       box.append(r.cloneContents())
-      box.querySelectorAll('.wr-blockTrigger, .wr-fnRef').forEach(n => n.remove())
-      box.querySelectorAll('p,h1,h2,h3,h4,blockquote').forEach(n => n.append(document.createTextNode(' ')))
+      box.querySelectorAll('.wr-blockTrigger, .wr-fnRef, .wr-noteBubble').forEach(n => n.remove())
+      box.querySelectorAll(view === 'original' ? '.wr-bilingualPrimary' : '.wr-bilingualSource').forEach(n => n.remove())
+      box.querySelectorAll('p,h1,h2,h3,h4,blockquote,[data-bookmark-block]').forEach(n => n.append(document.createTextNode(' ')))
       return box.textContent.replace(/\s+/g, ' ').trim()
     }
     const exact = clean(range)

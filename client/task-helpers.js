@@ -17,6 +17,564 @@ function taskPageUrl(page) {
 function shortSessionId(id) {
   return typeof id==='string'&&id?id.replace(/^session-/,'').slice(0,8):''
 }
+function normalizeModelOption(item) {
+  if (!item) return null
+  const value = String(item.value ?? item.key ?? item.id ?? '')
+  if (!value) return null
+  const rawName = String(item.name ?? item.label ?? value)
+  let providerId = item.providerId ?? item.selection?.provider ?? ''
+  let modelId = item.modelId ?? item.selection?.model ?? ''
+  if (!providerId || !modelId) {
+    const colon = value.indexOf(':')
+    const slash = value.indexOf('/')
+    const sep = colon > 0 ? colon : slash
+    if (sep > 0 && sep < value.length - 1) {
+      providerId = providerId || value.slice(0, sep)
+      modelId = modelId || value.slice(sep + 1)
+    } else {
+      providerId = providerId || 'default'
+      modelId = modelId || value
+    }
+  }
+  const parts = rawName.split(' · ')
+  const providerName = item.providerName || (parts.length > 1 ? parts[0].trim() : providerId)
+  const modelName = item.modelName || (parts.length > 1 ? parts.slice(1).join(' · ').trim() : rawName)
+  return {
+    value,
+    providerId,
+    providerName,
+    modelId,
+    modelName,
+    fullName: rawName,
+    disabled: Boolean(item.disabled),
+    reasoning: item.reasoning ?? null,
+    vision: item.vision !== undefined ? Boolean(item.vision) : (!item.inputModalities || item.inputModalities.includes('image')),
+  }
+}
+function ProviderModelSelect({
+  options = [],
+  value = '',
+  onChange,
+  emptyValue = '',
+  emptyLabel = '请选择供应商',
+  modelPlaceholder = '请先选供应商',
+  disabled = false,
+  ariaLabel = '选择模型',
+  compact = false,
+}) {
+  const { items, providers } = useMemo(() => {
+    const normalized = options.map(normalizeModelOption).filter(Boolean)
+    if (value && value !== emptyValue && !normalized.some(x => x.value === value)) {
+      const fallbackItem = normalizeModelOption({ value, name: value + '（当前记录）' })
+      if (fallbackItem) normalized.unshift(fallbackItem)
+    }
+    const map = new Map()
+    for (const item of normalized) {
+      let group = map.get(item.providerId)
+      if (!group) {
+        group = { id: item.providerId, name: item.providerName, models: [] }
+        map.set(item.providerId, group)
+      }
+      group.models.push(item)
+    }
+    return { items: normalized, providers: [...map.values()] }
+  }, [options, value, emptyValue])
+
+  const current = value && value !== emptyValue ? items.find(x => x.value === value) ?? null : null
+  const activeProviderId = current ? current.providerId : emptyValue
+  const activeGroup = current ? providers.find(p => p.id === current.providerId) ?? null : null
+
+  const handleProviderChange = e => {
+    const nextProv = e.target.value
+    if (nextProv === emptyValue) {
+      onChange?.(emptyValue)
+      return
+    }
+    const group = providers.find(p => p.id === nextProv)
+    const target = group?.models.find(m => !m.disabled) ?? group?.models[0]
+    if (target) onChange?.(target.value)
+  }
+
+  return h(
+    'div',
+    { className: 'rr-cascadePicker' + (compact ? ' rr-cascadePickerCompact' : '') + (disabled ? ' rr-cascadePickerDisabled' : '') },
+    h(
+      'div',
+      { className: 'rr-cascadeCol rr-cascadeColProvider' },
+      h('span', { className: 'rr-cascadeSubLabel' }, '供应商'),
+      h(
+        'select',
+        {
+          'aria-label': ariaLabel + ' · 供应商',
+          className: 'rr-cascadeSelect rr-cascadeProviderSelect',
+          value: activeProviderId,
+          disabled,
+          onChange: handleProviderChange,
+        },
+        h('option', { value: emptyValue }, emptyLabel),
+        providers.map(p =>
+          h(
+            'option',
+            { key: p.id, value: p.id },
+            `${p.name} (${p.models.length})`
+          )
+        )
+      )
+    ),
+    h(
+      'div',
+      { className: 'rr-cascadeCol rr-cascadeColModel' },
+      h('span', { className: 'rr-cascadeSubLabel' }, '具体模型'),
+      current && activeGroup
+        ? h(
+            'select',
+            {
+              'aria-label': ariaLabel,
+              className: 'rr-cascadeSelect rr-cascadeModelSelect',
+              value: current.value,
+              disabled,
+              onChange: e => onChange?.(e.target.value),
+            },
+            activeGroup.models.map(m =>
+              h(
+                'option',
+                { key: m.value, value: m.value, disabled: m.disabled },
+                m.modelName
+              )
+            )
+          )
+        : h(
+            'select',
+            {
+              'aria-label': ariaLabel,
+              className: 'rr-cascadeSelect rr-cascadeModelSelect rr-cascadeModelEmpty',
+              value: '',
+              disabled: true,
+            },
+            h('option', { value: '' }, emptyValue !== '' && value === emptyValue ? emptyLabel : modelPlaceholder)
+          )
+    )
+  )
+}
+function PhaseConfirmationDialog({
+  phaseRequest,
+  phaseGroups,
+  task,
+  revInfo,
+  busy,
+  workerLocked,
+  models,
+  dshModels,
+  modelKey,
+  setModelKey,
+  orchestratorEffort,
+  setOrchestratorEffort,
+  workerChoice,
+  setWorkerChoice,
+  fallback1,
+  setFallback1,
+  fallback2,
+  setFallback2,
+  transcriptionModels,
+  fallbackOptions,
+  translationProfile,
+  setTranslationProfile,
+  linguaSettings,
+  config,
+  domainChoices,
+  setDomainChoices,
+  reviewOrchestratorChoice,
+  setReviewOrchestratorChoice,
+  reviewWorkerChoice,
+  setReviewWorkerChoice,
+  reviewEffortChoice,
+  setReviewEffortChoice,
+  reviewFocus,
+  setReviewFocus,
+  confirmAndRun,
+  onCancel,
+  message,
+}) {
+  const [showFallbacks, setShowFallbacks] = useState(() => Boolean(fallback1 || fallback2))
+  useEffect(() => {
+    if (fallback1 || fallback2) setShowFallbacks(true)
+  }, [fallback1, fallback2])
+
+  if (!phaseRequest) return null
+  const isDelivery = phaseRequest.phase === 'delivery'
+  const isTranscription = phaseRequest.phase === 'transcription'
+  const isTranslation = phaseRequest.phase === 'translation'
+  const phaseBadge = isTranscription ? 'STAGE 01 · 视觉转写与装配' : isTranslation ? 'STAGE 02 · 术语分析与翻译' : 'STAGE 03 · 联合审校与交付'
+  const title = isDelivery
+    ? (phaseRequest.options?.supplemental ? '补充重审配置（开启新会话）' : phaseRequest.options?.newConversation ? '更换审校模型（开启新会话）' : '确认审校模型配置')
+    : '确认' + (phaseGroups.find(g => g.id === phaseRequest.phase)?.name ?? '本阶段') + '模型'
+  const subtitle = isDelivery
+    ? (phaseRequest.options?.supplemental
+        ? ((reviewOrchestratorChoice || '').startsWith('agy/')
+            ? '基于当前最新原文与译文创建全新审校运行并启动新 Antigravity CLI 会话，全部重新分包审校。'
+            : '基于当前最新原文与译文创建全新审校运行与 0 上下文 DSH 审校编排会话，全部重新分包审校。')
+        : ((reviewOrchestratorChoice || '').startsWith('agy/')
+            ? '启动新 Antigravity CLI 会话处理待审分包；已通过校验的分包全部保留，完成后等待确认发布。'
+            : (phaseRequest.options?.newConversation || !revInfo.hasReviewOrchestrator
+                ? '创建 0 上下文全新 DSH 审校编排会话（通过 subagent 并发审校剩余分包），已通过分包全部保留。'
+                : `沿用当前 DSH 审校编排会话（${revInfo.shortOrchId}）处理剩余待审分包；已通过分包全部保留。`)))
+    : (phaseRequest.options?.newConversation
+        ? '确认后将开启新编排会话执行本阶段；已完成产物全部保留，本阶段结束后自动停止。'
+        : '先选择供应商再选具体模型。本阶段完成后自动停止，下一阶段须再次在面板确认。')
+
+  const orchEfforts = dshModels.find(m => m.key === modelKey)?.reasoning?.efforts ?? []
+  const revEfforts = models.find(m => m.key === reviewOrchestratorChoice)?.reasoning?.efforts ?? []
+  const activeLinguaModel = linguaSettings?.model?.model || task?.phaseApproval?.translationModel?.model || ''
+  const effectiveTranslationValue = translationProfile || (dshModels.some(m => m.key === activeLinguaModel) ? activeLinguaModel : '')
+  const fallbackCount = [fallback1, fallback2].filter(Boolean).length
+  const canConfirm = !busy && (isDelivery ? Boolean(reviewOrchestratorChoice) : Boolean(modelKey) && (!(isTranscription && task?.input.type === 'pdf') || Boolean(workerChoice)))
+
+  return h(
+    'div',
+    { className: 'rr-centeredOverlay' },
+    h(
+      'section',
+      {
+        className: 'rr-centeredDialog rr-phaseConfirmDialog',
+        role: 'dialog',
+        'aria-modal': true,
+        'aria-label': '确认处理阶段',
+      },
+      h(
+        'div',
+        { className: 'rr-dialogHeadModern' },
+        h('span', { className: 'rr-dialogPhaseBadge' }, phaseBadge),
+        h('h3', { className: 'rr-dialogTitleModern' }, title),
+        h('p', { className: 'rr-dialogSubtitleModern' }, subtitle)
+      ),
+      !isDelivery
+        ? h(
+            'div',
+            { className: 'rr-dialogSection' },
+            h(
+              'div',
+              { className: 'rr-dialogSectionHead' },
+              h('strong', null, '编排会话 · DSH Orchestrator'),
+              h('span', { className: 'rr-dialogSectionHint' }, '负责调度工具与核验门禁')
+            ),
+            h(
+              'div',
+              { className: 'rr-fieldBlock' },
+              h('span', { className: 'rr-fieldTitle' }, '本阶段编排模型'),
+              h(ProviderModelSelect, {
+                ariaLabel: '本阶段编排模型',
+                options: dshModels,
+                value: modelKey,
+                onChange: next => {
+                  setModelKey(next)
+                  setOrchestratorEffort('')
+                },
+                emptyLabel: '请选择供应商',
+                modelPlaceholder: '请先选择供应商',
+                disabled: busy,
+              })
+            ),
+            h(
+              'div',
+              { className: 'rr-inlineFieldRow' },
+              h(
+                'div',
+                { className: 'rr-inlineFieldMeta' },
+                h('span', { className: 'rr-fieldTitle' }, '编排者思考强度'),
+                h('small', null, orchEfforts.length ? '支持推理强度调节' : '当前模型使用默认档位')
+              ),
+              h(
+                'select',
+                {
+                  'aria-label': '编排者思考强度',
+                  className: 'rr-compactEffortSelect',
+                  value: orchestratorEffort,
+                  onChange: e => setOrchestratorEffort(e.target.value),
+                  disabled: busy || task?.state === 'running' || !orchEfforts.length,
+                },
+                [{ id: '', name: '默认档位' }, ...orchEfforts].map(e => h('option', { key: e.id, value: e.id }, e.name ?? e.id))
+              )
+            )
+          )
+        : null,
+      isTranscription && task?.input.type === 'pdf'
+        ? h(
+            'div',
+            { className: 'rr-dialogSection' },
+            h(
+              'div',
+              { className: 'rr-dialogSectionHead' },
+              h('strong', null, '视觉转写引擎 · Vision Worker'),
+              h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层模式' : '仅展示支持图像输入模型')
+            ),
+            h(
+              'div',
+              { className: 'rr-fieldBlock' },
+              h('span', { className: 'rr-fieldTitle' }, '主转写模型'),
+              h(ProviderModelSelect, {
+                ariaLabel: '阶段转写模型',
+                options: transcriptionModels,
+                value: workerChoice,
+                onChange: val => {
+                  setWorkerChoice(val)
+                  if (val === fallback1) setFallback1('')
+                  if (val === fallback2) setFallback2('')
+                },
+                emptyLabel: '请选择供应商',
+                modelPlaceholder: '请先选择供应商',
+                disabled: busy || workerLocked,
+              })
+            ),
+            h(
+              'div',
+              { className: 'rr-fallbackCollapseWrap' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'rr-fallbackToggleBtn',
+                  onClick: () => setShowFallbacks(v => !v),
+                },
+                h(
+                  'span',
+                  null,
+                  '失败自动兜底链',
+                  fallbackCount > 0
+                    ? h('em', { className: 'rr-fallbackCountBadge' }, `已设 ${fallbackCount} 个`)
+                    : h('em', { className: 'rr-fallbackMutedBadge' }, '可选 · 防限流与连接中断')
+                ),
+                h('span', { className: 'rr-fallbackChevron' }, showFallbacks ? '收起 ▴' : '展开配置 ▾')
+              ),
+              showFallbacks
+                ? h(
+                    'div',
+                    { className: 'rr-fallbackBody' },
+                    h(
+                      'div',
+                      { className: 'rr-fieldBlock' },
+                      h('span', { className: 'rr-fieldTitle' }, '兜底模型 1（主模型失败后首选切换）'),
+                      h(ProviderModelSelect, {
+                        ariaLabel: '阶段兜底模型 1',
+                        options: fallbackOptions(fallback1, fallback2),
+                        value: fallback1,
+                        onChange: setFallback1,
+                        emptyLabel: '不使用兜底 1',
+                        modelPlaceholder: '不使用',
+                        disabled: busy || workerLocked,
+                        compact: true,
+                      })
+                    ),
+                    h(
+                      'div',
+                      { className: 'rr-fieldBlock' },
+                      h('span', { className: 'rr-fieldTitle' }, '兜底模型 2（次级备选）'),
+                      h(ProviderModelSelect, {
+                        ariaLabel: '阶段兜底模型 2',
+                        options: fallbackOptions(fallback2, fallback1),
+                        value: fallback2,
+                        onChange: setFallback2,
+                        emptyLabel: '不使用兜底 2',
+                        modelPlaceholder: '不使用',
+                        disabled: busy || workerLocked,
+                        compact: true,
+                      })
+                    )
+                  )
+                : null
+            )
+          )
+        : null,
+      isTranslation
+        ? h(
+            'div',
+            { className: 'rr-dialogSection' },
+            h(
+              'div',
+              { className: 'rr-dialogSectionHead' },
+              h('strong', null, '翻译通道 · LinguaGacha'),
+              h(
+                'span',
+                { className: 'rr-dialogCapabilityTag' },
+                linguaSettings?.model
+                  ? `并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 4} 块 · DSH 凭证`
+                  : '读取通道状态中'
+              )
+            ),
+            linguaSettings?.model?.staleSelectionFallback
+              ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, linguaSettings.message)
+              : null,
+            h(
+              'div',
+              { className: 'rr-fieldBlock' },
+              h('span', { className: 'rr-fieldTitle' }, '术语分析与全文翻译模型'),
+              h(ProviderModelSelect, {
+                ariaLabel: '术语分析与翻译模型',
+                options: dshModels,
+                value: effectiveTranslationValue,
+                onChange: val => setTranslationProfile(val === activeLinguaModel ? '' : val),
+                emptyLabel: activeLinguaModel ? '保持当前：' + activeLinguaModel : '请选择供应商',
+                modelPlaceholder: activeLinguaModel || '请先选择供应商',
+                disabled: busy,
+              })
+            ),
+            (config?.glossaryDomains ?? []).length
+              ? h(
+                  'div',
+                  { className: 'rr-domainBox' },
+                  h('span', { className: 'rr-fieldTitle' }, '领域术语库挂载（按需勾选，避免跨学科误匹配）'),
+                  h(
+                    'div',
+                    { className: 'rr-domainChipGrid' },
+                    (config?.glossaryDomains ?? []).map(dom => {
+                      const checked = domainChoices.includes(dom.id)
+                      return h(
+                        'label',
+                        { key: dom.id, className: 'rr-domainChip' + (checked ? ' rr-domainChipActive' : '') },
+                        h('input', {
+                          type: 'checkbox',
+                          checked,
+                          disabled: busy,
+                          onChange: e => {
+                            const on = e.target.checked
+                            setDomainChoices(prev => (on ? [...new Set([...prev, dom.id])] : prev.filter(x => x !== dom.id)))
+                          },
+                        }),
+                        h('span', null, dom.name)
+                      )
+                    })
+                  )
+                )
+              : null
+          )
+        : null,
+      isDelivery
+        ? h(
+            'div',
+            { className: 'rr-dialogSection' },
+            h(
+              'div',
+              { className: 'rr-dialogSectionHead' },
+              h('strong', null, '审校模型与并发子代理'),
+              h('span', { className: 'rr-dialogSectionHint' }, (reviewOrchestratorChoice || '').startsWith('agy/') ? 'Antigravity CLI 通道' : 'DSH 0 上下文审校会话')
+            ),
+            h(
+              'div',
+              { className: 'rr-fieldBlock' },
+              h('span', { className: 'rr-fieldTitle' }, '审校编排模型'),
+              h(ProviderModelSelect, {
+                ariaLabel: '阶段审校模型',
+                options: models,
+                value: reviewOrchestratorChoice,
+                onChange: val => {
+                  setReviewOrchestratorChoice(val)
+                  setReviewEffortChoice('')
+                  const nextIsAgy = (val || '').startsWith('agy/')
+                  if (!nextIsAgy) {
+                    if (reviewWorkerChoice !== 'inherit') setReviewWorkerChoice('inherit')
+                  } else if (!['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice)) {
+                    setReviewWorkerChoice('inherit')
+                  }
+                },
+                emptyLabel: '请选择供应商',
+                modelPlaceholder: '请先选择供应商',
+                disabled: busy,
+              })
+            ),
+            h(
+              'div',
+              { className: 'rr-inlineFieldRow' },
+              h(
+                'div',
+                { className: 'rr-inlineFieldMeta' },
+                h('span', { className: 'rr-fieldTitle' }, '审校思考档位'),
+                h('small', null, revEfforts.length ? '控制审校深度推理强度' : '当前模型沿用默认档位')
+              ),
+              h(
+                'select',
+                {
+                  'aria-label': '阶段审校思考档位',
+                  className: 'rr-compactEffortSelect',
+                  value: reviewEffortChoice,
+                  onChange: e => setReviewEffortChoice(e.target.value),
+                  disabled: busy || !revEfforts.length,
+                },
+                [{ id: '', name: '沿用默认' }, ...revEfforts].map(m => h('option', { key: m.id, value: m.id }, m.name ?? m.id))
+              )
+            ),
+            (reviewOrchestratorChoice || '').startsWith('agy/')
+              ? h(
+                  'div',
+                  { className: 'rr-inlineFieldRow' },
+                  h(
+                    'div',
+                    { className: 'rr-inlineFieldMeta' },
+                    h('span', { className: 'rr-fieldTitle' }, 'CLI 子代理档位'),
+                    h('small', null, 'invoke_subagent 分包并发模型档位')
+                  ),
+                  h(
+                    'select',
+                    {
+                      'aria-label': '阶段审校分包模型',
+                      className: 'rr-compactEffortSelect',
+                      value: ['inherit', 'agy/pro', 'agy/flash', 'agy/flash_lite'].includes(reviewWorkerChoice) ? reviewWorkerChoice : 'inherit',
+                      onChange: e => setReviewWorkerChoice(e.target.value),
+                      disabled: busy,
+                    },
+                    h('option', { value: 'inherit' }, '继承编排模型（推荐）'),
+                    h('option', { value: 'agy/pro' }, 'Pro 高阶推理'),
+                    h('option', { value: 'agy/flash' }, 'Flash 高速扫描'),
+                    h('option', { value: 'agy/flash_lite' }, 'Flash-Lite 极轻')
+                  )
+                )
+              : h(
+                  'div',
+                  { className: 'rr-inlineFieldRow' },
+                  h(
+                    'div',
+                    { className: 'rr-inlineFieldMeta' },
+                    h('span', { className: 'rr-fieldTitle' }, '分包并发子代理'),
+                    h('small', null, 'DSH subagent 统一继承所选审校编排模型并发执行')
+                  ),
+                  h('span', { className: 'rr-dialogCapabilityTag' }, '继承编排模型')
+                ),
+            phaseRequest.options?.force
+              ? h(
+                  'label',
+                  { className: 'rr-fieldBlock' },
+                  h('span', { className: 'rr-fieldTitle' }, '补充重审重点说明（可选）'),
+                  h('textarea', {
+                    'aria-label': '补充重审重点说明',
+                    rows: 3,
+                    placeholder: '例如：核查跨页断词并提交 source_corrections；统一核心概念译名。',
+                    value: reviewFocus,
+                    onChange: e => setReviewFocus(e.target.value),
+                    disabled: busy,
+                  })
+                )
+              : null
+          )
+        : null,
+      message ? h('p', { role: 'alert', className: 'rr-taskWarning', style: { margin: '4px 0 0' } }, message) : null,
+      h(
+        'div',
+        { className: 'rr-dialogFooterModern' },
+        button('取消', onCancel, 'rr-buttonQuiet', { disabled: busy }),
+        button(
+          isDelivery
+            ? (phaseRequest.options?.supplemental
+                ? '确认并开始补充重审'
+                : phaseRequest.options?.newConversation || !revInfo.hasReviewOrchestrator || (reviewOrchestratorChoice || '').startsWith('agy/')
+                  ? '确认并在新会话启动审校'
+                  : '确认并在当前会话继续审校')
+            : '确认模型并启动本阶段',
+          confirmAndRun,
+          'rr-buttonPrimary rr-dialogConfirmBtn',
+          { disabled: !canConfirm }
+        )
+      )
+    )
+  )
+}
 function reviewSessionInfo(task) {
   const orchModel=task?.reviewConfig?.orchestratorModel??''
   const isAgyReview=orchModel.startsWith('agy/')
@@ -43,7 +601,7 @@ function resolveNextAction(task,{stageName='当前阶段',transcriptionDone=fals
     return {
       label:'停止当前任务',
       title:'正在'+stageName,
-      note:task.stage==='glossary'?({analysis:'正在分析全文术语。',consolidation:'正在一次完成清洗、译名冲突处理与概念归并。'}[task.glossaryProgress?.phase]??'正在使用 LinguaGacha 分析全文术语。')+(task.glossaryProgress?.providerRetry?`请求失败后第 ${task.glossaryProgress.providerRetry}/3 次重试。`:'')+'停止后保留已完成的结果与分析记录。':task.stage==='review'?(rev.isAgyReview?'Antigravity CLI 正在执行分包审校，停止后保留已保存的分包结果。':`DSH 编排会话${rev.shortOrchId?'（'+rev.shortOrchId+'）':''}正在并发执行分包审校，停止后保留已保存的分包结果。`):'停止后保留现有产物与处理记录。',
+      note:task.stage==='glossary'?({analysis:'正在分析全文术语。',consolidation:'正在一次完成清洗、译名冲突处理与概念归并。'}[task.glossaryProgress?.phase]??'正在使用 LinguaGacha 分析全文术语。')+(task.glossaryProgress?.providerRetry?`请求失败后第 ${task.glossaryProgress.providerRetry}/${task.glossaryProgress.providerRetryLimit??10} 次重试。`:'')+'停止后保留已完成的结果与分析记录。':task.stage==='review'?(rev.isAgyReview?'Antigravity CLI 正在执行分包审校，停止后保留已保存的分包结果。':`DSH 编排会话${rev.shortOrchId?'（'+rev.shortOrchId+'）':''}正在并发执行分包审校，停止后保留已保存的分包结果。`):'停止后保留现有产物与处理记录。',
       kind:'stop'
     }
   }

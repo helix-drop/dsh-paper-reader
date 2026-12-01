@@ -1,10 +1,14 @@
 FROM node:24-slim
 
+ARG ENABLE_PDF_PIPELINE=0
+
 WORKDIR /app
 
 # Install lightweight Python + pypdfium2 + Pillow for on-demand single-page PDF rendering
+# When ENABLE_PDF_PIPELINE=1, also install PyMuPDF (fitz) for full cloud PDF pipeline stages
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip \
   && pip3 install --no-cache-dir --break-system-packages pypdfium2 pillow \
+  && if [ "$ENABLE_PDF_PIPELINE" = "1" ]; then pip3 install --no-cache-dir --break-system-packages pymupdf requests; fi \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
@@ -12,6 +16,8 @@ RUN npm ci --omit=dev
 
 COPY modules ./modules
 COPY shared ./shared
+COPY runtime ./runtime
+COPY prompts ./prompts
 COPY sync-server ./sync-server
 COPY mobile-app/www ./mobile-app/www
 
@@ -20,6 +26,7 @@ ENV PORT=4180
 ENV HOST=0.0.0.0
 ENV SYNC_DATA_DIR=/data
 ENV PYTHON_BIN=python3
+ENV CLOUD_PIPELINE_ENABLED=0
 
 VOLUME ["/data"]
 EXPOSE 4180

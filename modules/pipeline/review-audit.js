@@ -203,12 +203,12 @@ export async function prepareReviewAudit(manager,t,options={}){
  const covered=new Set(rows.map(r=>r.line))
  if(Object.keys(revisions).some(k=>!covered.has(Number(k))))throw new Error('旧修订指向空行，请先核查')
 
- const maxBody=Math.min(40,Math.max(15,Number(options.maxBody??24))),maxChars=Math.max(1000,Number(options.maxChars??48000))
+ const maxBody=Math.min(40,Math.max(15,Number(options.maxBody??24))),maxRows=Math.min(80,Math.max(30,Number(options.maxRows??60))),maxChars=Math.max(1000,Number(options.maxChars??48000))
  const packets=[];let current=[],size=0,body=0
  for(const row of rows){
-  const length=(row.source?.length??0)+(row.translation?.length??0)+(row.candidate?.length??0)
+  const length=(row.source?.length??0)+(row.translation?.length??0)+(row.candidate?.length??0)+(row.terms?JSON.stringify(row.terms).length:0)+(row.hints?JSON.stringify(row.hints).length:0)
   const boundary=row.classify==='heading'&&body>=15
-  if(current.length&&(boundary||body>=maxBody||size+length>maxChars)){
+  if(current.length&&(boundary||body>=maxBody||current.length>=maxRows||size+length>maxChars)){
    packets.push(current);current=[];size=0;body=0
   }
   current.push(row);size+=length;if(row.classify==='body')body++
@@ -274,12 +274,13 @@ export async function assembleReviewAudit(manager,t,options={}){
  const result=[...original],errors=[],flags=[],changes=[],completed=[],validPackets=[],unresolved=[],glossaryDecisions=[],resultVersions={},sourceChanges=new Map()
  const manifest=await readJson(path.join(auditDir,'manifest.json'),[])
  if(!manifest.length)throw new Error('空的审校清单不能建立完成证明')
- const packed=[]
+ const packed=[],lineToPacket=new Map()
  for(const info of manifest){
   const pid=info.id,file=path.join(auditDir,'packets',`${pid}.json`)
   if(hash(await fs.readFile(file))!==snap.packet_sha256?.[pid])throw new Error('审校任务包已被修改：'+pid)
   const rows=await readJson(file,[])
   if(!rows.length||info.count!==rows.length||info.start!==rows[0].line||info.end!==rows.at(-1).line||info.body_count!==rows.filter(r=>r.classify==='body').length)throw new Error('审校清单与任务包元数据不符：'+pid)
+  for(const row of rows)lineToPacket.set(row.line,pid)
   packed.push(...rows)
  }
  const expectedLines=snap.schemaVersion===2?sourceBlocks.map(b=>b.line):source.map((s,i)=>({line:i+1,s,z:original[i]})).filter(r=>r.s.trim()||r.z.trim()).map(r=>r.line)
@@ -382,6 +383,11 @@ export async function assembleReviewAudit(manager,t,options={}){
        const body=source[n-1].replace(/^\*+|\*+$/g,'').trim()
        const syncedSource='#'.repeat(dstParsed[0].level)+' '+(body&&body!=='---'?body:text.replace(/^#{1,6}\s+/,'').trim())
        corrections.push({blockId:row.blockId,source:syncedSource,translation:text,reason:p.reason,_structuralSync:true})
+      }else if(srcParsed[0].type==='list'&&!scForLine&&dstParsed[0].type==='paragraph'&&/^\s*\d+[.)]\s/.test(source[n-1])){
+       const syncedSource=source[n-1].replace(/^(\s*\d+)([.)])(\s)/,'$1\\$2$3')
+       const checkSynced=markdownBlocks(syncedSource)
+       if(checkSynced.length!==1||checkSynced[0].type!=='paragraph')throw new Error(`L${n}: 补丁改变了段落结构（${srcParsed[0].type}${srcParsed[0].level??''} -> ${dstParsed[0].type}${dstParsed[0].level??''}）`)
+       corrections.push({blockId:row.blockId,source:syncedSource,translation:text,reason:p.reason,_structuralSync:true})
       }else{
        throw new Error(`L${n}: 补丁改变了段落结构（${srcParsed[0].type}${srcParsed[0].level??''} -> ${dstParsed[0].type}${dstParsed[0].level??''}）`)
       }
@@ -425,8 +431,8 @@ export async function assembleReviewAudit(manager,t,options={}){
     const n=p.line,text=patched.get(n)
     result[n-1]=text
     if(text!==original[n-1]){
-     changes.push({line:n,blockId:lut.get(n).blockId??null,source:source[n-1],original:original[n-1],revised:text,reason:p.reason})
-     flags.push(...structuralFlags(n,original[n-1],text))
+     changes.push({packet:pid,line:n,blockId:lut.get(n).blockId??null,source:source[n-1],original:original[n-1],revised:text,reason:p.reason})
+     flags.push(...structuralFlags(n,original[n-1],text).map(f=>({...f,packet:pid})))
     }
    }
    validPackets.push(pid)
@@ -437,15 +443,24 @@ export async function assembleReviewAudit(manager,t,options={}){
  const resFiles=(await fs.readdir(path.join(auditDir,'results')).catch(()=>[])).filter(f=>f.endsWith('.json')).map(f=>path.basename(f,'.json'))
  const unknown=resFiles.filter(id=>!expectedIds.has(id))
  if(unknown.length)errors.push({error:'unknown result files',files:unknown})
+ const invalidatePacket=pkt=>{if(!pkt)return;const idx=validPackets.indexOf(pkt);if(idx>=0)validPackets.splice(idx,1)}
  for(let bi=0;bi<sourceBlocks.length;bi++){
   const n=sourceBlocks[bi].line,i=n-1,bId='B'+String(bi+1).padStart(4,'0'),sc=sourceChanges.get(bId)
   if(sc?.delete===true)continue
   const effSource=sc?.source??source[i]
-  if(footnoteMultiset(effSource)!==footnoteMultiset(result[i]))errors.push({line:i+1,error:'final full-text footnote multiset mismatch'})
+  if(footnoteMultiset(effSource)!==footnoteMultiset(result[i])){
+   const errPacket=lineToPacket.get(n)
+   errors.push({...(errPacket?{packet:errPacket}:{}),line:i+1,error:'final full-text footnote multiset mismatch'})
+   invalidatePacket(errPacket)
+  }
  }
  if(snap.schemaVersion!==2){
   for(const n of expectedLines){const i=n-1
-   if(footnoteMultiset(source[i])!==footnoteMultiset(result[i]))errors.push({line:i+1,error:'final full-text footnote multiset mismatch'})
+   if(footnoteMultiset(source[i])!==footnoteMultiset(result[i])){
+    const errPacket=lineToPacket.get(n)
+    errors.push({...(errPacket?{packet:errPacket}:{}),line:i+1,error:'final full-text footnote multiset mismatch'})
+    invalidatePacket(errPacket)
+   }
   }
  }
  const extraDecisions=await readJson(path.join(auditDir,'glossary-decisions.json'),[])
@@ -457,7 +472,7 @@ export async function assembleReviewAudit(manager,t,options={}){
     for(let i=glossaryDecisions.length-1;i>=0;i--)if(normalize(glossaryDecisions[i].src)===k)glossaryDecisions.splice(i,1)
    }else if(g.override===true&&g.dst){
     for(let i=glossaryDecisions.length-1;i>=0;i--)if(normalize(glossaryDecisions[i].src)===k)glossaryDecisions.splice(i,1)
-    glossaryDecisions.push({src:g.src,dst:g.dst,reason:g.reason??'编排者跨包统一裁决',category:g.category??'concept',publicEligible:Boolean(g.publicEligible)})
+    glossaryDecisions.push({src:g.src,dst:g.dst,reason:g.reason??'编排者跨包统一裁决',category:g.category??'concept',publicEligible:Boolean(g.publicEligible),...(g.tier?{tier:g.tier}:{}),...(g.domain?{domain:g.domain}:{})})
    }else if(g.dst){
     glossaryDecisions.push(g)
    }
@@ -467,7 +482,11 @@ export async function assembleReviewAudit(manager,t,options={}){
  const {merged,conflicts:glossaryConflicts}=reconcileGlossary(glossaryDecisions)
  for(const c of glossaryConflicts)for(const pid of new Set(c.decisions.map(d=>d.packet).filter(Boolean)))unresolved.push({packet:pid,kind:'glossary-conflict',issue:'跨包术语裁决冲突：'+c.src})
  if(glossaryConflicts.some(c=>c.decisions.every(d=>!d.packet)))errors.push({error:'附加术语裁决存在冲突'})
- for(const f of flags.filter(f=>f.type==='annotation'))errors.push({line:f.line,error:'译文含内嵌按语，请移入 observations',sample:f.sample})
+ for(const f of flags.filter(f=>f.type==='annotation')){
+  const errPacket=f.packet??lineToPacket.get(f.line)
+  errors.push({...(errPacket?{packet:errPacket}:{}),line:f.line,error:'译文含内嵌按语，请移入 observations',sample:f.sample})
+  invalidatePacket(errPacket)
+ }
  const missing=manifest.map(x=>x.id).filter(id=>!completed.includes(id))
  const validation={
   complete:validPackets.length===manifest.length&&errors.length===0,
@@ -614,14 +633,14 @@ export async function applyReviewAudit(manager,t,options={}){
    const allowPublic=d.tier==='local'?false:(d.publicEligible===true&&!nonUniversal)
    const tier=allowPublic&&domainSlug?'domain':(allowPublic?'common':'local')
    const category=normalizeGlossaryCategory(d.category,'concept')
-   const entry={src:d.src,dst:d.dst,info:d.reason??'联合审校确认译名',language:t.profile?.language??'en',category,semanticApproval:{publicEligible:allowPublic,tier,...(domainSlug&&allowPublic?{domain:domainSlug}:{}),reason:allowPublic?(d.reason??'联合审校确认'):(nonUniversal?'非普适性公共术语候选，仅保留在本书':(d.reason??'联合审校确认'))}}
-   if(idx>=0)overrides[idx]={...overrides[idx],dst:d.dst,category,info:d.reason??overrides[idx].info,semanticApproval:entry.semanticApproval}
+   const entry={conceptId:'review:'+hash(k+'|'+d.dst).slice(0,16),src:d.src,dst:d.dst,info:d.reason??'联合审校确认译名',language:t.profile?.language??'en',category,semanticApproval:{publicEligible:allowPublic,tier,...(domainSlug&&allowPublic?{domain:domainSlug}:{}),reason:allowPublic?(d.reason??'联合审校确认'):(nonUniversal?'非普适性公共术语候选，仅保留在本书':(d.reason??'联合审校确认'))}}
+   if(idx>=0)overrides[idx]={...overrides[idx],conceptId:overrides[idx].conceptId??entry.conceptId,dst:d.dst,category,info:d.reason??overrides[idx].info,semanticApproval:entry.semanticApproval}
    else overrides.push(entry)
    for(let i=issues.length-1;i>=0;i--)if((issues[i].members??[]).some(m=>normalize(m.src)===k)||normalize(issues[i].src)===k)issues.splice(i,1)
    if(allowPublic&&!additions.some(a=>normalize(a.src)===k))additions.push(entry)
   }
   const byKey=new Map()
-  for(const e of [...shared,...overrides])byKey.set(normalize(e.src),{src:e.src,dst:e.dst,info:e.info??'',regex:false,case_sensitive:false})
+  for(const e of [...shared,...overrides])byKey.set(normalize(e.src),{src:e.src,dst:e.dst,info:e.info??'',regex:false,case_sensitive:Boolean(e.case_sensitive)})
   const effective=[...byKey.values()]
   await atomic(path.join(gDir,'book-overrides.json'),overrides)
   await atomic(path.join(gDir,'public-candidates.json'),additions)
@@ -790,6 +809,8 @@ export function buildAgyReviewPrompt(manager,t,prepared,options={}){
  const useAgyCli=isAgyCliModel(cfg.orchestratorModel),workerTier=resolveAgyWorkerTier(workerModel)
  const pending=prepared.pendingPackets??prepared.manifest?.map(p=>p.id)??Array.from({length:prepared.totalPackets??1},(_,i)=>String(i+1).padStart(3,'0'))
  const focusNote=typeof options.note==='string'&&options.note.trim()?options.note.trim():''
+ const activeDomains=normalizeGlossaryDomains(t?.glossaryDomains??t?.profile?.glossary_domains??[])
+ const domainHint=activeDomains.length?`本书已挂载领域术语库：${activeDomains.join('、')}；跨书可复用领域词设 publicEligible: true, tier: "domain", domain: "<上述领域标识之一>"，通用跨学科词设 tier: "common"，本书专属词设 publicEligible: false, tier: "local"。`:'跨书可复用领域词可设 publicEligible: true, tier: "domain", domain: "<领域标识>"，通用词设 tier: "common"，本书专属词默认 tier: "local", publicEligible: false。'
  return [
   `执行《${t.name}》正文与术语联合审校${options.force?'（补充重审）':''}。阅读 ${path.join(manager.root,'book-translation-review/SKILL.md')}。本次使用块级差量协议；无需填写哈希、checked_lines 或 body_count。`,
   ...(focusNote?[`【本轮补充重审重点指令】${focusNote}`]:[]),
@@ -798,8 +819,8 @@ export function buildAgyReviewPrompt(manager,t,prepared,options={}){
   useAgyCli
    ?(pending.length<=2&&workerTier==='inherit'?'当前待审包不超过两个，可直接审校，无需额外派发子代理。':`使用 invoke_subagent（TypeName: self，Model: ${workerTier}）派发待审包，每包只派发一次；派发给子代理的 Prompt 必须原样附带下方返回 JSON 结构示例与字段铁律，严禁省略 schema 只传字段名。`)
    :`每包由 DSH 模型服务执行一次；Worker 为 ${workerModel==='inherit'?'所选审校模型':workerModel}。`,
-  '返回结构：{packet: 包编号, status: pass或needs-work, patches: [{blockId: 块编号, edits: [{old: 原译文中唯一命中的片段, new: 修订片段}], reason: 修订依据}], candidate_decisions: [], glossary_decisions: [{src: 原词, dst: 译名, category: 类别, publicEligible: 布尔值, reason: 依据}], source_corrections: [{blockId: 块编号, pages: [页码], source: 完整新原文, translation: 完整新译文, reason: 原页核证依据}], source_notes: [{blockId: 块编号, text: 底本残缺或版面说明}], unresolved: [未决问题]}。没有修改时 patches、candidate_decisions、source_corrections、source_notes 可省略或为空数组。',
-  'JSON 结构铁律（程序门禁强制校验，违者整包拒收）：① patches 每项必须包含 edits 数组（[{old, new}]）与非空 reason，严禁写成扁平 {blockId, old, new}；同一 blockId 在同包 patches 中最多出现一次，同块多处修改须合并放进该块的 edits 数组；② glossary_decisions 每项必须包含非空 src、dst 与 reason（严禁用 info/note 代替 reason，严禁附带 scope 字段）；③ source_corrections 必须给出 pages（整数页码数组）、source（完整新原文块）、translation（应用 patches 后的完整新译文块）与非空 reason，严禁写成 {old, new} 差量；④ source_notes 使用 {blockId, text}（勿用 note 键）；⑤ 仅当输入行实际含 candidate 字段时才填写 candidate_decisions，严禁把 hints/terms 写入 candidate_decisions；⑥ 若编排者运行收尾自检脚本，严禁在脚本中兼容无 edits 的扁平格式、重复 blockId 或缺失 reason 的条目——发现任何字段不合上述规范时，必须先将 results/编号.json 转换重写为标准格式后再结束会话。',
+  '返回结构：{packet: 包编号, status: pass或needs-work, patches: [{blockId: 块编号, edits: [{old: 原译文中唯一命中的片段, new: 修订片段}], reason: 修订依据}], candidate_decisions: [], glossary_decisions: [{src: 原词, dst: 译名, category: 类别, tier: "local|domain|common", domain: "可选领域标识", publicEligible: 布尔值, reason: 依据}], source_corrections: [{blockId: 块编号, pages: [页码], source: 完整新原文, translation: 完整新译文, reason: 原页核证依据}], source_notes: [{blockId: 块编号, text: 底本残缺或版面说明}], unresolved: [未决问题]}。没有修改时 patches、candidate_decisions、source_corrections、source_notes 可省略或为空数组。',
+  'JSON 结构铁律（程序门禁强制校验，违者整包拒收）：① patches 每项必须包含 edits 数组（[{old, new}]）与非空 reason，严禁写成扁平 {blockId, old, new}；同一 blockId 在同包 patches 中最多出现一次，同块多处修改须合并放进该块的 edits 数组；② glossary_decisions 每项必须包含非空 src、dst 与 reason（严禁用 info/note 代替 reason，严禁附带 scope 字段）；' + domainHint + '③ source_corrections 必须给出 pages（整数页码数组）、source（完整新原文块）、translation（完整新译文块）与非空 reason，严禁写成 {old, new} 差量；若已通过 source_corrections 给出该块完整新译文，无需在同一 blockId 重复提交 patches（若同时提供则须与补丁结果逐字一致）；④ source_notes 使用 {blockId, text}（勿用 note 键）；⑤ 仅当输入行实际含 candidate 字段时才填写 candidate_decisions，严禁把 hints/terms 写入 candidate_decisions；⑥ 保留全部脚注锚点（含多附录分节前缀如 [^B1]、[^Be1]、[^C1]）与附件路径；⑦ 若编排者运行收尾自检脚本，严禁在脚本中兼容无 edits 的扁平格式、重复 blockId 或缺失 reason 的条目——发现任何字段不合上述规范时，必须先将 results/编号.json 转换重写为标准格式后再结束会话。',
   '关键准则：① glossary_decisions 仅用于真正需要全书唯一固定译名的专有名词或核心理论概念；对于普通多义词、代词或随语境自然分译的词汇（如 je/moi/personne/propre/sujet/identité/vérité/vie/modèle/procès 等），直接在具体句子的 patches 中按语境修订即可，严禁将不同语境译法写入 glossary_decisions（会导致跨包冲突），也严禁因多义词随语境分译而写入 unresolved！② 【篇名与核心主题概念跨包对齐（防前紧后松/各包分译）】：对文章标题/章名核心概念及其关键派生短语（如 making up people / made up），即使 glossary-snapshot 未完整收录原动名词短语，各包也必须通过 glossary_decisions 申报统一译名并在 patches 中统一校改；编排者汇总时除处理 glossaryConflicts 外，须主动核对标题与核心主题术语（如某包改译了核心词，其余包是否仍保留旧译）确保全篇高度一致！审校完成的包默认设 status: "pass"、unresolved: []。',
   '需要修改的文字才输出补丁；保留脚注、附件及 Markdown 结构。候选修订另用 candidate_decisions 明确接受、拒绝或修订。无法确认时 status=needs-work，不为满足检查补写内容。',
   `底本转写讹误与物理裁切/残损双轨处置（防死锁）：若怀疑原文有转写讹误（含英文/拉丁文跨页连字符断词在装配时误插空格形成的断词碎片，如 honor able 实为 honorable），或 hints 含 source_defect（提示底本扫描边缘裁切/缺字），可查阅原文同路径 .source-map.json 中的 logicalPages/pdfPages，并直接检视页面图像（${path.join(manager.dir(t.id),'document/ai_convert/page_images/page_NNN.png')} 对应 logicalPages；${path.join(manager.dir(t.id),'probe-pages/page_NNNN.png')} 对应 pdfPages）：① 若原页图像清晰可辨（或行末连字符跨页/跨裁切边导致的断词错误如 honor able→honorable、Krafft-[Eb]ing 误拼为 Kraffting），提交 source_corrections（附已存在的页码 pages、完整新 source 与完整新 translation）及对应 patches，设 status: "pass"、unresolved: []；② 若核对原图确认属于底本 PDF 自身物理扫描裁切/破损缺字（原图边缘本身即缺失字符，无法从原图恢复更多字形），严禁要求从同一残缺原图中“补全完整原文”而将分包设为 status: "needs-work" 或填入 unresolved（这会阻断整书已审校补丁的合并）！正确做法：基于可见原文与上下文稳妥修订译文 patches，将该处底本物理残缺情况记录入顶层 source_notes: [{blockId, text: "底本第X页左/右缘物理裁切..."}]（程序会自动收入审校报告「底本核证说明」），并将本包设为 status: "pass"、unresolved: []。`,
@@ -831,7 +852,7 @@ export async function runAgyReviewAudit(manager,t,options={}){
  await atomic(path.join(auditDir,useHarness?'harness-prompt.txt':'agy-prompt.txt'),prompt)
 
  const countCompleted=async()=>{
-  const files=(await fs.readdir(path.join(auditDir,'results')).catch(()=>[])).filter(f=>/^\d{3}\.json$/.test(f))
+  const files=(await fs.readdir(path.join(auditDir,'results')).catch(()=>[])).filter(f=>/^\d{3,}\.json$/.test(f))
   return files.length
  }
  const candidateCid=options.conversationId??(options.resumeConversation!==false?(t.reviewProgress?.conversationId??null):null)

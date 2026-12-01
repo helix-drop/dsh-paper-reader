@@ -380,7 +380,7 @@ export async function applyRemoteCorrections(manager, remoteItems = []) {
   return { applied, skipped }
 }
 
-async function cloudFetch(fetchImpl, cloudUrl, token, route, options = {}) {
+export async function cloudFetch(fetchImpl, cloudUrl, token, route, options = {}) {
   const { vaultName = '', ...fetchOpts } = options
   const headers = {
     ...(fetchOpts.headers ?? {}),
@@ -408,7 +408,7 @@ async function cloudFetch(fetchImpl, cloudUrl, token, route, options = {}) {
   return data
 }
 
-async function requireCloudRoot(root, options = {}) {
+export async function requireCloudRoot(root, options = {}) {
   const cfg = await readCloudSyncConfig(root, options.index ?? null)
   const cloudUrl = options.cloudUrl ? normalizeCloudUrl(options.cloudUrl) : cfg.cloudUrl
   const token = options.token || cfg.token
@@ -473,7 +473,7 @@ export async function setCloudPairingEnabled(root, enabled, options = {}) {
   })
 }
 
-async function uploadPdfToCloud(fetchImpl, cloudUrl, token, taskId, pdfPath, sha256, bytesTotal, onProgress) {
+export async function uploadPdfToCloud(fetchImpl, cloudUrl, token, taskId, pdfPath, sha256, bytesTotal, onProgress) {
   const encodedId = encodeURIComponent(taskId)
   if (bytesTotal <= PDF_CHUNK_BYTES) {
     const pdfBytes = await fs.readFile(pdfPath)

@@ -1,3 +1,14 @@
+function plainText(text) {
+  return String(text ?? '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[\^([^\]]+)\](?::\s*)?/g, '')
+    .replace(/\[footnote-\d+\]\\[^\s]+\s*/g, '')
+    .replace(/[*`_]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
 function matchQuoteRanges(raw, quote) {
   const needle = String(quote ?? '')
   if (!needle || !raw) return []
@@ -109,14 +120,26 @@ function SelectionBookmark({ source, view='original', scope, title, disabled=fal
   const [selection,setSelection]=useState(null),[editing,setEditing]=useState(false),[comment,setComment]=useState(''),[tags,setTags]=useState(''),[style,setStyle]=useState('highlight'),[color,setColor]=useState('gold'),[error,setError]=useState(''),[saving,setSaving]=useState(false),[notice,setNotice]=useState(''),[capsulePos,setCapsulePos]=useState(null)
   const capsuleRef=useRef(null)
   useEffect(()=>{if(disabled)setSelection(null);const pick=()=>{if(editing||disabled)return;const selected=window.getSelection();
-    if(!selected||selected.isCollapsed||!selected.rangeCount){setSelection(null);return}const range=selected.getRangeAt(0),element=n=>n.nodeType===1?n:n.parentElement,start=element(range.startContainer)?.closest('[data-bookmark-block]'),end=element(range.endContainer)?.closest('[data-bookmark-block]');
+    if(!selected||selected.isCollapsed||!selected.rangeCount){setSelection(null);return}const range=selected.getRangeAt(0),element=n=>n.nodeType===1?n:n.parentElement;
+    const resolveEndpoints=()=>{
+      let sEl=element(range.startContainer),eEl=element(range.endContainer);
+      if(range.endOffset===0&&range.startContainer!==range.endContainer){
+        const root=element(range.commonAncestorContainer)||document.body;
+        const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.nodeValue?.trim()&&!element(n)?.closest?.('.rr-originalButton,.rr-blockBookmark,.rr-chapterNo,.rr-blockLabel,.rr-readingBlockActions,.rr-footnoteLink,.rr-footnoteAccordion,.rr-noteBubble')&&range.intersectsNode(n)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP});
+        let lastText=null,cur;while((cur=w.nextNode())){if(cur===range.endContainer)break;lastText=cur}
+        if(lastText)eEl=element(lastText);
+      }
+      return [sEl?.closest('[data-bookmark-block]'),eEl?.closest('[data-bookmark-block]')];
+    };
+    const [start,end]=resolveEndpoints();
     if(!start||!end||!start.closest(scope)||!end.closest(scope)){setSelection(null);return}const selectionView=start.dataset.bookmarkView??view;
     if(selectionView!==(end.dataset.bookmarkView??view)){setSelection(null);return}const clean=r=>{const box=document.createElement('div');
     box.append(r.cloneContents());box.querySelectorAll('.rr-originalButton,.rr-blockBookmark,.rr-chapterNo,.rr-blockLabel,.rr-readingBlockActions,.rr-footnoteLink,.rr-footnoteAccordion,.rr-noteBubble').forEach(n=>n.remove());
-    box.querySelectorAll('p,h2,h3,blockquote').forEach(n=>n.append(document.createTextNode(' ')));return box.textContent.replace(/\s+/g,' ').trim()};
+    box.querySelectorAll(selectionView==='original'?'.rr-bilingualColPrimary':'.rr-bilingualColSource').forEach(n=>n.remove());
+    box.querySelectorAll('p,h1,h2,h3,h4,h5,h6,blockquote,li,[data-bookmark-block]').forEach(n=>n.append(document.createTextNode(' ')));return box.textContent.replace(/\s+/g,' ').trim()};
     const exact=clean(range);if(!exact||exact.length>20000){setSelection(null);return}const prefixRange=range.cloneRange();
     prefixRange.selectNodeContents(start);prefixRange.setEnd(range.startContainer,range.startOffset);const suffixRange=range.cloneRange();
-    suffixRange.selectNodeContents(end);suffixRange.setStart(range.endContainer,range.endOffset);const rect=range.getBoundingClientRect();
+    suffixRange.selectNodeContents(end);const endInside=end.contains(range.endContainer);if(endInside)suffixRange.setStart(range.endContainer,range.endOffset);else suffixRange.collapse(false);const rect=range.getBoundingClientRect();
     const anchorRect={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}
     const initPos=measurePopupPosition(start,anchorRect,{preferAbove:true,gap:10,margin:12,fallbackWidth:360,fallbackHeight:84})
     setSelection({exact,prefix:clean(prefixRange).slice(-80),suffix:clean(suffixRange).slice(0,80),startBlockId:start.dataset.bookmarkBlock,endBlockId:end.dataset.bookmarkBlock,view:selectionView,anchorRect,left:initPos.left,top:initPos.top,below:initPos.below});

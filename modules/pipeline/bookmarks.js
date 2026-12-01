@@ -66,6 +66,7 @@ export class BookmarkStore {
       return {...existing,already:true,kind:'highlight'}
     }
     const mark={id:randomUUID(),documentId:document.id,source:document.source,documentVersion:document.version,quote:located.exact,style,color,selector:located.selector,createdAt:now,updatedAt:now}
+    if(!state.documents[document.id])state.documents[document.id]={id:document.id,title:document.title,kind:document.kind,source:document.source,updatedAt:now}
     state.highlights.push(mark);return mark
   })}
   async update(id,patch={}){return this.change(state=>{

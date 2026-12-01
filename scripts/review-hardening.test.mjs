@@ -10,7 +10,7 @@ import {sourceEvidenceBatches,sourceCorrectionBlocks,validateEvidenceResolution,
 import {prepareReviewAudit,assembleReviewAudit,applyReviewAudit,assertReviewInputs} from '../modules/pipeline/review-audit.js'
 import {runHarnessReview} from '../modules/pipeline/harness-review.js'
 import {TaskManager} from '../modules/pipeline/tasks.js'
-import {requireBookGlossary} from '../modules/pipeline/glossary.js'
+import {requireBookGlossary,promoteReviewedGlossary} from '../modules/pipeline/glossary.js'
 import {loadSourceMap,translationMapMatches,saveTranslationMap} from '../modules/pipeline/source-map.js'
 import {buildPublication} from '../modules/pipeline/publication.js'
 import {deliveryState,pageTaskRows} from '../modules/pipeline/task-list.js'
@@ -179,5 +179,87 @@ test('persistently invalid visual evidence stops after one repair, including a l
   let calls=0;const args={manager:f.manager,task:f.task,auditDir:f.audit,packet:'001',issues:[{id:'i',kind:'content',issue:{blockId:'B0001',issue:'核对姓名'}}],selection:{provider:'fixture',model:'model'},onState:async()=>{},request:async()=>{calls++;return {text:'invalid JSON'}}}
   await assert.rejects(prepareSourceEvidence(args));assert.equal(calls,2)
   await assert.rejects(prepareSourceEvidence(args));assert.equal(calls,2)
+ }finally{await f.close()}
+})
+
+test('annotation errors attribute exact packet and invalidate it, dense endnotes cap at maxRows, and review glossary promotion isolates conceptIds while preserving case_sensitive',async()=>{
+ const f=await fixture();try{
+  // 1. Dense endnote/bibliography rows split cleanly at maxRows (default 60) instead of creating a mega-packet
+  const manyNotes=Array.from({length:130},(_,i)=>`[^B${i+1}]: Note entry number ${i+1} about Heidegger.`).join('\n\n')+'\n'
+  const manyNotesZh=Array.from({length:130},(_,i)=>`[^B${i+1}]: 关于海德格尔的第 ${i+1} 条注释。`).join('\n\n')+'\n'
+  const bodyRef=`Intro ${Array.from({length:130},(_,i)=>`[^B${i+1}]`).join(' ')}.\n\n`
+  const bodyRefZh=`引言${Array.from({length:130},(_,i)=>`[^B${i+1}]`).join('')}。\n\n`
+  await write(f.source,bodyRef+manyNotes);await write(f.target,bodyRefZh+manyNotesZh)
+  const map=await read(f.source+'.source-map.json');map.markdownSha256=hash(bodyRef+manyNotes);map.blocks=markdownBlocks(bodyRef+manyNotes).map((b,i)=>({...map.blocks[0],markdownBlockId:b.id,blockId:'source-'+i}));await write(f.source+'.source-map.json',map)
+  const bigPrep=await prepareReviewAudit(f.manager,f.task,{force:true})
+  assert.ok(bigPrep.totalPackets>=3,`expected >=3 packets for 131 rows, got ${bigPrep.totalPackets}`)
+  assert.ok(bigPrep.manifest.every(p=>p.count<=60),'no packet should exceed default maxRows=60')
+
+  // 2. Annotation error attributes the exact packet and removes it from validPackets
+  await write(f.source,'Dasein is discussed here.\n');await write(f.target,'此在在此被讨论。\n')
+  map.markdownSha256=hash('Dasein is discussed here.\n');map.blocks=markdownBlocks('Dasein is discussed here.\n').map((b,i)=>({...map.blocks[0],markdownBlockId:b.id,blockId:'source-'+i}));await write(f.source+'.source-map.json',map)
+  const annPrep=await prepareReviewAudit(f.manager,f.task,{force:true})
+  await write(path.join(annPrep.auditDir,'results/001.json'),{packet:'001',status:'pass',patches:[{blockId:'B0001',edits:[{old:'此在在此被讨论。',new:'此在在此被讨论（译者注：原文如此）。'}],reason:'测试内嵌按语'}]})
+  const annVal=await assembleReviewAudit(f.manager,f.task,{auditDir:annPrep.auditDir})
+  assert.equal(annVal.complete,false)
+  assert.equal(annVal.validPackets.includes('001'),false)
+  assert.equal(annVal.errors.find(e=>e.error.includes('内嵌按语'))?.packet,'001')
+
+  // 3. applyReviewAudit assigns unique conceptIds so 1 conflict does not block other promotions, and preserves case_sensitive
+  const gDir=path.join(f.root,'glossary')
+  const shared=[{src:'Being',dst:'存在',info:'海德格尔存在',case_sensitive:true,language:'en'}]
+  await write(path.join(f.root,'.pipeline/glossaries/common.json'),{schemaVersion:1,revision:'seed-1',entries:[{src:'Dasein',dst:'亲在',language:'en'}],ambiguous:[]})
+  const artifacts={}
+  for(const [name,val] of Object.entries({'semantic-groups.json':[],'semantic-rejections.json':[],'review-issues.json':[],'public-candidates.json':[],'cleaning-inventory.json':[],'book-overrides.json':[],'common-snapshot.json':shared,'effective.json':shared})){
+   await write(path.join(gDir,name),val);artifacts[name]=hash(await fs.readFile(path.join(gDir,name)))
+  }
+  await write(path.join(f.root,'glossary.json'),shared)
+  const gReceipt={schemaVersion:4,status:'complete',engine:'LinguaGacha',transportVerified:true,cleaningCompleted:true,sourceFingerprint:hash('Dasein is discussed here.\n'),language:'en',artifacts,issuesFingerprint:artifacts['review-issues.json'],effectiveFingerprint:hash(await fs.readFile(path.join(f.root,'glossary.json')))}
+  await write(path.join(gDir,'pipeline-receipt.json'),gReceipt)
+  f.task.profile.language='en';f.task.glossaryReport=gReceipt
+  const promoPrep=await prepareReviewAudit(f.manager,f.task,{force:true})
+  await write(path.join(promoPrep.auditDir,'results/001.json'),{
+   packet:'001',status:'pass',patches:[],
+   glossary_decisions:[
+    {src:'Dasein',dst:'此在',category:'concept',tier:'common',publicEligible:true,reason:'与公共表冲突的候选'},
+    {src:'Befindlichkeit',dst:'现身情态',category:'concept',tier:'domain',domain:'continental-philosophy',publicEligible:true,reason:'应独立晋升领域库'}
+   ]
+  })
+  await applyReviewAudit(f.manager,f.task,{auditDir:promoPrep.auditDir})
+  const eff=await read(path.join(f.root,'glossary.json'))
+  assert.equal(eff.find(e=>e.src==='Being')?.case_sensitive,true,'case_sensitive must be preserved')
+  const pubCands=await read(path.join(gDir,'public-candidates.json'))
+  assert.equal(new Set(pubCands.map(c=>c.conceptId)).size,2,'each review candidate must get a unique conceptId')
+  const reportFile=path.join(f.root,'review/report.md');await write(reportFile,'ok')
+  const promo=await promoteReviewedGlossary(f.manager,f.task,{status:'pass',sourceFingerprint:f.task.translationReport.sourceFingerprint,targetFingerprint:f.task.translationReport.targetFingerprint,glossaryFingerprint:f.task.glossaryReport.effectiveFingerprint,issuesFingerprint:f.task.glossaryReport.issuesFingerprint,report:reportFile,reportFingerprint:hash('ok')})
+  assert.deepEqual(promo.domainAdded['continental-philosophy'],['Befindlichkeit'],'non-conflicting review candidate must promote despite sibling conflict')
+ }finally{await f.close()}
+})
+
+test('review audit auto-escapes numeric list prefixes in source when translation fixes ordinal dates, while still rejecting bullet list -> paragraph',async()=>{
+ const f=await fixture();try{
+  const src='27. Juli 1915\tPhilosophische Fakultät erteilt Heidegger die venia legendi.\n\n- Bullet item.\n'
+  const dst='27. 1915年7月\t哲学系授予海德格尔讲授资格。\n\n- 列表条目。\n'
+  await write(f.source,src);await write(f.target,dst)
+  const map=await read(f.source+'.source-map.json');map.markdownSha256=hash(src);map.blocks=markdownBlocks(src).map((b,i)=>({...map.blocks[0],markdownBlockId:b.id,blockId:'source-'+i,type:b.type}));await write(f.source+'.source-map.json',map)
+  const prep=await prepareReviewAudit(f.manager,f.task,{force:true})
+  await write(path.join(prep.auditDir,'results/001.json'),{
+   packet:'001',status:'pass',
+   patches:[{blockId:'B0001',edits:[{old:'27. 1915年7月',new:'1915年7月27日'}],reason:'修正德语日期误译'}]
+  })
+  const val=await assembleReviewAudit(f.manager,f.task,{auditDir:prep.auditDir})
+  assert.equal(val.complete,true)
+  assert.equal(val.errors.length,0)
+  const revSrc=await fs.readFile(path.join(prep.auditDir,'reviewed-source.md'),'utf8')
+  assert.ok(revSrc.startsWith('27\\. Juli 1915\t'))
+
+  // Unordered bullet list -> paragraph must still be rejected.
+  await write(path.join(prep.auditDir,'results/001.json'),{
+   packet:'001',status:'pass',
+   patches:[{blockId:'B0002',edits:[{old:'- 列表条目。',new:'普通段落。'}],reason:'误去列表前缀'}]
+  })
+  const badVal=await assembleReviewAudit(f.manager,f.task,{auditDir:prep.auditDir})
+  assert.equal(badVal.complete,false)
+  assert.ok(badVal.errors.some(e=>e.error.includes('改变了段落结构（list -> paragraph）')))
  }finally{await f.close()}
 })

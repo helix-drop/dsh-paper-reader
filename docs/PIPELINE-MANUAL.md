@@ -22,12 +22,14 @@
 
 ### 1.1 存储根与隔离口径
 
-- **阅读工作区根（Reading Workspace）**：
-  默认是当前工作区同级的 `papers/` 目录（可由插件配置 `workspace` 参数钉死指定）。
+- **流水线工作区根（Pipeline Workspace）**：
+  默认由插件配置 `pipelineWorkspace` 指定（在 DSH 中默认为 `~/Library/Application Support/DSH/PaperReader`），任务与索引均位于该目录的 `.pipeline/` 下。
+- **阅读库根（Reading Workspace）**：
+  成品双语阅读库目录（默认为同级 `papers/`，可由插件配置 `workspace` 指定）。
 - **任务目录（Task Directory）**：
-  位于 `<阅读工作区>/.pipeline/tasks/<taskId>/`，其中 `taskId` 为标准的 36 位 UUIDv4。
+  位于 `<流水线工作区>/.pipeline/tasks/<taskId>/`，其中 `taskId` 为标准的 36 位 UUIDv4。
 - **元数据库（Catalog Database）**：
-  位于 `<阅读工作区>/.pipeline/catalog.sqlite`，由 SQLite 本地维护任务索引（`tasks`）、文献元数据（`documents`）以及书签收藏（`item_meta`）。
+  位于 `<流水线工作区>/.pipeline/catalog.sqlite`，由 SQLite 本地维护任务索引（`tasks`）、文献元数据（`documents`）以及书签收藏（`item_meta`）。
 - **单向只读文献导入（Legacy Import）**：
   历史文献目录（`papers/*.json`、`Book/*`）接入为只读任务，绝不对历史归档进行非幂等修改。
 
@@ -122,8 +124,9 @@ flowchart TD
 | 报错或现象 | 现有入口与证据要求 | 操作及验收 |
 | :--- | :--- | :--- |
 | 单页仅一个长段，`severe under-segmentation` | 目检原页，确认没有内部段落边界；已有 OCR 可辅助核对。字数阈值不能单独证明分段错误。 | 在该页 `metadata.issues` 添加以 `under_segmentation_waived:` 开头的原页取证说明，保留正文。普通自然语言说明或 `under-segmentation check:` 不触发此入口。随后 `run stage=verify`，可用 `chapterId` 限定章节。 |
-| `notes hash differs`，当前文件缺少已验收定义 | 对照 `worker_audit.jsonl` 的有效验收记录与 `attempts/` 内对应快照，确认验收快照已包含缺项，并核对其他内容差异。记录和快照只读。 | 若能确定对应的已验收原文件，可将其全文恢复至当前章 `selected/book/ai_convert/edits/notes/chapter_NNN.json`，由 verify 复算哈希。恢复必须保留其他已确认修正；存在无法解释的差异或无法确认有效快照时停止这一恢复操作，报告具体差异，不猜写定义、不改审计哈希。 |
-| 页级有定义，章级未收录，且已验收章级快照也缺项 | verify 的现有机械修复会从有有效出处的页级结果采纳逐字相同的定义，并由程序产生回执。 | 先 verify 一次；若仍阻断，报告实际拒绝原因。不要把当前文件缺少已验收定义误判成必须重新生成脚注，也不要直接按所有页级定义覆盖整章 notes。 |
+| `notes hash differs`，或并发转写后章级注释缺少已验收定义 | 底层 `bounded_chapter.py` 并发写入同章多页尾注时已启用自动无损合并；`verify`（`mechanical_repairs._reconcile_notes_attempts`）也会自动按「每页最新已验收审计快照」重合并缺失的页级尾注并生成 `merged_notes_attempts_v1` 加密回执。**严禁用 `edit`/`write` 直接手改 `edits/notes/chapter_NNN.json`**。 | 先运行一次 `run(stage="verify", options={"chapterId": "NNN"})` 触发程序自动合并与回执校验；若仍阻断，查看具体差异报告，对确需增删/重编的注释定义通过 `document_pipeline(action="source_edit", ...)` 执行受控修补（禁止手改或猜写定义）。 |
+| 页级有定义，章级未收录，且已验收章级快照也缺项 | verify 的现有机械修复会从有有效出处的页级结果采纳逐字相同的定义，并由程序产生回执；若同一章包含多个独立编号附录（如双语附录 B/C 各从 1 起编），需使用分节前缀锚点（如 `[^B1]`、`[^Be1]`、`[^C1]`）。 | 先 verify 一次；若因多附录重号或外来跨章定义阻断，在目检原页后使用 `source_edit` 的 `remove_definition` / `rekey_body_markers` / `rekey_section_notes` 受控修补并重跑 `verify`。 |
+| 索引章（Index）或西文版次上标年份（如 `²1928`、`⁶1971`）误报检查 | `verify_page_json.py` 已内置索引章（标题含 Index/索引）免除散文合段告警，`marker_evidence.py` 已内置 4 位年份前的版次上标免除无配对注号误报。 | 无需手写豁免或删改版次上标；直接运行 `verify` 即可自动通过。 |
 | 篇名扉页与正文开篇重复 H2 | 目检对应原页，区分扉页题名与正文标题。 | 保留全部文字，将扉页题名改为普通文本类型，保留正文标题用于导航；verify 重新组装并检查。不得以去重为由删去原文。 |
 | 文档首尾纯出版/宣传副文本页误报 `paratext` 阻断 | 目检对应原页：扫描封面/封底、半扉页/纯书名扉页、版权/ISBN/CIP 页、作者其他著作表（*Du même auteur / Also by*）、出版社丛书介绍与目录、期刊/出版方简介与下载平台封皮允许在文档首尾或前/后附材章以 `regions: ["paratext"]`、`paragraphs: []`、`metadata.issues: ["paratext_omitted: ..."]` 跳过；若位于正文中间被安全护栏阻断，须核对原图确认是否误标。 | 若确为实质正文/前言/致谢/目录/索引/参考文献，重新转写该页；若经原图核实确属插在非边界处的纯出版宣传页，在该页 `metadata.issues` 补充 `paratext_waived: <原图依据>` 后重跑 `verify`。 |
 | 跨页段落连续性标志不一致（`continuity mismatch at page X→Y`） | 目检第 X、Y 页原图或核对首尾句语义，确认正文无缺漏、仅为 `continues_to_next` / `continues_from_prev` 布尔标志不配对。 | 用 `edit` 仅修正对应段落的 `continues_from_prev` 或 `continues_to_next` 布尔值（**切勿手改 `paragraph_summary`**），随后运行 `run(stage="verify", options={"chapterId": "NNN"})`，程序会自动复算 `paragraph_summary` 并绑定 `deterministic_summary_v1` 回执。 |
@@ -131,16 +134,16 @@ flowchart TD
 | 英文/拉丁文无 OCR 跨页断词残留空格（如 `honor able` 实为 `honorable`） | 目检跨页原图与上下页 `edits/body/page_NNN.json`，确认属于单页转写去连字符后在跨页拼接处插入了空格。 | 若仍在转写阶段（尚未进入术语分析与翻译）：通过 `document_pipeline(action="source_edit", chapterId="NNN", review={"type":"body_text_patch", ...})` 修补对应段文字后执行 `run(stage="verify")` 与 `run(stage="assemble")`；若已进入审校阶段，则直接通过 `source_corrections` 一并修正。 |
 | 章节某页报 `缺少独立视觉或受控 OCR 降级的文件指纹回执`（`unverified_pages` 非空 / `models_exhausted`） | 查看 `evidence` 返回的 `pageBudgets` 与该章 `state.json`：区分「用户刚在面板切换了尚未尝试的新模型」与「当前主/备视觉模型均已尝试失败」。 | ① 若当前任务 `worker`（或 `fallbacks`）包含该页尚未尝试过的新模型：直接调用一次 `run(stage="transcribe")`（程序会自动重开该页预算并仅重跑该页，同时继续跑完后续未启动章节）；② 若当前配置的全部模型均已在该页失败耗尽：**禁止**同模型反复调用 `retryErrors: true`，**严禁**调用 `ocr` 后用 `write` 手造 `page_NNN.json`；应直接停机向用户汇报具体章节、页码与失败原因，引导用户在面板使用「卡住页重试」或「更换转写模型」。 |
 | 已通过验收章节（`qualityStatus: "program_checks_passed"`）存在非阻断 `WARNING` | `WARNING`（如单段长页提示、短引文注释提示、疑似未闭合注释提示）不阻断 `transcribe` / `verify` / `assemble`。 | **严禁在转写阶段擅自用 `edit`/`write` 拆改已通过 `program_checks_passed` 章节的正文或注释**（极易破坏已有审计回执）。保持已通过状态直接推进；若确有实质漏字或错位，统一留待 `review`（译后联合审校）阶段通过 `source_corrections` 安全闭环（或仅在确有必要时使用受控 `source_edit` / `note_continuation`）。 |
-| `actions` 或 `similarity_report` 尚未清空 | 这些是程序维护的未解决问题记录。 | 修正实际问题后运行 verify，由程序更新或清除；禁止手删记录来通过校验。 |
-| `GLOSSARY_RESULT_INVALID` 或术语单元模型输出 JSON 语法残缺（如末尾括号多余、引号未转义、漏冒号或缺少字段） | 核查 `receipt.json` 与 `runs/.../output/`。只要绝大部分单元已成功落盘，且 `providerRetryCount < providerRetryLimit`（上限 3 次）。 | **编排者自主调用断点恢复**：直接执行 `document_pipeline run, stage="translate", options={"retryErrors": true}`。底层 `recoverGlossaryCheckpoint` 会自动将已验证的有效单元冻结入 `checkpoint.json` 予以 100% 复用，仅将残缺或异常的单元提交增量重试（通常仅需数秒）。耗时极短且不属于重复全量计费，**编排者应当自行处理并接续后续流程，不必中断停机向用户请示**。只有 3 次重试耗尽仍失败、或底本哈希变化时才停机报告。 |
-| `GLOSSARY_BATCH_INCOMPLETE`（术语批次部分单元超时、截断或跳过；含 CLI 连续 20 分钟无新增完成单元被看门狗停止，`receipt.cliTimedOut=true`，此时退出码可能为 0 且 events 最后一条仍为 running） | 核查 `receipt.cliStats`、`receipt.partialUnitsCaptured` 与 `events.jsonl`，确认部分单元已完成且无致命权限错误；`providerRetryCount < 3`。`receipt.resumeAvailable=true` 即可断点恢复。注意 `partialResumeSupported` 只表示**本次运行**是否从检查点起步（首轮必为 false），不能据此判断下一次 `retryErrors:true` 会全量重跑。 | **编排者自主调用断点恢复**：执行 `document_pipeline run, stage="translate", options={"retryErrors": true}`。程序会自动提取增量未完成单元继续执行，不得误判为全书失败。 |
-| `GLOSSARY_PROVIDER_RETRY`（供应商瞬时超时、输出长度截断或内容安全重试） | 核查 `glossaryFailure` 错误原因（`timeout` / `output_limit` / `content_filter`）；`providerRetryCount < 3`。 | 属于受控供应商容错范围。编排者自主执行 `options={"retryErrors": true}` 断点重试，底层自动复用已完成单元，仅重跑受阻部分。 |
+| `actions` 或 `similarity_report` 尚未清空 | 这些是程序维护的未解决问题记录。 | 逐条核查原图与文本层：确属假阳性时**优先通过 `document_pipeline(action="source_edit", chapterId="NNN", review={"type": "similarity_waive", ...})`** 登记豁免（正文页传 `page` + `basis` 写入 `edits/body/page_NNN.json` 的 `metadata.issues`；注释传 `anchor`/`anchors` + `source_page`/`source_pages` + `basis` 写入 `edits/notes/chapter_NNN.json` 顶层 `issues[]`，注意注释豁免写在正文页 `metadata.issues` 无效且严禁在 JSON 中重复插入第二个 `metadata` 键）；确属转写错误则修正后重跑 `verify`，由程序自动清空报告；禁止手删记录来通过校验。 |
+| `GLOSSARY_RESULT_INVALID`（术语单元模型输出 JSON 残缺、缺少 `terms`/`groups` 数组，或模型回显输入 `passages`/`entries`） | DSH 模型租约层（`openLease`）已对术语 JSONLINE 内层 schema 提供单次请求最多 3 轮纠偏重试；若仍落盘阻断，报错会指明具体失败的 `unitId` 与原因。核查 `receipt.json`（注意 `providerRetryCount` 仅统计供应商拒绝，不会因本错误递增）与已完成检查点 `checkpoint.json`。 | **编排者先执行 1 次增量断点恢复**：调用 `document_pipeline(action="run", stage="translate", options={"retryErrors": true})`。底层 `recoverGlossaryCheckpoint` 会自动保留并 100% 复用全部有效单元，仅重发失败单元。**防死循环铁律**：若该次增量恢复后仍报**同一批 `unitId` 失败且已完成单元数无净增**，立即停机向用户汇报具体 `unitId` 与回显/格式异常原因（建议用户在面板更换翻译模型后再续跑），严禁无限循环调用 `retryErrors: true`。 |
+| `GLOSSARY_BATCH_INCOMPLETE`（术语批次部分单元超时、截断或跳过；含 CLI 连续 20 分钟无新增完成单元被看门狗停止，`receipt.cliTimedOut=true`，此时退出码可能为 0 且 events 最后一条仍为 running） | 核查 `receipt.cliStats`、`receipt.partialUnitsCaptured` 与 `events.jsonl`，确认部分单元已完成且无致命权限错误；供应商连续失败熔断上限为 **30 分钟窗口内连续 10 次无成功返回**（`providerRetryCount < providerRetryLimit`，`providerRetryLimit = 10`，任何新增完成单元即清零）。`receipt.resumeAvailable=true` 即可断点恢复。注意 `partialResumeSupported` 只表示**本次运行**是否从检查点起步（首轮必为 false），不能据此判断下一次 `retryErrors:true` 会全量重跑。 | **编排者自主调用断点恢复**：执行 `document_pipeline run, stage="translate", options={"retryErrors": true}`。程序会自动提取增量未完成单元继续执行，不得误判为全书失败；触发熔断上限（10 次连续失败）或连续重试无净进展时停机报告。 |
+| `GLOSSARY_PROVIDER_RETRY`（供应商瞬时超时、输出长度截断或内容安全重试） | 核查 `glossaryFailure` 错误原因（`timeout` / `output_limit` / `content_filter`）；检查 `providerRetryCount < providerRetryLimit`（30 分钟窗口内连续失败熔断上限为 **10 次**，任意成功单元会清零计数）。 | 属于受控供应商容错范围。编排者自主执行 `options={"retryErrors": true}` 断点重试，底层自动复用已完成单元，仅重跑受阻部分；若连续重试仍无新增完成单元或触及熔断上限，停机向用户汇报。 |
 | `GLOSSARY_PROVIDER_QUOTA` / `TRANSLATION_PROVIDER_QUOTA`（供应商额度或速率配额耗尽） | 持续命中 `"code":"RATE_LIMIT"`（`rate_limit_error` / `usage limit` / `quota`）且连续 3 分钟无新增完成单元时，程序自动快速中止并保留全部已完成单元（`status: "quota-exhausted"`），**不增加 `providerRetryCount` 重试计数，也不自动切换兜底模型**。 | **立即停止自动重试并向用户原样汇报额度耗尽提示与重置时间线索**。待额度恢复后执行 `run stage="translate", options={"retryErrors": true}` 仅续跑未完成单元；若用户希望更换模型，引导用户在阅读面板重新选择并确认翻译阶段模型。 |
 | 审校分包遇到底本转写讹误或 PDF 物理扫描裁切/破损（如 `hints` 含 `source_defect`、边缘缺字或行末断词跨裁切边误拼） | 查阅原文旁 `.source-map.json` 的 `logicalPages`/`pdfPages`，检视 `document/ai_convert/page_images/page_NNN.png` 或调用 `probe_page` 查看原页图像，严格区分「上游转写错误」与「底本图像自身物理残损」。 | ① **原图清晰或可据原图与学界定本确证的转写错误**（如行末 `Krafft-` 跨左缘裁切与 `ing` 误拼为 `Kraffting`）：在对应 `results/编号.json` 顶层写入 `source_corrections: [{"blockId": "Bxxxx", "pages": [页码], "source": "修正后完整原文", "translation": "对应完整译文", "reason": "原图核证依据"}]`；② **底本 PDF 图像自身物理裁切/残损缺字**：严禁将分包挂起为 `status: "needs-work"` 或写入 `unresolved` 要求从残损原图凭空补字（会阻断整书补丁合并）！应基于可见字形与语境稳妥修订译文 `patches`，并在顶层写入 `source_notes: [{"blockId": "Bxxxx", "text": "底本第X页左缘物理裁切说明..."}]`（自动记入审校报告「底本核证说明」），同时设 `status: "pass"`、`unresolved: []`。 |
 
 章节转写完成并写出待核查稿时，程序保留该章阻断，继续处理同一授权阶段内尚未启动的独立章节，全部执行结束后集中报告；未通过章节仍禁止进入整书交付与翻译。底本变更、执行环境故障、缺少出处凭证或用户停止仍终止领取新章节。此机制不增加模型轮次。
 
-`retryErrors:true` 是显式恢复请求，不等于重置预算。在转写阶段，程序仅向已完成但验收待定的章节传入剩余预算页范围，执行器再筛选仍有问题的页；已通过页、达到两轮上限的页及同模型下 `models_exhausted=true` 的页不会因此重派。报告仍将该页标为 BLOCKED、且最近一次尝试已被拒绝（`used>=2`，结果未选定）时，同样不能靠同模型续跑再调用模型。用户在面板通过「卡住页重试」单选模型重试，或通过「更换转写模型」将任务切换至该页尚未尝试过的新视觉模型后，程序会自动重开这些失败/缺回执页并调用新模型（不影响已通过页）。章节已通过程序验收、但该页正文仍是 OCR 兜底（`fallback_applied` 为 `ocr_layout_cleaned`）时，同样支持在面板用新模型替换；已通过且正文来自视觉选定的页不进入。编排者不自行挑选或切换模型。`used=1` 不能单独证明仍可自动重试：主模型与全部兜底耗尽后还受后者限制。在术语分析（`glossary`）阶段，`retryErrors:true` 是纯增量断点恢复指令：底层 `recoverGlossaryCheckpoint` 会自动从已落盘的模型返回中提纯所有合法单元并冻结为检查点（`checkpoint.json`），仅将残缺或未完成的单元重新提交，不重复消耗已完成单元的模型调用。当编排者因个别单元 JSON 解析错误（`GLOSSARY_RESULT_INVALID`）或批次未完成（`GLOSSARY_BATCH_INCOMPLETE`）受阻且 `providerRetryCount < providerRetryLimit` 时，编排者应自主调用 `run stage="translate", options={"retryErrors":true}` 执行断点接续，严禁将其误判为需要用户重新授权或重置全书。`retryErrors:false` 保持复用已有结果。视觉请求失败不等于原页为空白；OCR 透印噪声不得仅删除脚注后放行正文，应保留待核查状态。
+`retryErrors:true` 是显式恢复请求，不等于重置预算。在转写阶段，程序仅向已完成但验收待定的章节传入剩余预算页范围，执行器再筛选仍有问题的页；已通过页、达到两轮上限的页及同模型下 `models_exhausted=true` 的页不会因此重派。报告仍将该页标为 BLOCKED、且最近一次尝试已被拒绝（`used>=2`，结果未选定）时，同样不能靠同模型续跑再调用模型。用户在面板通过「卡住页重试」单选模型重试，或通过「更换转写模型」将任务切换至该页尚未尝试过的新视觉模型后，程序会自动重开这些失败/缺回执页并调用新模型（不影响已通过页）。章节已通过程序验收、但该页正文仍是 OCR 兜底（`fallback_applied` 为 `ocr_layout_cleaned`）时，同样支持在面板用新模型替换；已通过且正文来自视觉选定的页不进入。编排者不自行挑选或切换模型。`used=1` 不能单独证明仍可自动重试：主模型与全部兜底耗尽后还受后者限制。在术语分析（`glossary`）阶段，`retryErrors:true` 是纯增量断点恢复指令：底层 `recoverGlossaryCheckpoint` 会自动从已落盘的模型返回中提纯所有合法单元并冻结为检查点（`checkpoint.json`），仅将残缺或未完成的单元重新提交，不重复消耗已完成单元的模型调用。当编排者因个别单元输出异常（`GLOSSARY_RESULT_INVALID`）或批次未完成（`GLOSSARY_BATCH_INCOMPLETE`）受阻时，编排者应自主调用一次 `run stage="translate", options={"retryErrors":true}` 执行断点接续，严禁将其误判为需要用户重新授权或重置全书；若单次增量重试后仍报同一批 `unitId` 失败且无新增完成单元，或触发供应商 30 分钟连续 10 次失败熔断上限，则立即停机并向用户报告具体单元与失败原因。`retryErrors:false` 保持复用已有结果。视觉请求失败不等于原页为空白；OCR 透印噪声不得仅删除脚注后放行正文，应保留待核查状态。
 
 验收须覆盖章节组装；前一个错误消失后可能出现此前未执行的 Markdown 检查。只有实际内容、证据或程序发生变化时才重复 verify；结果无变化时继续运行相同校验不能修复问题。`retryErrors:false` 不禁止上述不调用模型的修复。额外模型轮次仍遵守原预算与补救条件，不能作为确定性恢复的默认替代方案。
 
@@ -163,13 +166,13 @@ flowchart TD
 | **`files`** | 编排者/观察者 | 受控分页浏览任务目录下的物理文件（防路径穿越与凭证泄露）。 | `directory`（相对路径）、`limit`、`offset` |
 | **`search`** | 编排者/观察者 | 在任务文本文件中基于关键字查找匹配行与行号（带游标）。 | `file`、`query`、`limit`、`offset` |
 | **`ocr`** | 编排者 | 针对指定页面的局部坐标区域调用 PaddleOCR 识别疑点。 | `page`、`region: [l,t,r,b]`、`reason` |
-| **`source_edit`** | 仅限编排者 | 目检原页后受控修补章节正文文字（`body_text_patch`）、注号（`marker_correction`）或注释定义（`patch`/`replace_definition`/`merge_definition`），自动绑定 `worker_audit.jsonl` 回执。 | `chapterId`、`review` |
+| **`source_edit`** | 仅限编排者 | 目检原页后受控修补章节正文文字（`body_text_patch`）、注号（`marker_correction`）、注释定义（`patch`/`replace_definition`/`merge_definition`/`remove_definition`/`remove_page_definition`）、多附录分节重号（`rekey_body_markers`/`rekey_section_notes`）、相似度假阳性核销（`similarity_waive`）或整页采用（`adopt_page`），自动绑定 `worker_audit.jsonl` 回执。 | `chapterId`、`review` |
 | **`note_continuation`** | 仅限编排者 | 目检跨页原图后将下页末尾误入正文的无编号脚注续段移回对应注释定义，自动重算 `paragraph_summary` 并绑定加密回执。 | `chapterId`、`review` |
 | **`run`** | 仅限编排者 | 启动或接续执行当前阶段（受面板确认状态约束）。 | `stage`、`options` |
 | **`review_prepare`** | 仅限编排者 | 准备译后分包审计目录与清单（审校阶段）。 | 无 |
 | **`review_assemble`**| 仅限编排者 | 汇总并校验分包审计结果、术语合规与注释完整性。 | 无 |
 | **`review_apply`**   | 仅限编排者 | 将审校通过的分包补丁应用到最终产物中。 | 无 |
-| **`reset_transcription`** | 仅限编排者 | **清空转写记录与交付快照**：清除 delivery、harness-requests、Markdown 并重置阶段为 prepare，保留原 PDF、底本与整页图片。 | `options.cleanChapters`（布尔值，是否同时清除章节结构） |
+| **`reset_transcription`** | 仅限编排者 | **清空转写记录与交付快照**：清除 delivery、harness-requests、Markdown 并重置阶段为 prepare，保留原 PDF、底本与整页图片；由编排者会话调用时自动**保留当前调用编排会话**（仅清理并重建 `worker`/`linguagacha` 日志会话）。 | `options.cleanChapters`（布尔值，是否同时清除章节结构） |
 | **`sync_profile`** | 仅限编排者 | **无损体例与底本快照对齐**：当底本物理范围不变仅体例元数据更新时，将候选体例同步至正式配置并自动刷新 scope 指纹与交付快照哈希，解除 `范围底本或页映射已变化` 死锁。 | 无 |
 
 ---
@@ -279,7 +282,10 @@ flowchart TD
      - 补入漏标锚点：`old_anchor: null, old_raw_glyph: null`，额外提供 `new_kind: "endnote_num" | "page_footnote_num" | "editor_symbol"`。
   4. **其余受控类型**：
      - `type: "merge_definition"`：将相邻页（`source_pages: [33, 34]`）页内 `notes_definitions` 中的同名分段定义合并写入章级注释（可选 `old`、`merged_text_patch`、`page_patch`）；
+     - `type: "remove_definition"`：移除章级 `edits/notes/chapter_NNN.json` 中误入的外来/跨章孤立定义（要求该锚点在当前章任何正文页中均未被引用；字段：`anchor`、`source_page`、`old`、`basis`）；
      - `type: "remove_page_definition"`：移除 `page` 页内未被正文引用的重复续段定义（`{ "type": "remove_page_definition", "anchor": "[^7]", "source_page": 423, "continued_on_page": 424, "page": 424, "text": "重复文本", "basis": "..." }`）；
+     - `type: "rekey_body_markers"` 与 `type: "rekey_section_notes"`：当同一章包含多个独立从 1 起编的注释序列（如双语附录 B/C）时，分别对指定页码区间的正文注号（`pages`、`mapping`、`basis`）及对应章级注释定义（`mapping` 或按页分组的 `prefix`/`source_pages`、`basis`）执行分节前缀重编（如 `[^B1]`、`[^Be1]`、`[^C1]`），使 `marker_evidence.py` 按前缀分域独立校验连续性；
+     - `type: "similarity_waive"`：目检原页确认 `similarity_report` 为假阳性后，受控写入豁免并绑定原图哈希与审计回执——正文页传 `{ "type": "similarity_waive", "page": 21, "basis": "..." }`（写入 `edits/body/page_021.json` 的 `metadata.issues`）；注释传 `{ "type": "similarity_waive", "anchors": ["[^11]", "[^12]"], "source_pages": [23], "basis": "..." }`（或单条 `anchor` + `source_page`，写入 `edits/notes/chapter_NNN.json` 顶层 `issues[]`）；
      - `type: "adopt_page"`：当局部段落补丁无法表达整页结构重排时，经原图核实后传入完整合规的 `page_after` 对象替换该页并绑定父哈希（`{ "type": "adopt_page", "page": 60, "source_page": 60, "page_after": {...}, "basis": "..." }`）。
 
 #### `action: "run"`
@@ -293,13 +299,14 @@ flowchart TD
     - `singleStep` (`boolean`): 仅执行当前单个子阶段而不自动串联后续同阶段步骤。
     - `chapterId` (`string`): 仅针对指定单章（如 `"001"`）执行 `transcribe` 或 `verify`。
     - `concurrency` (`integer`, `1`–`8`): 章节级并发度覆盖（转写阶段上限为 `3`）。
-    - `force` (`boolean`) / `note` (`string`): 审校阶段创建补充重审运行目录及重审重点说明。
+    - `newConversation` / `resetOrchestrator` (`boolean`): 切换会话或重置审校编排会话。
+    - `force` (`boolean`) / `supplemental` (`boolean`) / `note` (`string`) / `runAgy` (`boolean`): 审校阶段创建补充重审运行目录、重点说明及 Antigravity CLI 通道选项。
 
 ---
 
 ## 5. 任务生命周期与 15 个受控阶段
 
-全流水线分为三大业务阶段，每个阶段的开启**必须由用户在前端面板显式确认并选定模型**后，系统才发放执行授权（`phaseApproval`）。
+全流水线分为三大业务阶段，每个阶段的开启**必须由用户在前端面板通过「供应商 → 具体模型」两级选择器显式确认并选定模型**后，系统才发放执行授权（`phaseApproval`）。后端严格实施模型能力与阶段隔离：PDF 视觉转写主模型与兜底链强制校验支持图像输入（`images: true`）；`agy/*`（Antigravity CLI）模型仅限第三阶段（审校与发布）使用，禁止用于转写编排、视觉转写或术语翻译。
 
 ```mermaid
 stateDiagram-v2
@@ -309,11 +316,11 @@ stateDiagram-v2
         inspect: 1. inspect (体例与输入检查)
         normalize: 2. normalize (正文底本规范化)
         images: 3. images (整页图批量渲染)
-        paddle_mineru: 4. paddle/mineru (扫描件可选 OCR)
-        prepare: 5. prepare (切章与单章结构)
-        transcribe: 6. transcribe (视觉盲读转写)
-        verify: 7. verify (多维度原文校验)
-        assemble: 8. assemble (Markdown装配带溯源)
+        paddle_mineru: 4-5. paddle / mineru (扫描件可选 OCR)
+        prepare: 6. prepare (切章与单章结构)
+        transcribe: 7. transcribe (视觉盲读转写)
+        verify: 8. verify (多维度原文校验)
+        assemble: 9. assemble (Markdown装配带溯源)
         
         inspect --> normalize
         normalize --> images
@@ -327,10 +334,10 @@ stateDiagram-v2
     assemble --> Phase2_面板确认: 转写完成·停机等待确认
     
     state Phase2_面板确认 {
-        glossary: 9. glossary (术语抽取与清洗)
-        lgProject: 10. lgProject (工程结构创建)
-        translate: 11. translate (LinguaGacha CLI 翻译)
-        translationCheck: 12. translationCheck (译文结构与注号校验)
+        glossary: 10. glossary (术语抽取与清洗)
+        lgProject: 11. lgProject (工程结构创建)
+        translate: 12. translate (LinguaGacha CLI 翻译)
+        translationCheck: 13. translationCheck (译文结构与注号校验)
         
         glossary --> lgProject
         lgProject --> translate
@@ -340,8 +347,8 @@ stateDiagram-v2
     translationCheck --> Phase3_面板确认: 翻译完成·停机等待确认
     
     state Phase3_面板确认 {
-        review: 13. review (译后审计与联合审校)
-        publish: 14. publish (双语阅读库发布与导出)
+        review: 14. review (译后审计与联合审校)
+        publish: 15. publish (双语阅读库发布与导出)
         
         review --> publish
     }
@@ -364,7 +371,7 @@ stateDiagram-v2
 5. **`mineru`（可选云端 MinerU 参考）**：
    - 与 `paddle` 同属可选双引擎云 OCR 备份阶段，可靠原生文字层直接跳过。
 6. **`prepare`（章节划分准备）**：
-   - 单篇论文直接生成单章直通结构；整书根据目录生成 `chapters.json`。
+   - 单篇论文直接生成单章直通结构；整书根据目录生成 `chapters.json`（`document_pipeline.py` 会自动展开 `PART` / `Appendixes` 等大部/附录容器书签，并按 `role_hint: "part"` 识别部扉页）。
 7. **`transcribe`（视觉主模型转写）**：
    - 调度 `bounded_chapter.py` 执行。坚持**首轮视觉盲读优先**（不注入 OCR 文本以避免幻觉带偏）。
    - 若主模型失败，按面板配置依次尝试至多 2 个兜底模型，全失败才启动受控 OCR 兜底；单章待核查不阻塞后续独立章节继续执行。
@@ -636,6 +643,22 @@ if (t.scope.profileFingerprint !== hash(document_profile.json))
 
 - **程序级 SHA256 缓存保护**：`glossary/analysis/`、`glossary/consolidation/`、`glossary/pipeline-receipt.json` 以及 `translation-cli/` 下的所有 `records.json`、`receipt.json`、`recovered.json` 均受 SHA256 摘要与沙箱写保护约束。**严禁**手改上述文件，也**严禁**派发 `subagent` 逐行比对超大 `records.json`、`cleaning-inventory.json` 或 `recovered.json`。
 - **异常分片与漏标块单次增量恢复**：当 `glossary` 或 `translate` 因个别归并分片异常（如 `遗漏、重复`）、译文返回漏掉 `<!--dsh-block:ID-->` 块标识、`GLOSSARY_BATCH_INCOMPLETE` 或瞬时超时而挂起在 `blocked` 时，编排者只需调用一次 `document_pipeline({ action: "run", stage: "translate", options: { retryErrors: true } })`——系统会自动依据原生请求对账补回 1:1 漏标块标识、保留全部已合格分片与已译段落，仅向模型补发仍缺失的个别块，并在完成后自动串联进入 `translationCheck`。若单次增量重试后仍报阻断或额度/熔断上限，应立即停止并原样汇报给用户。
+
+### 6.7 Review / Publish 阶段：分包审校、三层术语回填与双轨底本自愈 SOP
+
+- **分包规模与执行通道**：
+  - `review_prepare` 按单包不超过 24 个正文段、60 条总行（防止书末尾注/参考文献/索引堆积超大包）且含术语/提示总字符不超过 48 KB 切分任务包；已通过校验且内容哈希不变的分包在续跑时自动复用。
+  - **DSH 编排会话通道**（非 `agy/*` 模型）：由独立 0 上下文 DSH 审校编排会话通过 `subagent` 并发审校 `pendingPackets`（子代理统一继承所选审校编排模型），严禁在待审包未完成前直接调用 `run(stage: "review")`。
+  - **Antigravity CLI 通道**（`agy/*` 模型）：由后端调用 `agy` CLI 独立会话按所选子代理档位（`inherit` / `pro` / `flash` / `flash_lite`）调度 `invoke_subagent` 完成分包审校。
+- **JSON 强门禁与按语/结构报错定位**：
+  - `patches` 须使用 `{blockId, edits: [{old, new}], reason}`（禁止扁平 `{blockId, old, new}`，同块多改合并进同一 `edits`）；`glossary_decisions` 须含非空 `src`、`dst`、`reason` 且禁用 `scope`；`source_notes` 使用 `{blockId, text}`；保留全部脚注锚点（含多附录分节前缀 `[^B1]`、`[^Be1]`、`[^C1]`）与附件路径。
+  - 若 `review_assemble` 检出译文含内嵌按语（`annotation`）或脚注多重集不一致，错误会直接定位到具体 `packet` 并将该包移回 `pendingPackets`，修正对应 `results/编号.json` 后重跑 `review_assemble` 即可。
+- **三层术语回填（`local` / `domain` / `common`）**：
+  - 联合审校通过并执行 `run(stage: "review")` 登记时，系统保留原有术语 `case_sensitive` 属性，并按 `tier` 将 `publicEligible: true` 的合规术语晋升至对应领域术语库（`tier: "domain", domain: "<slug>"`）或公共通用库（`tier: "common"`），其余仅留在本书覆盖表（`tier: "local"`）。
+- **底本核证双轨处置**：
+  - 可确证的转写错漏（含跨页断词空格如 `honor able`、空白页透印伪块）：查原页图后写入 `source_corrections`（已给完整 `source` + `translation` 时无需在同一 `blockId` 重复提交 `patches`）；
+  - 底本 PDF 自身物理裁切/破损缺字：写入 `source_notes` 留档并设 `status: "pass"`、`unresolved: []`，避免死锁整书合并。
+- **独立发布确认**：审校完成后系统自动停止，由用户在面板核对发布清单并明确勾选确认后再执行 `publish`（不调用模型）。
 
 ---
 

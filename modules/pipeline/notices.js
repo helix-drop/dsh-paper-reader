@@ -165,8 +165,9 @@ export function createNoticeStore(file, { notify = notifyDesktop, now = () => Da
 
 export async function publishTaskNotice(manager, task, meta = {}) {
   if (!manager?.notices?.publish) return null
+  const taskId = task?.id
   const decision = decidePipelineNotice({
-    taskId: task?.id,
+    taskId,
     taskName: task?.name,
     message: task?.message,
     state: task?.state,
@@ -176,10 +177,50 @@ export async function publishTaskNotice(manager, task, meta = {}) {
     timedOut: meta.timedOut === true,
     scope: meta.scope === 'retry' ? 'retry' : 'phase',
   })
-  if (!decision) return null
+  if (!decision) {
+    if (taskId && (meta.userStop === true || (task?.state === 'idle' && meta.phaseComplete === true))) {
+      manager.deferredProblemNotices?.delete(taskId)
+    }
+    return null
+  }
+  if (decision.outcome === 'problem' && meta.orchestrated === true && taskId) {
+    if (!manager.deferredProblemNotices) manager.deferredProblemNotices = new Map()
+    manager.deferredProblemNotices.set(taskId, {
+      taskId,
+      sessionId: typeof meta.sessionId === 'string' ? meta.sessionId : '',
+      phase: meta.phase,
+      timedOut: meta.timedOut === true,
+      scope: meta.scope === 'retry' ? 'retry' : 'phase',
+    })
+    return null
+  }
+  if (taskId) manager.deferredProblemNotices?.delete(taskId)
   const saved = await manager.notices.publish(decision)
   if (saved) {
     try { manager.scheduleBackgroundSync?.(1500, 'pipeline-notice') } catch { /* sync is optional */ }
   }
   return saved
+}
+
+export async function settleOrchestratorNotice(manager, { sessionId, isSubagent = false, taskId } = {}) {
+  if (!manager?.notices?.publish || !sessionId || isSubagent || !taskId) return null
+  const deferred = manager.deferredProblemNotices?.get(taskId)
+  if (!deferred) return null
+  if (deferred.sessionId && deferred.sessionId !== sessionId) return null
+  if (manager.active?.has(taskId)) return null
+  const task = await manager.get?.(taskId).catch(() => null)
+  if (!task) {
+    manager.deferredProblemNotices.delete(taskId)
+    return null
+  }
+  const stillProblem = task.state === 'blocked' || (task.state === 'paused' && deferred.timedOut === true)
+  manager.deferredProblemNotices.delete(taskId)
+  if (!stillProblem) return null
+  return publishTaskNotice(manager, task, {
+    phase: deferred.phase,
+    timedOut: deferred.timedOut,
+    scope: deferred.scope,
+    phaseComplete: false,
+    orchestrated: false,
+  })
 }

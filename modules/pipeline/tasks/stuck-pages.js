@@ -24,8 +24,19 @@ export function stuckPagesFromReports(chapters) {
       const ocrCopy = budget.fallback_applied === 'ocr_layout_cleaned'
       if (passed && !ocrCopy) continue
       const last = (budget.history ?? []).at(-1) ?? {}
+      const hasSelected = (budget.history ?? []).some(entry => entry?.state === 'selected')
+      const rejectedOrFailed = (
+        last.state === 'failed'
+        || last.outcome === 'failed'
+        || last.outcome === 'candidate_rejected'
+        || Boolean(budget.last_failed)
+        || !hasSelected
+      )
       const rejectedOcr = ocrCopy && last.state !== 'selected' && (Number(budget.used) >= 2 || budget.last_failed)
-      const rejectedBlock = !passed && blocked.has(Number(key)) && Number(budget.used) >= 2 && last.state !== 'selected'
+      const rejectedBlock = (
+        !passed && blocked.has(Number(key)) && Number(budget.used) >= 2
+        && last.state !== 'selected' && rejectedOrFailed
+      )
       if (!budget.models_exhausted && !rejectedBlock && !rejectedOcr) continue
       pages.push({
         chapterId: String(chapter.chapterId),
@@ -139,7 +150,7 @@ export const stuckPagesMethods = {
     return stuckPagesFromReports(chapters)
   },
 
-  async retryStuckPages(id, workerId) {
+  async retryStuckPages(id, workerId, execution = {}) {
     const choice = await this.requireModel(parseModelChoice(workerId))
     return this.locked(id, async () => {
       const t = await this.get(id)
@@ -154,10 +165,26 @@ export const stuckPagesMethods = {
         byChapter.set(page.chapterId, [...(byChapter.get(page.chapterId) ?? []), page.page])
       }
 
+      const sessionId = execution.sessionId ?? t.execution?.sessionId ?? null
+      if (sessionId) {
+        t.execution = {
+          sessionId,
+          requestedStage: 'transcribe',
+          kind: 'retryStuckPages',
+          startedAt: new Date().toISOString(),
+        }
+      }
       t.state = 'running'
       t.stage = 'transcribe'
       t.message = `正在用 ${choice.model} 重试第 ${pages.map(page => page.page).join('、')} 页`
-      const active = { cancel: false, child: null, children: new Set(), requestedStage: 'transcribe' }
+      const active = {
+        sessionId,
+        kind: 'retryStuckPages',
+        cancel: false,
+        child: null,
+        children: new Set(),
+        requestedStage: 'transcribe',
+      }
       this.active.set(id, active)
       await this.save(t)
 
@@ -248,6 +275,9 @@ export const stuckPagesMethods = {
         t.stages.transcribe = { state: t.state === 'paused' ? 'stopped' : 'blocked' }
         t.message = error.message
       }).finally(async () => {
+        if (sessionId) {
+          t.execution = { ...t.execution, endedAt: new Date().toISOString(), state: t.state }
+        }
         try {
           await this.save(t)
         } finally {

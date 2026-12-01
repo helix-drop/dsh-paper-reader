@@ -6,6 +6,8 @@ import {
   harnessTranslationStatus,
   setHarnessConcurrency,
   projectTranslationLease,
+  HEADLESS_TRANSLATOR_SCRIPT,
+  headlessLogDir,
 } from '../harness-translation.js'
 import { AGY_CLI_GROUP } from '../review-audit.js'
 import { ANALYZER, WORKER_OBSERVER } from './shared.js'
@@ -71,8 +73,9 @@ function extractCommandDiagnostic(output) {
 }
 
 export const processRunnerMethods = {
-  async requireModel(choice) {
+  async requireModel(choice, options = {}) {
     if (choice?.provider === 'agy') {
+      if (options?.images) throw new Error('Antigravity CLI 模型不能作为图像转写模型')
       const m = AGY_CLI_GROUP.models.find(item => item.id === choice.model)
       if (!m) throw new Error('所选 Antigravity CLI 模型不在可用列表中')
       if (choice.reasoningEffort && !m.reasoning.efforts.some(e => e.id === choice.reasoningEffort)) {
@@ -81,7 +84,7 @@ export const processRunnerMethods = {
       return choice
     }
     if (this.requireHarnessModels && !this.modelService) throw new Error('DSH 模型服务尚未就绪')
-    if (this.modelService) await this.modelService.validate(choice)
+    if (this.modelService) await this.modelService.validate(choice, options)
     return choice
   },
 
@@ -127,13 +130,34 @@ export const processRunnerMethods = {
     })
     let restore
     try {
-      if (cmd === this.cliExecutable) restore = await projectTranslationLease(this, t, lease)
+      let execCmd = cmd
+      let execArgs = args
+      let extraEnv = {}
+      const isTranslationCli = cmd === this.cliExecutable
+      if (isTranslationCli) {
+        if (this.headlessTranslation) {
+          const status = await this.cliStatus()
+          const model = t.phaseApproval?.translationModel?.model || status.model?.model || ''
+          execCmd = process.execPath
+          execArgs = [HEADLESS_TRANSLATOR_SCRIPT, ...args]
+          extraEnv = {
+            DSH_TRANSLATION_MODEL: model,
+            DSH_TRANSLATION_CONCURRENCY: String(status.model?.threshold?.concurrency_limit ?? 4),
+            DSH_TRANSLATION_INPUT_TOKENS: String(status.model?.threshold?.input_token_limit ?? 800),
+            DSH_TRANSLATION_LOG_DIR: headlessLogDir(this.root),
+          }
+        } else {
+          restore = await projectTranslationLease(this, t, lease)
+        }
+      }
       const pythonPath = path.dirname(ANALYZER) + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : '')
-      return await this.rawCommand(t, cmd, args, {
+      return await this.rawCommand(t, execCmd, execArgs, {
         ...io,
+        isTranslationCli,
         env: {
           ...io.env,
           ...lease.env,
+          ...extraEnv,
           DSH_SELECTED_PROVIDER: selections[0]?.provider ?? t.worker?.provider ?? '',
           PYTHONPATH: pythonPath,
         },
@@ -157,7 +181,8 @@ export const processRunnerMethods = {
     t.log.push(entry)
     await this.save(t)
 
-    const role = cmd === this.cliExecutable ? 'linguagacha' : 'worker'
+    const isTranslationCli = Boolean(io.isTranslationCli) || cmd === this.cliExecutable
+    const role = isTranslationCli ? 'linguagacha' : 'worker'
     const record = (key, text) => this.sessionMonitor?.attempt(
       () => this.sessionMonitor.record(t, role, `${entry.startedAt}:${key}`, text),
       t.id,
@@ -166,7 +191,7 @@ export const processRunnerMethods = {
 
     return new Promise((resolve, reject) => {
       const childEnv = { ...process.env, ...io.env, PYTHONUNBUFFERED: '1' }
-      if (cmd === this.cliExecutable) delete childEnv.ELECTRON_RUN_AS_NODE
+      if (isTranslationCli) delete childEnv.ELECTRON_RUN_AS_NODE
 
       const child = spawn(cmd, args, {
         cwd: this.root,
@@ -188,7 +213,7 @@ export const processRunnerMethods = {
       // LinguaGacha runs (glossary analysis/consolidation and translation) are
       // bounded by an idle watchdog instead of an absolute deadline: large books
       // can legitimately need more than 3 hours, while a stalled run still stops.
-      const progressTimeout = cmd === this.cliExecutable && ['translate', 'glossary'].includes(t.stage)
+      const progressTimeout = isTranslationCli && ['translate', 'glossary'].includes(t.stage)
       let completed = 0
       let killTimer
 

@@ -792,21 +792,30 @@ export class CloudSyncStore {
   }
 
   async readingMarks(source) {
-    const doc = await this.bookmarkDocument(source, 'original')
+    if (!source?.id) throw new Error('书签文档无效')
+    const doc = await this.getReading(source.id)
+    const docId = doc.documentId ?? `task:${source.id}`
+    const blocksByView = doc.standaloneView === 'translation'
+      ? {
+          original: doc.originalBlocks ?? [],
+          translation: doc.blocks.map(b => ({ ...b, translation: b.text })),
+        }
+      : { original: doc.blocks, translation: doc.blocks }
     const [highlights, bookmarks] = await Promise.all([
-      this.bookmarkStore.highlights({ documentId: doc.id }),
-      this.bookmarkStore.list({ documentId: doc.id }),
+      this.bookmarkStore.highlights({ documentId: docId }),
+      this.bookmarkStore.list({ documentId: docId }),
     ])
     const marks = []
     const push = (item, kind) => {
       if (item.selector?.type !== 'TextQuoteSelector') return
-      for (const slice of quoteSlices(doc.blocks, item.selector)) {
+      const view = item.selector.view === 'translation' ? 'translation' : 'original'
+      for (const slice of quoteSlices(blocksByView[view], item.selector)) {
         marks.push({
           id: item.id,
           kind,
           style: item.style ?? 'highlight',
           color: item.color ?? 'gold',
-          view: item.selector.view === 'translation' ? 'translation' : 'original',
+          view,
           blockId: slice.blockId,
           quote: slice.quote,
           exact: item.quote,

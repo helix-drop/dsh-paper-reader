@@ -104,8 +104,8 @@ function validChunk(source,target){
  // A single paragraph can reference definitions held in a different chunk.
  return !checkMarkdownPair(source,target).errors.some(e=>!e.endsWith('脚注缺定义'))
 }
-const normalizeBlockText=text=>String(text).replace(/<!--\s*dsh-block:[a-zA-Z0-9_-]+\s*-->/g,'').split('\n').map(l=>l.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]|\d+\.)\s+/,'').trimEnd()).join('\n').trim()
-const linePrefixRe=/^\s*(?:>\s+|#{1,6}\s+|[-*+]\s+|\d+\.\s+)/
+const normalizeBlockText=text=>String(text).replace(/<!--\s*dsh-block:[a-zA-Z0-9_-]+\s*-->/g,'').split('\n').map(l=>l.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]|\d+[.)])\s+/,'').trimEnd()).join('\n').trim()
+const linePrefixRe=/^\s*(?:>\s+|#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/
 function restoreLinePrefixes(srcText,dstText){
  const srcLines=srcText.split('\n'),dstLines=String(dstText).split('\n')
  if(srcLines.length!==dstLines.length)return dstText
@@ -212,9 +212,16 @@ export function assembleTranslationChunks(source,recovered,output){
  try{
   returned=translationChunks(output,'增量译文返回')
  }catch(err){
-  const outIds=new Set(markdownBlocks(output).flatMap(b=>ids(b.text)))
+  const outBlocks=markdownBlocks(output),outIds=new Set(outBlocks.flatMap(b=>ids(b.text)))
   const missing=expected.map(b=>b.blockId).filter(id=>!outIds.has(id))
-  if(missing.length)throw new Error(`增量译文返回缺少唯一块编号（缺失块标识：${missing.slice(0,8).join('、')}${missing.length>8?` 等 ${missing.length} 块`:''}）`)
+  const multi=outBlocks.filter(b=>ids(b.text).length>1).map(b=>ids(b.text).join('+'))
+  const counts=new Map();for(const b of outBlocks)for(const id of ids(b.text))counts.set(id,(counts.get(id)??0)+1)
+  const dups=[...counts.entries()].filter(([,c])=>c>1).map(([id])=>id)
+  const parts=[]
+  if(missing.length)parts.push(`缺失块标识：${missing.slice(0,8).join('、')}${missing.length>8?` 等 ${missing.length} 块`:''}`)
+  if(multi.length)parts.push(`跨块并入：${multi.slice(0,6).join('、')}${multi.length>6?` 等 ${multi.length} 处`:''}`)
+  if(dups.length)parts.push(`重复块标识：${dups.slice(0,8).join('、')}${dups.length>8?` 等 ${dups.length} 块`:''}`)
+  if(parts.length)throw new Error(`增量译文返回缺少唯一块编号（${parts.join('；')}）`)
   throw err
  }
  if(expected.length!==returned.length||returned.some((b,i)=>b.blockId!==expected[i].blockId))throw new Error('增量翻译返回缺块、重复块或顺序变化，保留已有结果')

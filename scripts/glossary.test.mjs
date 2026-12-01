@@ -1639,6 +1639,45 @@ test('delta consolidation reconciles intra-group proposal drops and cross-group 
  }finally{await f.close()}
 })
 
+test('echoed input passages in glossary analysis report exact failing unitId and preserve sibling units for checkpoint resume',async()=>{
+ const f=await setup({source:'First philosophical passage about Dasein.\n\n'+'Ordinary bibliography prose. '.repeat(200),terms:[{src:'Dasein',dst:'此在',sense:'哲学概念'}]})
+ try{
+  const original=f.manager.command
+  const requestedCounts=[]
+  let echoLast=true
+  f.manager.command=async(t,cmd,args,io)=>{
+   const input=args[args.indexOf('--input')+1],output=args[args.indexOf('--output-dir')+1],kind=path.basename(input,'.txt')
+   const units=(await fs.readFile(input,'utf8')).trim().split('\n').map(JSON.parse)
+   if(kind==='analysis')requestedCounts.push(units.length)
+   await original(t,cmd,args,io)
+   if(kind==='analysis'&&echoLast){
+    echoLast=false
+    const lastReq=f.requestLog.at(-1)
+    const lastIdx=lastReq.pairs.length-1
+    // Simulate model echoing the input unit payload verbatim (passages instead of terms)
+    lastReq.pairs[lastIdx].dst=lastReq.pairs[lastIdx].src
+    const outFile=path.join(output,'analysis.txt')
+    const lines=(await fs.readFile(outFile,'utf8')).trim().split('\n')
+    lines[lastIdx]=lastReq.pairs[lastIdx].src
+    await fs.writeFile(outFile,lines.join('\n')+'\n')
+   }
+  }
+  await assert.rejects(
+   analyseBookGlossary(f.manager,f.task,{analysisMaxChars:400}),
+   /术语分析单元 A\d{4} 返回异常：模型回显了输入 passages 而未输出 terms 数组/
+  )
+  const receipt=JSON.parse(await fs.readFile(f.task.glossaryRuns.analysis.receiptFile,'utf8'))
+  assert.equal(receipt.errorCode,'GLOSSARY_RESULT_INVALID')
+  assert.equal(receipt.resumeAvailable,true)
+
+  // Retry resumes from checkpoint and submits only the single failed unit
+  const done=await analyseBookGlossary(f.manager,f.task,{analysisMaxChars:400,retryErrors:true})
+  assert.ok(requestedCounts[0]>1)
+  assert.equal(requestedCounts[1],1)
+  assert.equal(done.status,'complete')
+ }finally{await f.close()}
+})
+
 
 
 

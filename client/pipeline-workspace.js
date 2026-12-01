@@ -19,6 +19,8 @@ function renderPipelineWorkspace(ctx) {
     pipelineSubFilter,
     setPipelineSubFilter,
     task,
+    setTask,
+    cloudStatus,
     setSelectedFolder,
     setShowHidden,
     taskOffset,
@@ -100,7 +102,12 @@ function renderPipelineWorkspace(ctx) {
         'div',
         { className: 'rr-taskCardTopLine' },
         h('span', { className: 'rr-taskCardTitle' }, t.name),
-        h('span', { className: `rr-taskCardStatusTag ${tagClass}` }, statusBadge)
+        h(
+          'span',
+          { style: { display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 } },
+          t.executionTarget === 'cloud' ? h('span', { className: 'rr-cloudBadge' }, '☁ 云端') : null,
+          h('span', { className: `rr-taskCardStatusTag ${tagClass}` }, statusBadge)
+        )
       ),
       assigned.length || meta.hidden
         ? h(
@@ -291,7 +298,12 @@ function renderPipelineWorkspace(ctx) {
               h(
                 'div',
                 null,
-                h('span', { className: 'rr-taskDetailTypeTag' }, ({ book: '整本书', paper: '论文', chapter: '章节节选', collection: '文章合集' })[task.kind]),
+                h(
+                  'div',
+                  { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                  h('span', { className: 'rr-taskDetailTypeTag' }, ({ book: '整本书', paper: '论文', chapter: '章节节选', collection: '文章合集' })[task.kind]),
+                  task.executionTarget === 'cloud' ? h('span', { className: 'rr-cloudBadge' }, '☁ 云服务端托管') : null
+                ),
                 h('h1', { className: 'rr-taskDetailH1' }, task.name)
               ),
               h(
@@ -340,6 +352,19 @@ function renderPipelineWorkspace(ctx) {
                 )
             ),
             !task.legacy
+              ? h(CloudTaskExecutionBar, {
+                  task,
+                  cloudStatus,
+                  api,
+                  act,
+                  setTask,
+                  setMessage,
+                  setServices,
+                  busy,
+                  nextAction,
+                })
+              : null,
+            !task.legacy && task.executionTarget !== 'cloud'
               ? h(
                   'details',
                   {
@@ -469,15 +494,19 @@ function renderPipelineWorkspace(ctx) {
                       task.stuckPages.map(page => h('li', { key: page.chapterId + ':' + page.page }, `第 ${page.page} 页 · 章 ${page.chapterId} · ${page.reason}`))
                     ),
                     h(
-                      'label',
-                      null,
-                      '重试模型',
-                      h(
-                        'select',
-                        { 'aria-label': '重试无法处理的页面', value: stuckModel, onChange: e => setStuckModel(e.target.value), disabled: busy },
-                        h('option', { value: '' }, '请选择模型'),
-                        retryModels.map(m => h('option', { key: m.id, value: m.id }, m.name))
-                      )
+                      'div',
+                      { className: 'rr-fieldBlock', style: { margin: '8px 0' } },
+                      h('span', { className: 'rr-fieldTitle' }, '选择重试模型（仅限支持图像输入的视觉模型）'),
+                      h(ProviderModelSelect, {
+                        ariaLabel: '重试无法处理的页面',
+                        options: retryModels,
+                        value: stuckModel,
+                        onChange: setStuckModel,
+                        emptyLabel: '请选择供应商',
+                        modelPlaceholder: '请先选择供应商',
+                        disabled: busy,
+                        compact: true,
+                      })
                     ),
                     h('div', { className: 'rr-rowActions' }, button('用所选模型重试这些页', retryStuckPages, 'rr-buttonPrimary', { disabled: busy || !stuckModel }))
                   )
@@ -642,7 +671,7 @@ function renderPipelineWorkspace(ctx) {
                 h(
                   'p',
                   null,
-                  task.worker.model,
+                  task.worker.provider && task.worker.provider !== 'not_required' ? `${task.worker.provider} · ${task.worker.model}` : task.worker.model,
                   task.input.type !== 'markdown'
                     ? h('span', { className: 'rr-concurrencyTag' }, ['paper', 'chapter'].includes(task.kind) ? `${task.pageConcurrency ?? 4} 页并发` : `${task.transcriptionConcurrency ?? 2} 章并发`)
                     : null,

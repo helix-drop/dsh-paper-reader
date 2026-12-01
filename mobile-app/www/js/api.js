@@ -724,4 +724,33 @@ export const readerApi = {
       return local
     }
   },
+
+  async listCloudLiveTasks(settings, { signal } = {}) {
+    return apiJson(settings, '/cloud-pipeline/live/tasks', { timeoutMs: 12000, retries: 0, signal })
+  },
+
+  async getCloudTaskEvents(settings, taskId, { cursor = null, role = '', signal } = {}) {
+    const qs = new URLSearchParams()
+    if (cursor !== null && cursor !== undefined && cursor !== '') qs.set('cursor', String(cursor))
+    if (role && role !== 'all') qs.set('role', role)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return apiJson(settings, `/cloud-pipeline/live/tasks/${encodeURIComponent(taskId)}/events${suffix}`, { timeoutMs: 15000, retries: 0, signal })
+  },
+
+  async getCloudTaskTrace(settings, taskId, requestId, { signal } = {}) {
+    return apiJson(
+      settings,
+      `/cloud-pipeline/live/tasks/${encodeURIComponent(taskId)}/traces/${encodeURIComponent(requestId)}`,
+      { timeoutMs: 15000, retries: 0, signal },
+    )
+  },
+
+  async openCloudTaskStream(settings, taskId, { cursor = null, signal } = {}) {
+    const qs = cursor !== null && cursor !== undefined && cursor !== '' ? `?cursor=${encodeURIComponent(String(cursor))}` : ''
+    return apiFetch(settings, `/cloud-pipeline/live/tasks/${encodeURIComponent(taskId)}/stream${qs}`, {
+      timeoutMs: 0,
+      retries: 0,
+      signal,
+    })
+  },
 }

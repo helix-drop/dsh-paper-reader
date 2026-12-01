@@ -169,3 +169,35 @@ test('confirmPhase persists model preferences and glossaryDomains across tasks a
   assert.deepEqual(persisted.glossaryDomains,['continental-philosophy','chinese-medicine-history'])
  }finally{await reloaded?.index.close();await f.close()}
 })
+
+test('confirmPhase rejects agy CLI orchestrator outside delivery, validates vision modality, and /worker updates primary + fallbacks atomically',async()=>{
+ const f=await fixture();try{
+  await assert.rejects(
+   f.manager.confirmPhase(f.task.id,{phase:'transcription',orchestratorModel:'agy/gemini-3-flash',workerId:'fixture:vision'}),
+   /Antigravity CLI 模型仅用于审校阶段/,
+  )
+  f.manager.modelService={
+   validate:async(choice,opts={})=>{
+    if(opts.images&&choice.model==='text-only')throw Object.assign(new Error('所选模型不支持图像输入'),{code:'UNSUPPORTED_CONTENT'})
+    return {}
+   },
+  }
+  await assert.rejects(
+   f.manager.confirmPhase(f.task.id,{phase:'transcription',orchestratorModel:'fixture/orch',workerId:'fixture:text-only'}),
+   /不支持图像输入/,
+  )
+  const workerRoute=taskRoutes(f.manager,async()=>{}).find(r=>r.method==='POST'&&r.pattern.test('/pipeline/tasks/'+f.task.id+'/worker'))
+  let routePayload=null
+  await workerRoute.handler(
+   Readable.from([JSON.stringify({workerId:'fixture:vision-new',fallbackIds:['fixture:vision-fb1','fixture:vision-fb2']})]),
+   {writeHead(){},end:s=>{routePayload=JSON.parse(s)}},
+   null,
+   [null,f.task.id],
+  )
+  assert.equal(routePayload.worker.model,'vision-new')
+  assert.deepEqual(routePayload.worker.fallbacks,[
+   {provider:'fixture',model:'vision-fb1'},
+   {provider:'fixture',model:'vision-fb2'},
+  ])
+ }finally{await f.close()}
+})

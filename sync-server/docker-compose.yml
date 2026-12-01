@@ -3,6 +3,9 @@ services:
     build:
       context: ..
       dockerfile: sync-server/Dockerfile
+      args:
+        # 设为 1 以在镜像中额外安装 PyMuPDF (fitz)，用于云端直接执行 PDF 转写流水线
+        ENABLE_PDF_PIPELINE: ${ENABLE_PDF_PIPELINE:-0}
     container_name: paper-reader-sync
     restart: unless-stopped
     environment:
@@ -10,8 +13,24 @@ services:
       - SYNC_DATA_DIR=/data
       # 建议替换为长随机密钥，例如: openssl rand -hex 24
       - SYNC_TOKEN=${SYNC_TOKEN:-}
+      # --- 可选：云服务端流水线执行（方案 A）---
+      # 也可在 PC 端「服务设置 → 云端流水线执行引擎」界面中在线配置并持久保存到 /data
+      - CLOUD_PIPELINE_ENABLED=${CLOUD_PIPELINE_ENABLED:-0}
+      - CLOUD_PIPELINE_SCRIPTS_DIR=${CLOUD_PIPELINE_SCRIPTS_DIR:-}
+      - CLOUD_OPENAI_BASE_URL=${CLOUD_OPENAI_BASE_URL:-}
+      - CLOUD_OPENAI_API_KEY=${CLOUD_OPENAI_API_KEY:-}
+      - CLOUD_OPENAI_MODELS=${CLOUD_OPENAI_MODELS:-}
+      - CLOUD_ANTHROPIC_BASE_URL=${CLOUD_ANTHROPIC_BASE_URL:-}
+      - CLOUD_ANTHROPIC_API_KEY=${CLOUD_ANTHROPIC_API_KEY:-}
+      - CLOUD_ANTHROPIC_MODELS=${CLOUD_ANTHROPIC_MODELS:-}
+      - CLOUD_GEMINI_API_KEY=${CLOUD_GEMINI_API_KEY:-}
+      - CLOUD_GEMINI_MODELS=${CLOUD_GEMINI_MODELS:-}
+      - PADDLEOCR_TOKEN=${PADDLEOCR_TOKEN:-}
+      - MINERU_API_KEY=${MINERU_API_KEY:-}
     volumes:
       - ./data:/data
+      # 如需在云端直接执行 PDF 视觉转写，将工作区脚本目录以只读方式挂载并设置 CLOUD_PIPELINE_SCRIPTS_DIR=/pipeline-scripts
+      # - ./pipeline-scripts:/pipeline-scripts:ro
     ports:
       - "4180:4180"
 

@@ -108,19 +108,25 @@ export class TaskSessions {
     for(const role of Object.keys(roles))await this.append(data,role,digest(['binding',t.id,role]),new Date().toISOString(),`已绑定文档：${t.name}。${role==='orchestrator'?'本会话用于编排与汇总后台执行反馈。【手册要求】首次处理阅读 docs/PIPELINE-MANUAL.md；已读且未变时复用，异常先查 §3.3 现有恢复入口，严格遵循目录三重交叉核验与底本快照冻结 SOP。':'本会话记录外部程序的实际执行、请求与响应，不会因查看会话而额外调用模型。'}尚未启动的步骤不会显示为调用成功。`)
     this.errors.delete(t.id);return data
   })}
-  async resetSessions(t){
+  async resetSessions(t,{preserveOrchestrator=null}={}){
     await this.serial(t.id,async()=>{
       const data=await read(this.file(t.id),{sessions:{}})
-      const previous={...(data.previousSessions??{}),...(data.sessions??{})}
+      const keptOrch=preserveOrchestrator&&data.sessions?.orchestrator===preserveOrchestrator?preserveOrchestrator:null
+      const previous={...(data.previousSessions??{})}
       for(const [role,id] of Object.entries(data.sessions??{})){
+        if(role==='orchestrator'&&id===keptOrch)continue
         if(id){
+          previous[role]=id
           await this.abortSession(id)
           try{await this.host.workspaceRegistry?.archiveSession?.(id)}catch{}
           try{await this.host.sessionController?.delete?.({sessionId:id})}catch{}
           if(typeof this.unregister==='function'){try{await this.unregister(id)}catch{}}
         }
       }
-      data.previousSessions=previous;data.sessions={};data.recorded={};data.authorizedStage=null
+      data.previousSessions=previous
+      data.sessions=keptOrch?{orchestrator:keptOrch}:{}
+      data.recorded={}
+      data.authorizedStage=keptOrch?(data.authorizedStage??'prepare'):null
       await this.write(this.file(t.id),data)
       const journalFile=path.join(this.manager.dir(t.id),'execution-events.jsonl')
       await fs.writeFile(journalFile,'',{mode:0o600}).catch(()=>{})

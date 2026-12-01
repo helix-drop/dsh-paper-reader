@@ -10,6 +10,7 @@ import { exportBookmarks } from '../modules/pipeline/bookmarks.js'
 import { CloudSyncStore } from './store.mjs'
 import { CloudAuthStore } from './auth.mjs'
 import { renderPdfPage } from './pdf-renderer.mjs'
+import { CloudPipelineService } from './cloud-pipeline.mjs'
 
 const gzipAsync = promisify(gzip)
 const brotliAsync = promisify(brotliCompress)
@@ -196,6 +197,14 @@ export async function createSyncServer(options = {}) {
   const token = await resolveOrCreateToken(dataDir, options.token ?? process.env.SYNC_TOKEN)
   const store = new CloudSyncStore(dataDir)
   const authStore = new CloudAuthStore(dataDir, token, { vaultName: options.vaultName, now: options.now })
+  const cloudPipeline = new CloudPipelineService({
+    dataDir,
+    store,
+    pythonBin,
+    pipelineRoot: options.pipelineRoot,
+    scriptsDir: options.scriptsDir,
+    fetchImpl: options.llmFetch ?? fetch,
+  })
   await authStore.init()
   void store.cleanupStaleUploads().catch(() => {})
 
@@ -366,6 +375,141 @@ export async function createSyncServer(options = {}) {
       method: 'POST',
       pattern: /^\/sync\/prune$/,
       handler: async req => store.pruneCache(await readJsonBody(req).catch(() => ({}))),
+    },
+
+    // Cloud Pipeline execution endpoints (root-key protected)
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/status$/,
+      rootOnly: true,
+      handler: async () => cloudPipeline.status(),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/cloud-pipeline\/config$/,
+      rootOnly: true,
+      handler: async req => cloudPipeline.saveConfig(await readJsonBody(req, 256 * 1024)),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/cloud-pipeline\/test-provider$/,
+      rootOnly: true,
+      handler: async req => cloudPipeline.testProvider(await readJsonBody(req, 64 * 1024)),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/models$/,
+      rootOnly: true,
+      handler: async () => cloudPipeline.modelCatalog(),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/tasks$/,
+      rootOnly: true,
+      handler: async () => cloudPipeline.listTasks(),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/cloud-pipeline\/tasks$/,
+      rootOnly: true,
+      handler: async req => cloudPipeline.createOrSyncTask(await readJsonBody(req, MAX_JSON_BYTES)),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)$/,
+      rootOnly: true,
+      handler: async (_req, _res, _url, m) => cloudPipeline.getTask(decodeURIComponent(m[1])),
+    },
+    {
+      method: 'DELETE',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)$/,
+      rootOnly: true,
+      handler: async (_req, _res, _url, m) => cloudPipeline.deleteTask(decodeURIComponent(m[1])),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)\/profile$/,
+      rootOnly: true,
+      handler: async (req, _res, _url, m) => cloudPipeline.updateProfile(
+        decodeURIComponent(m[1]),
+        await readJsonBody(req, 512 * 1024),
+      ),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)\/structure$/,
+      rootOnly: true,
+      handler: async (_req, _res, _url, m) => cloudPipeline.getStructure(decodeURIComponent(m[1])),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)\/structure$/,
+      rootOnly: true,
+      handler: async (req, _res, _url, m) => cloudPipeline.confirmStructure(
+        decodeURIComponent(m[1]),
+        await readJsonBody(req, 512 * 1024),
+      ),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)\/run$/,
+      rootOnly: true,
+      handler: async (req, _res, _url, m) => cloudPipeline.runTask(
+        decodeURIComponent(m[1]),
+        await readJsonBody(req, 256 * 1024),
+      ),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)\/stop$/,
+      rootOnly: true,
+      handler: async (_req, _res, _url, m) => cloudPipeline.stopTask(decodeURIComponent(m[1])),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/tasks\/([^/]+)\/export-result$/,
+      rootOnly: true,
+      handler: async (_req, _res, _url, m) => cloudPipeline.exportTaskResult(decodeURIComponent(m[1])),
+    },
+
+    // Cloud Pipeline read-only live session viewer endpoints (accessible by both PC root & paired mobile/web devices)
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/live\/tasks$/,
+      handler: async () => cloudPipeline.listLiveTasks(),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/live\/tasks\/([^/]+)\/events$/,
+      handler: async (_req, _res, url, m) => cloudPipeline.getTaskEvents(
+        decodeURIComponent(m[1]),
+        {
+          cursor: url.searchParams.has('cursor') ? url.searchParams.get('cursor') : null,
+          role: url.searchParams.get('role') ?? '',
+        },
+      ),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/live\/tasks\/([^/]+)\/stream$/,
+      handler: async (req, res, url, m) => {
+        setCors(res)
+        await cloudPipeline.streamTaskEvents(
+          decodeURIComponent(m[1]),
+          req,
+          res,
+          { cursor: url.searchParams.has('cursor') ? url.searchParams.get('cursor') : null },
+        )
+        return null
+      },
+    },
+    {
+      method: 'GET',
+      pattern: /^\/cloud-pipeline\/live\/tasks\/([^/]+)\/traces\/([^/]+)$/,
+      handler: async (_req, _res, _url, m) => cloudPipeline.getTaskTrace(
+        decodeURIComponent(m[1]),
+        decodeURIComponent(m[2]),
+      ),
     },
 
     // Reader & Pipeline compatible endpoints
@@ -678,7 +822,8 @@ export async function createSyncServer(options = {}) {
   })
 
   server.requestTimeout = 0
-  return { server, store, authStore, token, dataDir }
+  server.on('close', () => { void cloudPipeline.close().catch(() => {}) })
+  return { server, store, authStore, cloudPipeline, token, dataDir }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

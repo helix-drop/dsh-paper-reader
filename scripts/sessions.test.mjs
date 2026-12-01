@@ -142,6 +142,10 @@ test('resetSessions safely rotates session identities without self-deadlock',asy
  const f=await fixture();try{
   const initial=await f.monitor.ensure(f.task)
   assert.ok(initial.sessions.orchestrator)
+  const preserved=await f.monitor.resetSessions(f.task,{preserveOrchestrator:initial.sessions.orchestrator})
+  assert.equal(preserved.sessions.orchestrator,initial.sessions.orchestrator)
+  assert.notEqual(preserved.sessions.worker,initial.sessions.worker)
+  assert.equal(preserved.previousSessions.worker,initial.sessions.worker)
   const resetRes=await f.monitor.resetSessions(f.task)
   assert.ok(resetRes.sessions.orchestrator)
   assert.notEqual(resetRes.sessions.orchestrator,initial.sessions.orchestrator)

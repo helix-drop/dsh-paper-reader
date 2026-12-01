@@ -63,6 +63,167 @@ export function expectedJsonlineIds(messages){
  return []
 }
 
+export function expectedGlossaryContracts(messages){
+ const contracts=new Map()
+ const userMessages=(messages??[]).filter(m=>m?.role==='user')
+ for(let i=userMessages.length-1;i>=0;i--){
+  const content=userMessages[i]?.content
+  const text=typeof content==='string'?content:Array.isArray(content)?content.filter(b=>b?.type==='text').map(b=>b.text).join('\n'):''
+  const fences=[...text.matchAll(/```jsonline\s*\r?\n([\s\S]*?)```/gi)]
+  const candidateBlock=fences.length?fences[fences.length-1][1]:''
+  if(!candidateBlock.trim())continue
+  let found=false
+  for(const rawLine of candidateBlock.split(/\r?\n/)){
+   const line=rawLine.trim()
+   if(!line)continue
+   try{
+    const obj=JSON.parse(line)
+    if(!obj||typeof obj!=='object'||Array.isArray(obj)||!Number.isSafeInteger(obj.id)||typeof obj.text!=='string')continue
+    const inner=JSON.parse(obj.text)
+    if(!inner||typeof inner!=='object'||Array.isArray(inner)||typeof inner.unitId!=='string'||!inner.unitId)continue
+    if(Array.isArray(inner.passages)){
+     contracts.set(obj.id,{id:obj.id,unitId:inner.unitId,kind:'analysis',requiredKey:'terms',inputKey:'passages'})
+     found=true
+    }else if(Array.isArray(inner.entries)){
+     contracts.set(obj.id,{id:obj.id,unitId:inner.unitId,kind:'consolidation',requiredKey:'groups',inputKey:'entries'})
+     found=true
+    }
+   }catch{}
+  }
+  if(found)return contracts
+ }
+ return contracts
+}
+
+export function validateGlossaryJsonlinePass(text,contracts){
+ if(!contracts||!contracts.size)return {ok:true,issues:[]}
+ const expectedSet=new Set(contracts.keys())
+ const byId=new Map()
+ for(const item of scanJsonlineObjects(text,expectedSet)){
+  try{
+   const obj=JSON.parse(item.raw)
+   byId.set(obj.id,obj.text)
+  }catch{}
+ }
+ const issues=[]
+ for(const [id,contract] of contracts.entries()){
+  const rawInner=byId.get(id)
+  if(typeof rawInner!=='string'||!rawInner.trim()){
+   issues.push({id,unitId:contract.unitId,code:'missing_item',detail:`outer id ${id} (${contract.unitId}) missing`})
+   continue
+  }
+  const innerBody=rawInner.trim().replace(/^```(?:json|jsonl|jsonline)?[ \t]*\r?\n/i,'').replace(/\r?\n```[ \t]*$/,'').trim()
+  let parsed=null
+  try{parsed=JSON.parse(innerBody)}catch{}
+  if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
+   if(parsed.unitId!==contract.unitId){
+    issues.push({id,unitId:contract.unitId,code:'unit_id_mismatch',detail:`unitId mismatch for id ${id}: expected ${contract.unitId}, got ${String(parsed.unitId??'missing')}`})
+    continue
+   }
+   const hasRequired=contract.kind==='analysis'
+    ?Array.isArray(parsed.terms)
+    :(Array.isArray(parsed.groups)||Array.isArray(parsed.decisions))
+   if(!hasRequired){
+    const echoed=Array.isArray(parsed[contract.inputKey])
+    issues.push({id,unitId:contract.unitId,code:echoed?'echoed_input':'missing_required_key',detail:echoed?`unit ${contract.unitId} echoed input "${contract.inputKey}" instead of "${contract.requiredKey}"`:`unit ${contract.unitId} omitted required "${contract.requiredKey}" array`})
+   }
+   continue
+  }
+  // If inner JSON has minor escaping glitches that downstream decodeGlossaryRecord can repair,
+  // only reject when it clearly echoed input keys or completely lacks the required schema key/unitId.
+  const hasRequiredPattern=contract.kind==='analysis'?/"terms"\s*:\s*\[/.test(innerBody):/"(?:groups|decisions)"\s*:\s*\[/.test(innerBody)
+  const hasEchoPattern=new RegExp(`"${contract.inputKey}"\\s*:\\s*\\[`).test(innerBody)
+  if(hasEchoPattern&&!hasRequiredPattern){
+   issues.push({id,unitId:contract.unitId,code:'echoed_input',detail:`unit ${contract.unitId} echoed input "${contract.inputKey}" instead of "${contract.requiredKey}"`})
+  }else if(!hasRequiredPattern||!innerBody.includes(`"${contract.unitId}"`)){
+   issues.push({id,unitId:contract.unitId,code:'invalid_inner_json',detail:`unit ${contract.unitId} did not return valid inner JSON containing unitId and "${contract.requiredKey}" array`})
+  }
+ }
+ return {ok:issues.length===0,issues}
+}
+
+function buildGlossaryRetryHint(contracts,check){
+ const details=check.issues.map(i=>`- ${i.detail}`).join('\n')
+ const examples=[...contracts.values()].slice(0,3).map(c=>JSON.stringify({id:c.id,text:JSON.stringify({unitId:c.unitId,[c.requiredKey]:[]})})).join('\n')
+ return [
+  'Your previous response violated the required terminology JSONLINE schema:',
+  details,
+  'Do NOT copy or echo the input "passages" or "entries" fields.',
+  'Return ONLY the required outer JSONLINE line(s) with the exact outer "id" and inner "unitId", where the inner JSON contains the required "terms" (for analysis) or "groups" (for consolidation) array.',
+  'If an input unit (such as bibliography or index entries) contains no extractable academic terms or requires no consolidation changes, return an empty array as shown below:',
+  examples,
+ ].join('\n')
+}
+
+const dshBlockIds=text=>[...String(text??'').matchAll(/<!--\s*dsh-block:([a-zA-Z0-9_-]+)\s*-->/g)].map(m=>m[1])
+
+export function expectedTranslationBlockContracts(messages){
+ const contracts=new Map()
+ const userMessages=(messages??[]).filter(m=>m?.role==='user')
+ for(let i=userMessages.length-1;i>=0;i--){
+  const content=userMessages[i]?.content
+  const text=typeof content==='string'?content:Array.isArray(content)?content.filter(b=>b?.type==='text').map(b=>b.text).join('\n'):''
+  const fences=[...text.matchAll(/```jsonline\s*\r?\n([\s\S]*?)```/gi)]
+  const candidateBlock=fences.length?fences[fences.length-1][1]:''
+  if(!candidateBlock.trim())continue
+  let hasAnyMarker=false
+  const items=[]
+  for(const rawLine of candidateBlock.split(/\r?\n/)){
+   const line=rawLine.trim()
+   if(!line)continue
+   try{
+    const obj=JSON.parse(line)
+    if(!obj||typeof obj!=='object'||Array.isArray(obj)||!Number.isSafeInteger(obj.id)||typeof obj.text!=='string')continue
+    const markers=dshBlockIds(obj.text)
+    if(markers.length)hasAnyMarker=true
+    items.push({id:obj.id,expectedBlockIds:markers})
+   }catch{}
+  }
+  if(hasAnyMarker){
+   for(const item of items)contracts.set(item.id,item)
+   return contracts
+  }
+ }
+ return contracts
+}
+
+export function validateTranslationJsonlinePass(text,contracts){
+ if(!contracts||!contracts.size)return {ok:true,issues:[]}
+ const expectedSet=new Set(contracts.keys())
+ const byId=new Map()
+ for(const item of scanJsonlineObjects(text,expectedSet)){
+  try{
+   const obj=JSON.parse(item.raw)
+   byId.set(obj.id,obj.text)
+  }catch{}
+ }
+ const issues=[]
+ for(const [id,contract] of contracts.entries()){
+  const outText=byId.get(id)
+  if(typeof outText!=='string'){
+   issues.push({id,code:'missing_item',detail:`outer id ${id} missing`})
+   continue
+  }
+  const actual=dshBlockIds(outText)
+  if(JSON.stringify(actual)!==JSON.stringify(contract.expectedBlockIds)){
+   const expStr=contract.expectedBlockIds.length?contract.expectedBlockIds.map(x=>`<!--dsh-block:${x}-->`).join(', '):'none'
+   const actStr=actual.length?actual.map(x=>`<!--dsh-block:${x}-->`).join(', '):'none'
+   issues.push({id,code:'block_id_mismatch',detail:`id ${id} block markers mismatch (expected: ${expStr}; got: ${actStr})`})
+  }
+ }
+ return {ok:issues.length===0,issues}
+}
+
+function buildTranslationBlockRetryHint(check){
+ const details=check.issues.slice(0,8).map(i=>`- ${i.detail}`).join('\n')
+ return [
+  'Your previous JSONLINE translation violated block-marker alignment:',
+  details,
+  'Keep every JSONLINE item strictly aligned 1:1 with its own input id. Do NOT merge adjacent sentences across different ids or copy another item\'s <!--dsh-block:...--> marker into a preceding/following line.',
+  'Preserve the EXACT <!--dsh-block:...--> comment(s) that appear in each input item (and add NONE if an input item has none). Return ONLY the complete corrected outer JSONLINE lines.',
+ ].join('\n')
+}
+
 function scanJsonlineObjects(text,expectedSet){
  const found=[]
  const str=String(text??'')
@@ -152,7 +313,7 @@ export function isRetryableLeaseError(error,outerAborted=false){
  const message=String(error?.message??'')
  if(['MODEL_NOT_AVAILABLE','MODEL_NOT_APPROVED','UNSUPPORTED_CONTENT','INVALID_REQUEST','CONTEXT_WINDOW_EXCEEDED','OUTPUT_LIMIT','UPSTREAM_TIMEOUT','UNAUTHORIZED','NOT_FOUND','CATALOG_UNAVAILABLE','UNSUPPORTED_OPTION','INVALID_CONFIG','UNKNOWN_MODEL'].includes(code))return false
  if(code==='RATE_LIMIT')return !/usage\s+limit|\bquota\b|quota\s+will\s+reset|rate_limit_error.*limit/i.test(message)
- if(['STREAM_IDLE_TIMEOUT','TRANSPORT','INCOMPLETE_RESPONSE','EMPTY_RESPONSE','ABORTED','INVALID_JSONLINE_RESPONSE'].includes(code))return true
+ if(['STREAM_IDLE_TIMEOUT','TRANSPORT','INCOMPLETE_RESPONSE','EMPTY_RESPONSE','ABORTED','INVALID_JSONLINE_RESPONSE','INVALID_GLOSSARY_RESPONSE','INVALID_TRANSLATION_BLOCK_IDS'].includes(code))return true
  if(/flagged as potentially violating our usage policy/i.test(message))return true
  if(Number.isInteger(status)&&status>=400&&status<500&&![408,409,425,429].includes(status))return false
  if(Number.isInteger(status)&&(status>=500||[408,409,425,429].includes(status)))return !/usage\s+limit|\bquota\b|quota\s+will\s+reset/i.test(message)
@@ -285,18 +446,20 @@ export class HarnessModels {
     }
     await this.validate(selection,{images:messages?.some(m=>m.content?.some?.(b=>b.type==='image'))})
     const expectedIds=req.url==='/v1/chat/completions'?expectedJsonlineIds(messages):[]
+    const glossaryContracts=req.url==='/v1/chat/completions'?expectedGlossaryContracts(messages):new Map()
+    const translationContracts=req.url==='/v1/chat/completions'&&!glossaryContracts.size?expectedTranslationBlockContracts(messages):new Map()
     record={requestId:randomUUID(),sessionId,provider:selection.provider,requested_model:selection.model,model:modelKey(selection),startedAt:new Date().toISOString(),prompt:body.prompt,messages,system,images:body.images?.map(({name,mediaType})=>({name,mediaType})),attempts:[],response:null,error:null}
     if(directory){await fs.mkdir(directory,{recursive:true});trace=path.join(directory,`harness-${record.requestId}.json`);await fs.writeFile(trace,JSON.stringify(record),{mode:0o600})}
     await onEvent?.({event:'request_started',...selection,requestId:record.requestId})
     const isSse=req.url==='/v1/chat/completions'&&Boolean(body.stream)
     if(isSse){flushTimer=setTimeout(startSse,headerFlushMs);flushTimer.unref?.()}
     const maxTokens=body.max_tokens??body.max_completion_tokens??(req.url==='/call'?undefined:131072)
-    let result,wireText='',wireRecovered=false
+    let result,wireText='',wireRecovered=false,requestMessages=messages
     for(let attempt=1;;attempt++){
      if(controller.signal.aborted)throw Object.assign(new Error('Client disconnected or lease closed'),{code:'ABORTED'})
      const attemptStartMs=Date.now(),attemptStartedAt=new Date(attemptStartMs).toISOString()
      try{
-      const candidate=await this.generate(selection,{messages,system,...(maxTokens?{maxTokens}:{}),signal:controller.signal,sessionId,streamIdleTimeoutMs,...(isSse?{onActivity:()=>startSse()}:{})})
+      const candidate=await this.generate(selection,{messages:requestMessages,system,...(maxTokens?{maxTokens}:{}),signal:controller.signal,sessionId,streamIdleTimeoutMs,...(isSse?{onActivity:()=>startSse()}:{})})
       if(expectedIds.length){
        const extracted=extractFinalJsonlinePass(candidate.text,expectedIds)
        if(!extracted.complete&&attempt<attemptLimit&&!controller.signal.aborted&&(deadline-Date.now())>2000){
@@ -307,8 +470,40 @@ export class HarnessModels {
         await sleepAbortable(delayMs,controller.signal)
         continue
        }
+       const candidateWireText=extracted.recovered?extracted.text:candidate.text
+       if(glossaryContracts.size){
+        const glossaryCheck=validateGlossaryJsonlinePass(candidateWireText,glossaryContracts)
+        if(!glossaryCheck.ok&&attempt<attemptLimit&&!controller.signal.aborted&&(deadline-Date.now())>2000){
+         const invalidErr=Object.assign(new Error(glossaryCheck.issues.map(i=>i.detail).join('; ')),{code:'INVALID_GLOSSARY_RESPONSE'})
+         record.attempts.push({attempt,startedAt:attemptStartedAt,completedAt:new Date().toISOString(),durationMs:Date.now()-attemptStartMs,ok:false,error:modelFailure(invalidErr)})
+         requestMessages=[
+          ...messages,
+          {role:'assistant',content:[{type:'text',text:candidateWireText.slice(0,600)}]},
+          {role:'user',content:[{type:'text',text:buildGlossaryRetryHint(glossaryContracts,glossaryCheck)}]},
+         ]
+         const delayMs=Math.min(baseRetryDelayMs*attempt,Math.max(0,deadline-Date.now()-2000))
+         if(trace)await fs.writeFile(trace,JSON.stringify(record),{mode:0o600})
+         await sleepAbortable(delayMs,controller.signal)
+         continue
+        }
+       }else if(translationContracts.size){
+        const transCheck=validateTranslationJsonlinePass(candidateWireText,translationContracts)
+        if(!transCheck.ok&&attempt<attemptLimit&&!controller.signal.aborted&&(deadline-Date.now())>2000){
+         const invalidErr=Object.assign(new Error(transCheck.issues.map(i=>i.detail).join('; ')),{code:'INVALID_TRANSLATION_BLOCK_IDS'})
+         record.attempts.push({attempt,startedAt:attemptStartedAt,completedAt:new Date().toISOString(),durationMs:Date.now()-attemptStartMs,ok:false,error:modelFailure(invalidErr)})
+         requestMessages=[
+          ...messages,
+          {role:'assistant',content:[{type:'text',text:candidateWireText.slice(0,1200)}]},
+          {role:'user',content:[{type:'text',text:buildTranslationBlockRetryHint(transCheck)}]},
+         ]
+         const delayMs=Math.min(baseRetryDelayMs*attempt,Math.max(0,deadline-Date.now()-2000))
+         if(trace)await fs.writeFile(trace,JSON.stringify(record),{mode:0o600})
+         await sleepAbortable(delayMs,controller.signal)
+         continue
+        }
+       }
        wireRecovered=extracted.recovered
-       wireText=extracted.recovered?extracted.text:candidate.text
+       wireText=candidateWireText
       }else{
        wireText=candidate.text
       }

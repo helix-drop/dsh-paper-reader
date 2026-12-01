@@ -128,6 +128,11 @@ test('document_pipeline dispatches reset_transcription action', async () => {
       inject: () => {}
     }
     const sessionId = 'session-reset-test'
+    await fs.writeFile(path.join(f.taskDirectory, 'sessions.json'), JSON.stringify({
+      sessions: { orchestrator: sessionId, worker: 'session-worker-old' },
+      recorded: { 'rec-1': true },
+      authorizedStage: 'transcribe'
+    }))
     const taskSessionsFile = path.join(f.root, '.pipeline/dsh-task-sessions.json')
     await fs.mkdir(path.dirname(taskSessionsFile), {recursive: true})
     await fs.writeFile(taskSessionsFile, JSON.stringify({[sessionId]: f.taskId}))
@@ -140,6 +145,11 @@ test('document_pipeline dispatches reset_transcription action', async () => {
     const result = await toolDefinition.execute({action: 'reset_transcription'}, exec)
     assert.equal(result.state, 'ready')
     assert.equal(result.stages.transcribe, undefined)
+    // Calling orchestrator session stays bound instead of self-destructing mid-turn
+    const sess = JSON.parse(await fs.readFile(path.join(f.taskDirectory, 'sessions.json'), 'utf8'))
+    assert.equal(sess.sessions.orchestrator, sessionId)
+    assert.equal(sess.sessions.worker, undefined)
+    assert.equal(sess.previousSessions.worker, 'session-worker-old')
   } finally {
     await f.close()
   }

@@ -6,7 +6,7 @@ import path from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
-import {HarnessModels,DEFAULT_REQUEST_TIMEOUT_SECONDS,DEFAULT_FIRST_HEADER_TIMEOUT_MS,DEFAULT_STREAM_IDLE_TIMEOUT_MS,DEFAULT_LEASE_MAX_ATTEMPTS,expectedJsonlineIds,extractFinalJsonlinePass,isRetryableLeaseError} from '../modules/pipeline/harness-models.js'
+import {HarnessModels,DEFAULT_REQUEST_TIMEOUT_SECONDS,DEFAULT_FIRST_HEADER_TIMEOUT_MS,DEFAULT_STREAM_IDLE_TIMEOUT_MS,DEFAULT_LEASE_MAX_ATTEMPTS,expectedJsonlineIds,expectedGlossaryContracts,validateGlossaryJsonlinePass,expectedTranslationBlockContracts,validateTranslationJsonlinePass,extractFinalJsonlinePass,isRetryableLeaseError} from '../modules/pipeline/harness-models.js'
 import {TaskManager} from '../modules/pipeline/tasks.js'
 import {prepareReviewAudit,assembleReviewAudit,applyReviewAudit,runAgyReviewAudit} from '../modules/pipeline/review-audit.js'
 import {writeSourceMap} from '../modules/pipeline/source-map.js'
@@ -617,6 +617,145 @@ test('extractFinalJsonlinePass recovers duplicate harmony passes on /v1/chat/com
    assert.equal(trace.response, dupRaw)
    assert.equal(trace.attempts.length, 2)
    assert.equal(trace.attempts[0].error.code, 'INVALID_JSONLINE_RESPONSE')
+   assert.equal(trace.attempts[1].ok, true)
+  } finally {
+   await lease.close()
+  }
+ } finally {
+  await fs.rm(root, { recursive: true, force: true })
+ }
+})
+
+test('openLease detects echoed glossary input payloads (passages/entries) and performs guided schema retry', async () => {
+ const unitPayload = JSON.stringify({ unitId: 'A0647', passages: [{ blockId: 'B2113', text: 'Jaspers, Karl. Notizen zu Martin Heidegger.' }] })
+ const userPrompt = '输入：\n```jsonline\n' + JSON.stringify({ id: 0, text: unitPayload }) + '\n```'
+ const contracts = expectedGlossaryContracts([{ role: 'user', content: [{ type: 'text', text: userPrompt }] }])
+ assert.equal(contracts.size, 1)
+ assert.equal(contracts.get(0).unitId, 'A0647')
+ assert.equal(contracts.get(0).kind, 'analysis')
+
+ const echoedReply = '```jsonline\n' + JSON.stringify({ id: 0, text: unitPayload }) + '\n```'
+ const badCheck = validateGlossaryJsonlinePass(echoedReply, contracts)
+ assert.equal(badCheck.ok, false)
+ assert.equal(badCheck.issues[0].code, 'echoed_input')
+
+ const fixedReply = JSON.stringify({ id: 0, text: JSON.stringify({ unitId: 'A0647', terms: [] }) })
+ assert.equal(validateGlossaryJsonlinePass(fixedReply, contracts).ok, true)
+
+ // Consolidation contract also detects echoed entries
+ const consPayload = JSON.stringify({ unitId: 'G0002', entries: [{ id: 1, src: 'Dasein', dst: '此在', category: 'concept' }] })
+ const consPrompt = '输入：\n```jsonline\n' + JSON.stringify({ id: 0, text: consPayload }) + '\n```'
+ const consContracts = expectedGlossaryContracts([{ role: 'user', content: [{ type: 'text', text: consPrompt }] }])
+ assert.equal(consContracts.get(0).kind, 'consolidation')
+ assert.equal(validateGlossaryJsonlinePass(JSON.stringify({ id: 0, text: consPayload }), consContracts).issues[0].code, 'echoed_input')
+ assert.equal(validateGlossaryJsonlinePass(JSON.stringify({ id: 0, text: JSON.stringify({ unitId: 'G0002', groups: [] }) }), consContracts).ok, true)
+
+ // End-to-end: attempt 1 echoes passages, openLease injects corrective turn and attempt 2 returns valid terms:[]
+ const root = await fs.mkdtemp(path.join(os.tmpdir(), 'harness-glossary-echo-'))
+ try {
+  const { service } = fixture()
+  let calls = 0
+  const seenMessageCounts = []
+  service.host.llm.prepareCall = async config => ({
+   config,
+   stream: async function* (req) {
+    calls++
+    seenMessageCounts.push(req.messages.length)
+    if (calls === 1) {
+     yield { type: 'text-delta', text: echoedReply }
+     yield { type: 'finish', reason: { kind: 'stop' } }
+     return
+    }
+    const lastUserText = req.messages.at(-1).content[0].text
+    assert.match(lastUserText, /echoed input "passages"/i)
+    assert.match(lastUserText, /A0647/)
+    yield { type: 'text-delta', text: fixedReply }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+   }
+  })
+  const lease = await service.openLease([{ provider: 'dynamic', model: 'new-model' }], { directory: root, maxAttempts: 3, retryDelayMs: 5 })
+  try {
+   const response = await fetch(lease.url + '/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + lease.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'dynamic/new-model', messages: [{ role: 'user', content: userPrompt }], stream: false })
+   })
+   assert.equal(response.status, 200)
+   const completion = await response.json()
+   assert.equal(completion.choices[0].message.content, fixedReply)
+   assert.equal(calls, 2)
+   assert.deepEqual(seenMessageCounts, [1, 3])
+
+   const traceFile = path.join(root, (await fs.readdir(root)).find(f => f.startsWith('harness-')))
+   const trace = JSON.parse(await fs.readFile(traceFile, 'utf8'))
+   assert.equal(trace.attempts.length, 2)
+   assert.equal(trace.attempts[0].error.code, 'INVALID_GLOSSARY_RESPONSE')
+   assert.equal(trace.attempts[1].ok, true)
+  } finally {
+   await lease.close()
+  }
+ } finally {
+  await fs.rm(root, { recursive: true, force: true })
+ }
+})
+
+test('openLease detects leaked or missing dsh-block markers in JSONLINE translation and performs guided retry', async () => {
+ const userPrompt = '待翻译的文本为：\n```jsonline\n' +
+  JSON.stringify({ id: 0, text: 'First block ending with and <!--dsh-block:B1726-->' }) + '\n' +
+  JSON.stringify({ id: 1, text: 'continuation on next page. <!--dsh-block:B1727-->' }) + '\n```'
+ const contracts = expectedTranslationBlockContracts([{ role: 'user', content: [{ type: 'text', text: userPrompt }] }])
+ assert.equal(contracts.size, 2)
+ assert.deepEqual(contracts.get(0).expectedBlockIds, ['B1726'])
+ assert.deepEqual(contracts.get(1).expectedBlockIds, ['B1727'])
+
+ const leakedReply =
+  JSON.stringify({ id: 0, text: '第一块并入第二块 <!--dsh-block:B1726--> <!--dsh-block:B1727-->' }) + '\n' +
+  JSON.stringify({ id: 1, text: '下一页续文。 <!--dsh-block:B1727-->' })
+ const badCheck = validateTranslationJsonlinePass(leakedReply, contracts)
+ assert.equal(badCheck.ok, false)
+ assert.equal(badCheck.issues[0].code, 'block_id_mismatch')
+
+ const fixedReply =
+  JSON.stringify({ id: 0, text: '第一块译文以及 <!--dsh-block:B1726-->' }) + '\n' +
+  JSON.stringify({ id: 1, text: '下一页续文。 <!--dsh-block:B1727-->' })
+ assert.equal(validateTranslationJsonlinePass(fixedReply, contracts).ok, true)
+
+ const root = await fs.mkdtemp(path.join(os.tmpdir(), 'harness-trans-block-'))
+ try {
+  const { service } = fixture()
+  let calls = 0
+  service.host.llm.prepareCall = async config => ({
+   config,
+   stream: async function* (req) {
+    calls++
+    if (calls === 1) {
+     yield { type: 'text-delta', text: leakedReply }
+     yield { type: 'finish', reason: { kind: 'stop' } }
+     return
+    }
+    const hint = req.messages.at(-1).content[0].text
+    assert.match(hint, /block markers mismatch/i)
+    assert.match(hint, /B1726/)
+    yield { type: 'text-delta', text: fixedReply }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+   }
+  })
+  const lease = await service.openLease([{ provider: 'dynamic', model: 'new-model' }], { directory: root, maxAttempts: 3, retryDelayMs: 5 })
+  try {
+   const response = await fetch(lease.url + '/v1/chat/completions', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + lease.token, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'dynamic/new-model', messages: [{ role: 'user', content: userPrompt }], stream: false })
+   })
+   assert.equal(response.status, 200)
+   const completion = await response.json()
+   assert.equal(completion.choices[0].message.content, fixedReply)
+   assert.equal(calls, 2)
+
+   const traceFile = path.join(root, (await fs.readdir(root)).find(f => f.startsWith('harness-')))
+   const trace = JSON.parse(await fs.readFile(traceFile, 'utf8'))
+   assert.equal(trace.attempts.length, 2)
+   assert.equal(trace.attempts[0].error.code, 'INVALID_TRANSLATION_BLOCK_IDS')
    assert.equal(trace.attempts[1].ok, true)
   } finally {
    await lease.close()

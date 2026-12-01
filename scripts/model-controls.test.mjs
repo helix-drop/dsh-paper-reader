@@ -140,3 +140,60 @@ test('one-click create-and-start uses remembered transcription models without op
  assert.equal(executed?.stage,'transcribe')
  assert.ok(apiCalls.some(([r])=>r==='/tasks/t-new/confirm-phase'))
 })
+
+test('normalizeModelOption splits provider and concrete model for both slash and colon model ids',()=>{
+ const normalizeModelOption=compile('    function shortSessionId(','    function executionSummary(',{},'normalizeModelOption')
+ const orch=plain(normalizeModelOption({key:'opencode-go/deepseek-v4-flash',name:'opencode-go · DeepSeek V4.1 Flash',providerId:'opencode-go',providerName:'opencode-go',modelId:'deepseek-v4-flash',modelName:'DeepSeek V4.1 Flash'}))
+ assert.equal(orch.providerId,'opencode-go')
+ assert.equal(orch.providerName,'opencode-go')
+ assert.equal(orch.modelName,'DeepSeek V4.1 Flash')
+
+ const worker=plain(normalizeModelOption({id:'anthropic:claude-sonnet-4-5',name:'Anthropic · Claude Sonnet 4.5'}))
+ assert.equal(worker.value,'anthropic:claude-sonnet-4-5')
+ assert.equal(worker.providerId,'anthropic')
+ assert.equal(worker.providerName,'Anthropic')
+ assert.equal(worker.modelName,'Claude Sonnet 4.5')
+})
+
+test('run restores remembered translationProfile and transcription fallbacks while excluding agy from non-delivery orchestrator',()=>{
+ let request,restoredProfile='',fb1='',fb2='',selectedOrch=''
+ const task={id:'t-tr',state:'idle',stage:'glossary',phaseApproval:{phase:'transcription'},glossaryDomains:['philosophy']}
+ const context={
+  task,
+  phaseGroups:[{id:'transcription',ids:['transcribe']},{id:'translation',ids:['glossary','translate']}],
+  models:[
+   {key:'agy/gemini-3-flash',selection:{provider:'agy',model:'gemini-3-flash'}},
+   {key:'opencode-go/deepseek-v4',selection:{provider:'opencode-go',model:'deepseek-v4'}},
+  ],
+  modelPrefs:{
+   models:{
+    transcription:{orchestratorModel:'agy/gemini-3-flash',fallbackIds:['opencode-go:muse-spark','anthropic:claude-4']},
+    translation:{orchestratorModel:'opencode-go/deepseek-v4',orchestratorEffort:'high',translationProfile:'opencode-go/deepseek-v4'},
+   },
+   glossaryDomains:[],
+  },
+  modelKey:'',orchestratorEffort:'',workerChoice:'fixture:primary',fallback1:'',fallback2:'',
+  setMessage(){},
+  setModelKey:v=>{selectedOrch=v},
+  setOrchestratorEffort(){},
+  setTranslationProfile:v=>{restoredProfile=v},
+  setDomainChoices(){},
+  setFallback1:v=>{fb1=v},
+  setFallback2:v=>{fb2=v},
+  setPhaseRequest:v=>{request=v},
+  act:fn=>fn(),
+  executeStage(){},
+ }
+ const run=compile('      const run=(stage,options={})=>{','      const confirmAndRun=',context,'run')
+ run('translate')
+ assert.equal(request.phase,'translation')
+ assert.equal(selectedOrch,'opencode-go/deepseek-v4')
+ assert.equal(restoredProfile,'opencode-go/deepseek-v4')
+
+ selectedOrch=''
+ task.phaseApproval=undefined
+ run('transcribe')
+ assert.equal(selectedOrch,'','must not restore agy/* as transcription orchestrator')
+ assert.equal(fb1,'opencode-go:muse-spark')
+ assert.equal(fb2,'anthropic:claude-4')
+})
