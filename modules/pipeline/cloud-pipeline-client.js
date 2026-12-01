@@ -182,6 +182,42 @@ export async function dispatchTaskToCloud(manager, taskId, opts = {}) {
     createPayload.chapters = localChapters
   }
 
+  // Carry over already-completed local artifacts (e.g., locally transcribed PDF -> cloud translation/review)
+  const handoff = {}
+  if (t.input?.type === 'pdf' && t.stages?.assemble?.state === 'done') {
+    const origPath = await manager.original(t).catch(() => null)
+    if (origPath && await exists(origPath)) {
+      handoff.originalMarkdown = await fs.readFile(origPath, 'utf8')
+      handoff.originalSourceMap = await json(sourceMapPath(origPath), null)
+      handoff.inspection = t.inspection ?? null
+      handoff.scope = t.scope ?? null
+      handoff.stages = { ...(handoff.stages ?? {}), inspect: t.stages.inspect, normalize: t.stages.normalize, images: t.stages.images, prepare: t.stages.prepare, transcribe: t.stages.transcribe, verify: t.stages.verify, assemble: t.stages.assemble }
+    }
+  }
+  if (t.stages?.glossary?.state === 'done' && t.glossaryReport?.schemaVersion === 4) {
+    const gPath = path.join(manager.dir(t.id), 'glossary.json')
+    const rPath = path.join(manager.dir(t.id), 'glossary/pipeline-receipt.json')
+    if (await exists(gPath) && await exists(rPath)) {
+      handoff.glossary = await json(gPath, null)
+      handoff.glossaryReceipt = await json(rPath, null)
+      handoff.glossaryReport = t.glossaryReport
+      handoff.stages = { ...(handoff.stages ?? {}), glossary: t.stages.glossary }
+    }
+  }
+  if (t.stages?.translationCheck?.state === 'done' && t.translationReport?.passed) {
+    const trPath = t.translationPath ?? path.join(manager.dir(t.id), 'translation/translated.md')
+    if (await exists(trPath)) {
+      handoff.translatedMarkdown = await fs.readFile(trPath, 'utf8')
+      handoff.translationSourceMap = await json(sourceMapPath(trPath), null)
+      handoff.alignment = await json(path.join(manager.dir(t.id), 'translation/alignment.json'), null)
+      handoff.translationReport = t.translationReport
+      handoff.stages = { ...(handoff.stages ?? {}), lgProject: t.stages.lgProject, translate: t.stages.translate, translationCheck: t.stages.translationCheck }
+    }
+  }
+  if (Object.keys(handoff).length) {
+    createPayload.handoff = handoff
+  }
+
   // 2. Create or sync task metadata on cloud
   await call('/api/paper-reader/cloud-pipeline/tasks', {
     method: 'POST',

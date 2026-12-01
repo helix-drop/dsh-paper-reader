@@ -8311,6 +8311,24 @@ window.__ModuleLoader__.load({
       return d?.provider && d?.model ? `${d.provider}/${d.model}` : ''
     }
 
+    async function dispatchCloudFromPanel({ api, task, cloudStatus, stage, options = {}, setTask, setMessage }) {
+      if (!cloudStatus?.configured) throw new Error('尚未绑定云服务器，请先在首页「云同步」配置云服务器地址与密钥')
+      if (!cloudStatus?.reachable) throw new Error('云服务器尚未升级或无法连接（请先在云主机更新并重启 sync-server）')
+      if (!cloudStatus?.enabled || !cloudStatus?.modelsConfigured) {
+        throw new Error('云服务器尚未启用云端流水线或未配置 LLM API 模型，请在左下角「服务设置」中完成配置')
+      }
+      const m = task?.cloudExecution?.models?.translationModel || task?.cloudExecution?.models?.workerId || cloudDefaultModelKey(cloudStatus)
+      const toColon = v => (v && v.includes('/') ? v.replace('/', ':') : v)
+      const updated = await api(`/tasks/${task.id}/cloud/dispatch`, 'POST', {
+        stage,
+        options,
+        models: m ? { workerId: toColon(m), translationModel: m, reviewModel: m, orchestratorModel: m } : {},
+      })
+      setTask(updated)
+      setMessage('已派发至云服务端后台执行；可在「⚡ 实时查看云端会话」或手机端查看进度，关机不中断。')
+      return updated
+    }
+
     function CloudPipelineConfigCard({ api, cloudStatus, setCloudStatus, setMessage }) {
       const [enabled, setEnabled] = useState(false)
       const [defaultModel, setDefaultModel] = useState('')
@@ -10856,6 +10874,7 @@ window.__ModuleLoader__.load({
         await dispatch(t,stage,{retryErrors:retryTranslation,...options})
       }
       const run=(stage,options={})=>{
+        if(task?.executionTarget==='cloud')return act(()=>dispatchCloudFromPanel({api,task,cloudStatus,stage,options,setTask,setMessage}))
         if(stage==='publish')return act(async()=>{const value=await api('/tasks/'+selected+'/publication-preview','POST',{});setTask(value);setPublicationAccepted(false);setDetailTab('records')})
         const group=phaseGroups.find(g=>g.id===stage||g.ids.includes(stage))
         if(!task||!group)return
@@ -11061,7 +11080,7 @@ window.__ModuleLoader__.load({
       const advance=()=>{if(!nextAction)return;if(nextAction.kind==='adopt'){act(async()=>{const value=await api('/tasks/'+selected+'/adopt','POST',{});
         setSelected(value.id);setTask(value);setDetailTab('flow');setMessage('已接续现有 Markdown；原项目日志和转写预算保留。')});return}if(['structure','chapters','models','records'].includes(nextAction.kind))setDetailTab(nextAction.kind);
         else if(nextAction.kind==='publication')run('publish');else if(nextAction.kind==='launch')launch(nextAction.stage);
-        else if(nextAction.kind==='read')read(selected);else if(nextAction.kind==='stop')act(()=>api('/tasks/'+selected+'/stop','POST'));
+        else if(nextAction.kind==='read')read(selected);else if(nextAction.kind==='stop')act(()=>api('/tasks/'+selected+(task?.executionTarget==='cloud'?'/cloud/stop':'/stop'),'POST'));
         else run(nextAction.stage,nextAction.options||{})}
       const sourceOptions=catalog.sources
       let profileValue={};try{profileValue=JSON.parse(profile)}catch{}

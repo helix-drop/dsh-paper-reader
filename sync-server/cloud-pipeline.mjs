@@ -11,7 +11,7 @@ import { profileReadiness } from '../modules/pipeline/profile-analysis.js'
 import { transcriptionComplete } from '../modules/pipeline/phases.js'
 import { exportSyncBundle } from '../modules/pipeline/sync.js'
 import { hash, markdownBlocks } from '../modules/pipeline/markdown.js'
-import { sourceMapPath } from '../modules/pipeline/source-map.js'
+import { sourceMapPath, writeSourceMap } from '../modules/pipeline/source-map.js'
 import { commitPublication } from '../modules/pipeline/publication.js'
 import { saveOcrCredential } from '../modules/pipeline/configuration.js'
 import { cloneOrCopyFile } from '../modules/pipeline/hygiene.js'
@@ -414,6 +414,9 @@ export class CloudPipelineService {
       if (Array.isArray(body.glossaryDomains)) {
         existing.glossaryDomains = body.glossaryDomains
       }
+      if (body.handoff && typeof body.handoff === 'object') {
+        await this._applyHandoff(existing, body.handoff)
+      }
       await this.manager.save(existing)
       if (Array.isArray(body.chapters) && body.chapters.length && !existing.structureConfirmed) {
         await this.manager.confirmStructure(taskId, { chapters: body.chapters }).catch(() => {})
@@ -526,11 +529,77 @@ export class CloudPipelineService {
     }
 
     await fs.mkdir(this.manager.dir(taskId), { recursive: true })
+    if (body.handoff && typeof body.handoff === 'object') {
+      await this._applyHandoff(t, body.handoff)
+    }
     await this.manager.save(t)
     if (Array.isArray(body.chapters) && body.chapters.length) {
       await this.manager.confirmStructure(taskId, { chapters: body.chapters }).catch(() => {})
     }
     return this.getTask(taskId)
+  }
+
+  async _applyHandoff(t, handoff) {
+    const taskDir = this.manager.dir(t.id)
+    if (t.input?.type === 'pdf' && typeof handoff.originalMarkdown === 'string') {
+      const bookDir = path.join(this.manager.aiDir(t), 'book')
+      await fs.mkdir(bookDir, { recursive: true })
+      const safeBase = String(t.name || t.id).replace(/[\/\\:\0\s]+/g, '_').slice(0, 64)
+      const origPath = path.join(bookDir, `${safeBase}-full.md`)
+      await fs.writeFile(origPath, handoff.originalMarkdown, { mode: 0o600 })
+      if (handoff.originalSourceMap) {
+        await writeSourceMap(origPath, {
+          ...handoff.originalSourceMap,
+          pdf: {
+            ...(handoff.originalSourceMap.pdf ?? {}),
+            file: path.relative(path.dirname(origPath), t.path),
+          },
+        })
+      }
+      if (handoff.inspection) t.inspection = handoff.inspection
+      if (handoff.scope) {
+        const docDir = this.manager.docDir(t)
+        await fs.mkdir(docDir, { recursive: true })
+        const docPdf = path.join(docDir, 'source.pdf')
+        if (!await fileExists(docPdf)) await cloneOrCopyFile(t.path, docPdf, 0o600)
+        const docProfile = path.join(docDir, 'document_profile.json')
+        await writeAtomic(docProfile, t.profile ?? { document_type: t.kind, confirmed: true })
+        t.scope = {
+          ...handoff.scope,
+          fingerprint: hash(await fs.readFile(docPdf)),
+          profileFingerprint: hash(await fs.readFile(docProfile)),
+        }
+      }
+    }
+    if (handoff.glossary && handoff.glossaryReceipt) {
+      await writeAtomic(path.join(taskDir, 'glossary.json'), handoff.glossary)
+      await writeAtomic(path.join(taskDir, 'glossary/pipeline-receipt.json'), handoff.glossaryReceipt)
+      if (handoff.glossaryReport) t.glossaryReport = handoff.glossaryReport
+    }
+    if (typeof handoff.translatedMarkdown === 'string') {
+      const trPath = path.join(taskDir, 'translation/translated.md')
+      await fs.mkdir(path.dirname(trPath), { recursive: true })
+      await fs.writeFile(trPath, handoff.translatedMarkdown, { mode: 0o600 })
+      if (handoff.translationSourceMap) {
+        await writeSourceMap(trPath, {
+          ...handoff.translationSourceMap,
+          ...(t.input?.type === 'pdf'
+            ? { pdf: { ...(handoff.translationSourceMap.pdf ?? {}), file: path.relative(path.dirname(trPath), t.path) } }
+            : {}),
+        })
+      }
+      if (handoff.alignment) await writeAtomic(path.join(taskDir, 'translation/alignment.json'), handoff.alignment)
+      t.translationPath = trPath
+      if (handoff.translationReport) {
+        t.translationReport = handoff.translationReport
+        await writeAtomic(path.join(taskDir, 'translation-report.json'), handoff.translationReport)
+      }
+    }
+    if (handoff.stages && typeof handoff.stages === 'object') {
+      for (const [k, v] of Object.entries(handoff.stages)) {
+        if (v) t.stages[k] = v
+      }
+    }
   }
 
   async _confirmPhaseForCloud(taskId, phase, modelOpts = {}) {

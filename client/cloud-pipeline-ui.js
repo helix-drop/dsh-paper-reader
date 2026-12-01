@@ -21,6 +21,24 @@ function cloudDefaultModelKey(cloudStatus) {
   return d?.provider && d?.model ? `${d.provider}/${d.model}` : ''
 }
 
+async function dispatchCloudFromPanel({ api, task, cloudStatus, stage, options = {}, setTask, setMessage }) {
+  if (!cloudStatus?.configured) throw new Error('尚未绑定云服务器，请先在首页「云同步」配置云服务器地址与密钥')
+  if (!cloudStatus?.reachable) throw new Error('云服务器尚未升级或无法连接（请先在云主机更新并重启 sync-server）')
+  if (!cloudStatus?.enabled || !cloudStatus?.modelsConfigured) {
+    throw new Error('云服务器尚未启用云端流水线或未配置 LLM API 模型，请在左下角「服务设置」中完成配置')
+  }
+  const m = task?.cloudExecution?.models?.translationModel || task?.cloudExecution?.models?.workerId || cloudDefaultModelKey(cloudStatus)
+  const toColon = v => (v && v.includes('/') ? v.replace('/', ':') : v)
+  const updated = await api(`/tasks/${task.id}/cloud/dispatch`, 'POST', {
+    stage,
+    options,
+    models: m ? { workerId: toColon(m), translationModel: m, reviewModel: m, orchestratorModel: m } : {},
+  })
+  setTask(updated)
+  setMessage('已派发至云服务端后台执行；可在「⚡ 实时查看云端会话」或手机端查看进度，关机不中断。')
+  return updated
+}
+
 function CloudPipelineConfigCard({ api, cloudStatus, setCloudStatus, setMessage }) {
   const [enabled, setEnabled] = useState(false)
   const [defaultModel, setDefaultModel] = useState('')

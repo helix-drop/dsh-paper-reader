@@ -505,6 +505,86 @@ test('End-to-end optional cloud pipeline: PC configures cloud API -> dispatches 
       body: JSON.stringify({ executionTarget: 'local' }),
     })
     assert.equal((await toLocalRes.json()).executionTarget, 'local')
+
+    // 9. Mid-pipeline handoff: locally transcribed PDF (with assembled markdown + source map)
+    // handed off to cloud for Stage 2+3 WITHOUT mounting PDF transcription scripts on cloud!
+    const pdfFile = path.join(pcRoot, 'Book/TestPaper/scanned.pdf')
+    await fs.writeFile(pdfFile, Buffer.from('%PDF-1.4\n%fake-pdf-bytes\n%%EOF\n'))
+    const pdfCatalog = await manager.catalog()
+    const pdfSource = pdfCatalog.find(s => s.path === pdfFile)
+    const pdfCreateRes = await fetch(`${pcUrl}/api/paper-reader/pipeline/tasks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sourceId: pdfSource.id,
+        kind: 'paper',
+        name: 'Local Transcribed PDF Handoff',
+        executionTarget: 'cloud',
+        workerId: 'relay:gpt-cloud',
+      }),
+    })
+    const pdfTask = await pdfCreateRes.json()
+    const tPdf = await manager.get(pdfTask.id)
+    const pdfBookDir = path.join(manager.aiDir(tPdf), 'book')
+    await fs.mkdir(pdfBookDir, { recursive: true })
+    const assembledOrig = path.join(pdfBookDir, 'handoff-full.md')
+    await fs.writeFile(assembledOrig, srcMd, 'utf8')
+    const { hash, markdownBlocks } = await import('../modules/pipeline/markdown.js')
+    const { writeSourceMap } = await import('../modules/pipeline/source-map.js')
+    await writeSourceMap(assembledOrig, {
+      schemaVersion: 1,
+      view: 'original',
+      markdownSha256: hash(srcMd),
+      pdf: {
+        file: path.relative(path.dirname(assembledOrig), pdfFile),
+        sha256: tPdf.input.fingerprint,
+        totalPages: 2,
+      },
+      blocks: markdownBlocks(srcMd).map((b, i) => ({
+        blockId: `b-${i + 1}`,
+        markdownBlockId: b.id,
+        type: b.type,
+        sourcePids: [`p-${i + 1}`],
+        pdfPages: [1],
+        pdfPageRanges: [[1, 1]],
+        logicalPages: [1],
+        regions: [],
+      })),
+    })
+    const nowIso = new Date().toISOString()
+    tPdf.inspection = { fingerprint: tPdf.input.fingerprint, verdict: 'SCANNED', pages: 2 }
+    tPdf.profile = { document_type: 'paper', language: 'en', book_type: 'footnote_only', note_location: 'per_page_bottom', note_numbering: 'continuous', layout: 'single', start_page: 1, end_page: 2, confirmed: true, source_fingerprint: tPdf.input.fingerprint }
+    tPdf.stages = {
+      inspect: { state: 'done', at: nowIso },
+      normalize: { state: 'done', at: nowIso },
+      images: { state: 'done', at: nowIso },
+      prepare: { state: 'done', at: nowIso },
+      transcribe: { state: 'done', at: nowIso },
+      verify: { state: 'done', at: nowIso },
+      assemble: { state: 'done', at: nowIso },
+    }
+    await manager.save(tPdf)
+
+    const handoffDispatch = await fetch(`${pcUrl}/api/paper-reader/pipeline/tasks/${pdfTask.id}/cloud/dispatch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        stage: 'glossary',
+        models: { translationModel: 'relay/gpt-cloud', orchestratorModel: 'relay/gpt-cloud' },
+      }),
+    })
+    assert.equal(handoffDispatch.status, 200, JSON.stringify(await handoffDispatch.clone().json().catch(() => ({}))))
+
+    let pdfLatest = null
+    const pdfDeadline = Date.now() + 20000
+    while (Date.now() < pdfDeadline) {
+      const r = await fetch(`${pcUrl}/api/paper-reader/pipeline/tasks/${pdfTask.id}?syncCloud=1`)
+      pdfLatest = await r.json()
+      if (pdfLatest.cloudExecution?.translationPassed && pdfLatest.state === 'idle') break
+      if (pdfLatest.state === 'blocked') assert.fail(`PDF handoff blocked: ${pdfLatest.message}`)
+      await new Promise(r => setTimeout(r, 200))
+    }
+    assert.equal(pdfLatest.cloudExecution?.translationPassed, true)
   } finally {
     await manager.index.close()
     await new Promise(r => pcServer.close(r))
