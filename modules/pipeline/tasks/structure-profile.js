@@ -338,7 +338,8 @@ export const structureProfileMethods = {
       throw new Error('源文件在分析期间发生变化，请重新检查')
     }
     report = normalizeProfileAnalysis(report)
-    const preserveSaved = await exists(path.join(this.dir(t.id), 'profile.json'))
+    const savedProfile = await json(path.join(this.dir(t.id), 'profile.json'), null)
+    const preserveSaved = savedProfile?.confirmed === true
     t.profile = mergeProfileAnalysis(t, report, { preserveSaved })
     t.profileAnalysis = { ...report, appliedAt: new Date().toISOString(), preservedUserProfile: preserveSaved }
     if (t.input?.type === 'pdf' && t.cover?.source !== 'manual') {

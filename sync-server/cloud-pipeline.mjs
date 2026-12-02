@@ -404,7 +404,9 @@ export class CloudPipelineService {
           ...body.profile,
           source_fingerprint: existing.input.fingerprint,
         }
-        await writeAtomic(path.join(this.manager.dir(taskId), 'profile.json'), mergedProfile)
+        if (mergedProfile.confirmed === true) {
+          await writeAtomic(path.join(this.manager.dir(taskId), 'profile.json'), mergedProfile)
+        }
         existing.profile = mergedProfile
         if (mergedProfile.document_type) existing.kind = mergedProfile.document_type
       }
@@ -517,7 +519,9 @@ export class CloudPipelineService {
           ...body.profile,
           source_fingerprint: fingerprint,
         }
-        await writeAtomic(path.join(this.manager.dir(taskId), 'profile.json'), t.profile)
+        if (t.profile.confirmed === true) {
+          await writeAtomic(path.join(this.manager.dir(taskId), 'profile.json'), t.profile)
+        }
       }
     } else if (body.profile && typeof body.profile === 'object') {
       t.profile = {
@@ -525,7 +529,9 @@ export class CloudPipelineService {
         ...body.profile,
         source_fingerprint: fingerprint,
       }
-      await writeAtomic(path.join(this.manager.dir(taskId), 'profile.json'), t.profile)
+      if (t.profile.confirmed === true) {
+        await writeAtomic(path.join(this.manager.dir(taskId), 'profile.json'), t.profile)
+      }
     }
 
     await fs.mkdir(this.manager.dir(taskId), { recursive: true })
