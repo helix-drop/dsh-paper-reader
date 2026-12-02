@@ -1051,13 +1051,31 @@ export class CloudPipelineService {
 
     writeFrame('snapshot', initial)
 
+    let lastProgressSig = JSON.stringify(initial.task ?? null)
+    const pushLiveSummary = async () => {
+      if (res.writableEnded || res.destroyed) return
+      const fresh = await this.manager.get(taskId).catch(() => null)
+      if (!fresh || res.writableEnded || res.destroyed) return
+      const summary = await this._liveSummary(fresh)
+      const sig = JSON.stringify(summary)
+      if (sig !== lastProgressSig) {
+        lastProgressSig = sig
+        writeFrame('task', { task: summary })
+      }
+    }
+
     const unsubscribe = this.journal.subscribe(taskId, msg => {
       if (msg.type === 'log') {
         writeFrame('log', { event: msg.event, cursor: msg.cursor })
       } else if (msg.type === 'task') {
-        writeFrame('task', { task: { ...msg.task, autoChaining: this.autoChains.has(taskId) } })
+        void pushLiveSummary()
       }
     })
+
+    const progressTimer = setInterval(() => {
+      void pushLiveSummary()
+    }, 4000)
+    progressTimer.unref?.()
 
     const keepalive = setInterval(() => {
       if (!res.writableEnded && !res.destroyed) res.write(': keepalive\n\n')
@@ -1065,6 +1083,7 @@ export class CloudPipelineService {
     keepalive.unref?.()
 
     const cleanup = () => {
+      clearInterval(progressTimer)
       clearInterval(keepalive)
       unsubscribe()
     }

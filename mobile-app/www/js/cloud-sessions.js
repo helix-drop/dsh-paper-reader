@@ -33,10 +33,35 @@ function fmtTime(iso) {
   }
 }
 
+const STAGE_LABELS = {
+  inspect: '输入检查',
+  normalize: '范围布局',
+  images: '生成页图',
+  prepare: '结构准备',
+  transcribe: '视觉转写',
+  verify: '章节校验',
+  assemble: '整书装配',
+  glossary: '术语分析',
+  lgProject: '翻译准备',
+  translate: '段落翻译',
+  translationCheck: '译文校验',
+  review: '联合审校',
+  publish: '发布',
+}
+
+function stageLabel(stage) {
+  return STAGE_LABELS[stage] || stage || '—'
+}
+
 function progressSummary(t) {
   const parts = []
   if (t.transcriptionProgress?.total) {
-    parts.push(`转写 ${t.transcriptionProgress.completed ?? 0}/${t.transcriptionProgress.total} 页`)
+    const tp = t.transcriptionProgress
+    const pct = tp.percent ?? Math.min(100, Math.round(((tp.completed ?? 0) / tp.total) * 100))
+    parts.push(`转写 ${tp.completed ?? 0}/${tp.total} 页(${pct}%)`)
+    if (Array.isArray(tp.active) && tp.active.length) {
+      parts.push(`正在处理第 ${tp.active.map(p => p.page).join('、')} 页`)
+    }
   }
   if (t.glossaryProgress?.stats?.total) {
     parts.push(`术语 ${t.glossaryProgress.stats.completed ?? 0}/${t.glossaryProgress.stats.total}`)
@@ -278,7 +303,7 @@ export class CloudSessionsPanel {
                 <span class="wr-cloudBadge ${badgeCls}">${escapeHtml(badgeText)}</span>
               </div>
               <div class="wr-cloudCardMeta">
-                ${escapeHtml(KIND_LABELS[t.kind] || t.kind || '')} · 阶段：${escapeHtml(t.stage || '—')}${prog ? ` · ${escapeHtml(prog)}` : ''}
+                ${escapeHtml(KIND_LABELS[t.kind] || t.kind || '')} · 阶段：${escapeHtml(stageLabel(t.stage))}${prog ? ` · ${escapeHtml(prog)}` : ''}
               </div>
               ${t.message ? `<div class="wr-cloudCardMsg">${escapeHtml(t.message)}</div>` : ''}
               <div class="wr-cloudCardActions">
@@ -315,7 +340,7 @@ export class CloudSessionsPanel {
       </div>
       <div style="font-weight:700;font-size:15px;margin-bottom:4px;">${escapeHtml(t.name || this.selectedId)}</div>
       <div class="wr-cloudCardMeta">
-        状态：${escapeHtml(STATE_LABELS[t.state] || t.state || '—')} · 阶段：${escapeHtml(t.stage || '—')}${prog ? ` · ${escapeHtml(prog)}` : ''}
+        状态：${escapeHtml(STATE_LABELS[t.state] || t.state || '—')} · 阶段：${escapeHtml(stageLabel(t.stage))}${prog ? ` · ${escapeHtml(prog)}` : ''}
       </div>
       ${t.message ? `<div class="wr-cloudCardMsg" style="margin-top:4px;">${escapeHtml(t.message)}</div>` : ''}
       ${this.connError ? `<div style="margin-top:6px;font-size:12px;color:#dc2626;">${escapeHtml(this.connError)}</div>` : ''}

@@ -8875,7 +8875,7 @@ window.__ModuleLoader__.load({
                       )
                     ),
               ce?.lastSyncedAt
-                ? h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, `上次同步云端状态：${new Date(ce.lastSyncedAt).toLocaleTimeString('zh-CN', { hour12: false })}${ce.lastPulledAt ? ` · 已于 ${new Date(ce.lastPulledAt).toLocaleTimeString('zh-CN', { hour12: false })} 拉回本地` : ''}`)
+                ? h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, `阶段：${cloudStageLabel(ce.stage)}${cloudProgressLine(ce) ? ` · ${cloudProgressLine(ce)}` : ''} · 上次同步：${new Date(ce.lastSyncedAt).toLocaleTimeString('zh-CN', { hour12: false })}${ce.lastPulledAt ? ` · 已于 ${new Date(ce.lastPulledAt).toLocaleTimeString('zh-CN', { hour12: false })} 拉回本地` : ''}`)
                 : h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '任务将上传至云服务器后台运行（不占用本地 DSH 会话，关机不中断），完成后可一键拉回本地或直接在手机/墨水屏阅读。'),
               h(
                 'div',
@@ -8909,6 +8909,54 @@ window.__ModuleLoader__.load({
             )
           : null
       )
+    }
+
+    const CLOUD_STAGE_LABELS = {
+      inspect: '输入检查',
+      normalize: '范围与布局',
+      images: '页面图生成',
+      prepare: '结构准备',
+      transcribe: '视觉转写',
+      verify: '章节校验',
+      assemble: '整书装配',
+      glossary: '术语分析',
+      lgProject: '翻译准备',
+      translate: '段落翻译',
+      translationCheck: '译文校验',
+      review: '联合审校',
+      publish: '发布',
+    }
+
+    function cloudStageLabel(stage) {
+      return CLOUD_STAGE_LABELS[stage] || stage || '—'
+    }
+
+    function cloudProgressLine(src) {
+      if (!src) return ''
+      const parts = []
+      const tp = src.transcriptionProgress
+      if (tp?.total) {
+        const pct = tp.percent ?? Math.min(100, Math.round(((tp.completed ?? 0) / tp.total) * 100))
+        parts.push(`转写 ${tp.completed ?? 0}/${tp.total} 页（${pct}%）`)
+        if (Array.isArray(tp.active) && tp.active.length) {
+          parts.push(`正在处理第 ${tp.active.map(p => p.page).join('、')} 页`)
+        }
+        if (tp.failed) parts.push(`${tp.failed} 页待重试`)
+      }
+      const gp = src.glossaryProgress
+      if (gp?.stats?.total) {
+        parts.push(`术语 ${gp.stats.completed ?? 0}/${gp.stats.total}`)
+      }
+      const trp = src.translationProgress
+      if (trp?.run_progress?.total_line) {
+        const rp = trp.run_progress
+        parts.push(`翻译 ${rp.line ?? 0}/${rp.total_line} 块`)
+      }
+      const revp = src.reviewProgress
+      if (revp?.totalPackets) {
+        parts.push(`审校 ${revp.completedPackets ?? 0}/${revp.totalPackets} 包`)
+      }
+      return parts.join(' · ')
     }
 
     const CLOUD_ROLE_LABELS = {
@@ -9087,7 +9135,8 @@ window.__ModuleLoader__.load({
               { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 } },
               h('h3', { style: { margin: 0 } }, `☁ 实时云端会话 · ${task.name}`),
               h('span', { className: `rr-cloudPill ${connState === 'live' ? 'is-running' : 'is-warn'}` }, statusText),
-              curTask?.stage ? h('span', { className: 'rr-cloudPill' }, `阶段：${curTask.stage} · ${curTask.state}`) : null
+              curTask?.stage ? h('span', { className: 'rr-cloudPill' }, `阶段：${cloudStageLabel(curTask.stage)} · ${curTask.state}`) : null,
+              cloudProgressLine(curTask) ? h('span', { className: 'rr-cloudPill is-ok' }, cloudProgressLine(curTask)) : null
             ),
             button('关闭', onClose, 'rr-buttonQuiet')
           ),

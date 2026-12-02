@@ -119,6 +119,9 @@ function buildCloudSnapshot(remote, cloudUrl, prev = {}) {
     stages: remote.stages ?? {},
     autoChaining: Boolean(remote.autoChaining),
     transcriptionProgress: remote.transcriptionProgress ?? null,
+    glossaryProgress: remote.glossaryProgress ?? null,
+    translationProgress: remote.translationProgress ?? null,
+    reviewProgress: remote.reviewProgress ?? null,
     reviewFeedback: remote.reviewFeedback ?? null,
     publishedOnCloud: Boolean(remote.publication?.published),
     translationPassed: Boolean(remote.translationReport?.passed),
@@ -276,9 +279,12 @@ export async function syncCloudTaskStatus(manager, taskId, { autoPull = false } 
       if (remote.profile && !cur.profile?.confirmed) {
         cur.profile = { ...remote.profile, source_fingerprint: cur.input?.fingerprint ?? remote.profile.source_fingerprint }
       }
-      if (remote.stages?.inspect && !cur.stages?.inspect) {
-        cur.stages = { ...(cur.stages ?? {}), inspect: remote.stages.inspect }
+      if (remote.stages && typeof remote.stages === 'object') {
+        cur.stages = { ...(cur.stages ?? {}), ...remote.stages }
       }
+      if (remote.glossaryProgress) cur.glossaryProgress = remote.glossaryProgress
+      if (remote.translationProgress) cur.translationProgress = remote.translationProgress
+      if (remote.reviewProgress) cur.reviewProgress = remote.reviewProgress
     }
     return manager.save(cur)
   })
