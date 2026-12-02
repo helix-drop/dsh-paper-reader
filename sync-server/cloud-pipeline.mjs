@@ -186,8 +186,9 @@ export class CloudPipelineService {
       t.transcriptionConcurrency = 1
       changed = true
     }
-    if ((t.pageConcurrency ?? 2) > 2) {
-      t.pageConcurrency = 2
+    const curPage = Number(t.pageConcurrency)
+    if (!Number.isFinite(curPage) || curPage < 1 || curPage > 8 || curPage <= 2) {
+      t.pageConcurrency = 8
       changed = true
     }
     if (changed) await this.manager.save(t)
