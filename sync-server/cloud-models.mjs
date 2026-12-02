@@ -305,6 +305,22 @@ function classifyHttpError(status, bodyText) {
   })
 }
 
+function extraProviderHeaders(provider, sessionId) {
+  const headers = {}
+  let isOpencode = String(provider?.id ?? '').toLowerCase().startsWith('opencode')
+  if (!isOpencode && provider?.baseUrl) {
+    try {
+      const host = new URL(provider.baseUrl).hostname.toLowerCase()
+      if (host === 'opencode.ai' || host.endsWith('.opencode.ai')) isOpencode = true
+    } catch {}
+  }
+  if (isOpencode) {
+    const raw = String(sessionId ?? '').trim().replace(/[^a-zA-Z0-9._-]/g, '_')
+    headers['x-opencode-session'] = raw || `ses_${randomUUID().replace(/-/g, '')}`
+  }
+  return headers
+}
+
 export class DirectApiModels {
   constructor({ getConfig, fetchImpl = fetch, onLeaseEvent = null } = {}) {
     this.getConfig = getConfig
@@ -410,7 +426,7 @@ export class DirectApiModels {
     }
   }
 
-  async _callOpenAi(provider, modelId, { messages, system, maxTokens, reasoningEffort, signal, onDelta, onActivity, resetIdle }) {
+  async _callOpenAi(provider, modelId, { messages, system, maxTokens, reasoningEffort, sessionId, signal, onDelta, onActivity, resetIdle }) {
     const endpoint = provider.baseUrl.endsWith('/chat/completions')
       ? provider.baseUrl
       : `${provider.baseUrl}/chat/completions`
@@ -426,6 +442,7 @@ export class DirectApiModels {
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${provider.apiKey}`,
+        ...extraProviderHeaders(provider, sessionId),
       },
       body: JSON.stringify(payload),
       signal,
@@ -501,7 +518,7 @@ export class DirectApiModels {
     return { text, usage }
   }
 
-  async _callAnthropic(provider, modelId, { messages, system, maxTokens, signal, onDelta, onActivity, resetIdle }) {
+  async _callAnthropic(provider, modelId, { messages, system, maxTokens, sessionId, signal, onDelta, onActivity, resetIdle }) {
     const base = provider.baseUrl || DEFAULT_BASE_URLS.anthropic
     const endpoint = base.endsWith('/messages')
       ? base
@@ -521,6 +538,7 @@ export class DirectApiModels {
         'content-type': 'application/json',
         'x-api-key': provider.apiKey,
         'anthropic-version': '2023-06-01',
+        ...extraProviderHeaders(provider, sessionId),
       },
       body: JSON.stringify(payload),
       signal,
@@ -578,7 +596,7 @@ export class DirectApiModels {
     return { text, usage }
   }
 
-  async _callGemini(provider, modelId, { messages, system, maxTokens, signal, onDelta, onActivity, resetIdle }) {
+  async _callGemini(provider, modelId, { messages, system, maxTokens, sessionId, signal, onDelta, onActivity, resetIdle }) {
     const base = provider.baseUrl || DEFAULT_BASE_URLS.gemini
     const endpoint = `${base}/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`
     const payload = {
@@ -591,6 +609,7 @@ export class DirectApiModels {
       headers: {
         'content-type': 'application/json',
         'x-goog-api-key': provider.apiKey,
+        ...extraProviderHeaders(provider, sessionId),
       },
       body: JSON.stringify(payload),
       signal,
@@ -653,6 +672,7 @@ export class DirectApiModels {
     messages,
     system,
     maxTokens,
+    sessionId,
     signal,
     onDelta,
     onActivity,
@@ -695,6 +715,7 @@ export class DirectApiModels {
         system,
         maxTokens: maxTokens ?? info.defaultMaxTokens,
         reasoningEffort: selection.reasoningEffort,
+        sessionId,
         signal: attemptController.signal,
         onDelta,
         onActivity,
@@ -733,6 +754,7 @@ export class DirectApiModels {
         messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with OK.' }] }],
         system: 'You are a connectivity test. Reply with OK.',
         maxTokens: 32,
+        sessionId: `ses_test_${randomUUID().replace(/-/g, '')}`,
         signal: controller.signal,
         resetIdle: () => {},
       }

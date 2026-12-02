@@ -557,11 +557,11 @@ export class CloudPipelineService {
         })
       }
       if (handoff.inspection) t.inspection = handoff.inspection
+      const docDir = this.manager.docDir(t)
+      await fs.mkdir(docDir, { recursive: true })
+      const docPdf = path.join(docDir, 'source.pdf')
+      if (!await fileExists(docPdf)) await cloneOrCopyFile(t.path, docPdf, 0o600)
       if (handoff.scope) {
-        const docDir = this.manager.docDir(t)
-        await fs.mkdir(docDir, { recursive: true })
-        const docPdf = path.join(docDir, 'source.pdf')
-        if (!await fileExists(docPdf)) await cloneOrCopyFile(t.path, docPdf, 0o600)
         const docProfile = path.join(docDir, 'document_profile.json')
         await writeAtomic(docProfile, t.profile ?? { document_type: t.kind, confirmed: true })
         t.scope = {
@@ -689,7 +689,12 @@ export class CloudPipelineService {
     }
 
     const t = await this.manager.get(taskId)
-    if (t.input?.type === 'pdf' && !st.pdfPipelineReady && !['glossary', 'lgProject', 'translate', 'translationCheck', 'review', 'publish'].includes(body.stage)) {
+    if (
+      t.input?.type === 'pdf'
+      && !st.pdfPipelineReady
+      && !transcriptionComplete(t)
+      && !['glossary', 'lgProject', 'translate', 'translationCheck', 'review', 'publish'].includes(body.stage)
+    ) {
       throw new Error(`云端缺少 PDF 转写脚本（${st.missingPdfScripts.join('、')}），请挂载 CLOUD_PIPELINE_SCRIPTS_DIR 或先在本地完成转写`)
     }
 

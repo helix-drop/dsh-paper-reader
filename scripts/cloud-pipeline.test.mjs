@@ -569,8 +569,8 @@ test('End-to-end optional cloud pipeline: PC configures cloud API -> dispatches 
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        stage: 'glossary',
-        models: { translationModel: 'relay/gpt-cloud', orchestratorModel: 'relay/gpt-cloud' },
+        autoChainAll: true,
+        models: { translationModel: 'relay/gpt-cloud', reviewModel: 'relay/gpt-cloud', orchestratorModel: 'relay/gpt-cloud' },
       }),
     })
     assert.equal(handoffDispatch.status, 200, JSON.stringify(await handoffDispatch.clone().json().catch(() => ({}))))
@@ -593,4 +593,34 @@ test('End-to-end optional cloud pipeline: PC configures cloud API -> dispatches 
     await fs.rm(pcRoot, { recursive: true, force: true })
     await fs.rm(cloudData, { recursive: true, force: true })
   }
+})
+
+test('DirectApiModels injects x-opencode-session header for opencode endpoints', async () => {
+  const seenHeaders = []
+  const models = new DirectApiModels({
+    getConfig: async () => ({
+      enabled: true,
+      providers: [{
+        id: 'opencode-go',
+        name: 'OpenCode Go',
+        protocol: 'openai',
+        baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+        apiKey: 'sk-test-opencode',
+        models: [{ id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', vision: true }],
+      }],
+    }),
+    fetchImpl: async (_url, init) => {
+      seenHeaders.push(init.headers)
+      return new Response(JSON.stringify({
+        choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } })
+    },
+  })
+  const res = await models.generate(
+    { provider: 'opencode-go', model: 'claude-haiku-5-5' },
+    { messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], sessionId: 'paper-reader-abc' },
+  )
+  assert.equal(res.text, 'OK')
+  assert.equal(seenHeaders.length, 1)
+  assert.equal(seenHeaders[0]['x-opencode-session'], 'paper-reader-abc')
 })
