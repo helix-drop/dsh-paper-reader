@@ -3,7 +3,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
   const [phaseRequest,setPhaseRequest]=useState(null),[translationProfile,setTranslationProfile]=useState(''),[reviewMonitor,setReviewMonitor]=useState(false),[reviewFocus,setReviewFocus]=useState('')
   const [modelPrefs,setModelPrefs]=useState(()=>{try{const raw=localStorage.getItem('paper-reader:model-prefs');if(raw)return JSON.parse(raw)}catch{}return {models:{transcription:{},translation:{},delivery:{}},glossaryDomains:[]}}),[newTaskOrch,setNewTaskOrch]=useState(''),[newTaskEffort,setNewTaskEffort]=useState(''),[adjustNewModels,setAdjustNewModels]=useState(false),[domainChoices,setDomainChoices]=useState([])
   const [detailTab,setDetailTab]=useState('flow'), [phase,setPhase]=useState('input'), [services,setServices]=useState(false), [workerChoice,setWorkerChoice]=useState(''), [fallback1,setFallback1]=useState(''), [fallback2,setFallback2]=useState(''), [stuckModel,setStuckModel]=useState('')
-  const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false,executionTarget:'local',cloudModel:'',cloudAutoChain:false}), [profile,setProfile]=useState(''), [cloudStatus,setCloudStatus]=useState(null)
+  const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false,executionTarget:'local',cloudTranscriptionModel:'',cloudTranslationModel:'',cloudReviewModel:'',cloudReviewMode:'local-agy',cloudAutoChain:false}), [profile,setProfile]=useState(''), [cloudStatus,setCloudStatus]=useState(null)
   const [message,setMessage]=useState(''), [busy,setBusy]=useState(false), [models,setModels]=useState([]), [catalogDefault,setCatalogDefault]=useState(''), [modelKey,setModelKey]=useState(''), [orchestratorEffort,setOrchestratorEffort]=useState(''), [keys,setKeys]=useState({paddle:'',mineru:''}), [lgUrl,setLgUrl]=useState(''), [reviewWorkerChoice,setReviewWorkerChoice]=useState('inherit'), [reviewOrchestratorChoice,setReviewOrchestratorChoice]=useState(''), [reviewEffortChoice,setReviewEffortChoice]=useState('')
   const [fontStep,setFontStep]=useState(1);const [contextMenu,setContextMenu]=useState(null),[comparison,setComparison]=useState(null),[tocOpen,setTocOpen]=useState(true),[tocWidth,setTocWidth]=useState(220),[editBlock,setEditBlock]=useState(null),[editText,setEditText]=useState(''),[editReason,setEditReason]=useState('');
   /* 正文阅读框宽度：可拖动左右边缘调整，独立于容器宽度，持久化到 localStorage。 */
@@ -259,7 +259,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     const memWorker=memT.workerId&&visionHarnessModels.some(m=>m.id===memT.workerId)?memT.workerId:''
     const memFb=Array.isArray(memT.fallbackIds)?memT.fallbackIds.filter(id=>id&&id!==memWorker&&visionHarnessModels.some(m=>m.id===id)):[]
     const memOrch=memT.orchestratorModel&&dshModels.some(m=>m.key===memT.orchestratorModel)?memT.orchestratorModel:''
-    setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false,executionTarget:'local',cloudModel:cloudDefaultModelKey(cloudStatus),cloudAutoChain:false})
+    setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false,executionTarget:'local',cloudTranscriptionModel:cloudDefaultTranscriptionModelKey(cloudStatus),cloudTranslationModel:cloudDefaultTranslationModelKey(cloudStatus),cloudReviewModel:'',cloudReviewMode:'local-agy',cloudAutoChain:false})
     setNewTaskOrch(memOrch);setNewTaskEffort(memOrch?(memT.orchestratorEffort??''):'');setAdjustNewModels(false)
     setTypeSuggestion(null);nameEdited.current=false;setMessage('');setNewForm(true)
   }
@@ -327,7 +327,7 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
   const create=(startNow=false)=>act(async()=>{
     const isCloud=form.executionTarget==='cloud'
     const toColon=v=>v&&v.includes('/')?v.replace('/',':'):v
-    const effWorker=isCloud?(toColon(form.cloudModel||cloudDefaultModelKey(cloudStatus))||''):(form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault)
+    const effWorker=isCloud?(toColon(form.cloudTranscriptionModel||form.cloudModel||cloudDefaultTranscriptionModelKey(cloudStatus))||''):(form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault)
     const fbIds=isCloud?[]:[form.fallback1,form.fallback2].filter(Boolean)
     const t=await api('/tasks','POST',{...form,executionTarget:isCloud?'cloud':'local',workerId:effWorker,fallbackIds:fbIds})
     setSelected(t.id);setDetailTab('flow');setPhase('transcription');setNewForm(false)
@@ -335,8 +335,15 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     setTask(t)
     if(isCloud){
       if(startNow){
-        const cm=form.cloudModel||cloudDefaultModelKey(cloudStatus),rm=form.cloudReviewMode||'local-agy'
-        const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),options:{reviewMode:rm,stopBeforeReview:rm==='local-agy'},models:cm?{workerId:toColon(cm),translationModel:cm,reviewModel:cm,orchestratorModel:cm}:{}})
+        const tx=form.cloudTranscriptionModel||form.cloudModel||cloudDefaultTranscriptionModelKey(cloudStatus)
+        const tr=form.cloudTranslationModel||cloudDefaultTranslationModelKey(cloudStatus)
+        const rv=form.cloudReviewModel||tr||tx
+        const rm=form.cloudReviewMode||'local-agy'
+        const models={}
+        if(tx)models.workerId=toColon(tx)
+        if(tr)models.translationModel=tr
+        if(rv){models.reviewModel=rv;models.orchestratorModel=rv}
+        const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),options:{reviewMode:rm,stopBeforeReview:rm==='local-agy'},models})
         setTask(dispatched);setMessage('任务已上传并派发至云服务端后台执行。');return
       }
       setMessage('云端任务已创建，可在详情页随时派发执行。');return

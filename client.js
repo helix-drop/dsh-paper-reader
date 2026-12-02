@@ -8303,9 +8303,31 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function cloudToSlash(v) {
+      if (!v) return ''
+      if (v.includes('/')) return v
+      const i = v.indexOf(':')
+      return i > 0 ? `${v.slice(0, i)}/${v.slice(i + 1)}` : v
+    }
+
+    function cloudToColon(v) {
+      if (!v) return ''
+      if (v.includes(':')) return v
+      const i = v.indexOf('/')
+      return i > 0 ? `${v.slice(0, i)}:${v.slice(i + 1)}` : v
+    }
+
     function cloudDefaultModelKey(cloudStatus) {
       const d = cloudStatus?.modelCatalog?.default
       return d?.provider && d?.model ? `${d.provider}/${d.model}` : ''
+    }
+
+    function cloudDefaultTranscriptionModelKey(cloudStatus) {
+      return cloudToSlash(cloudStatus?.config?.defaultTranscriptionModel) || cloudDefaultModelKey(cloudStatus)
+    }
+
+    function cloudDefaultTranslationModelKey(cloudStatus) {
+      return cloudToSlash(cloudStatus?.config?.defaultTranslationModel) || cloudDefaultModelKey(cloudStatus)
     }
 
     async function dispatchCloudFromPanel({ api, task, cloudStatus, stage, options = {}, setTask, setMessage }) {
@@ -8314,12 +8336,20 @@ window.__ModuleLoader__.load({
       if (!cloudStatus?.enabled || !cloudStatus?.modelsConfigured) {
         throw new Error('云服务器尚未启用云端流水线或未配置 LLM API 模型，请在左下角「服务设置」中完成配置')
       }
-      const m = task?.cloudExecution?.models?.translationModel || task?.cloudExecution?.models?.workerId || cloudDefaultModelKey(cloudStatus)
-      const toColon = v => (v && v.includes('/') ? v.replace('/', ':') : v)
+      const tx = cloudToSlash(task?.cloudExecution?.models?.workerId) || cloudDefaultTranscriptionModelKey(cloudStatus)
+      const tr = cloudToSlash(task?.cloudExecution?.models?.translationModel) || cloudDefaultTranslationModelKey(cloudStatus)
+      const rv = cloudToSlash(task?.cloudExecution?.models?.reviewModel) || tr || tx
+      const models = {}
+      if (tx) models.workerId = cloudToColon(tx)
+      if (tr) models.translationModel = tr
+      if (rv) {
+        models.reviewModel = rv
+        models.orchestratorModel = rv
+      }
       const updated = await api(`/tasks/${task.id}/cloud/dispatch`, 'POST', {
         stage,
         options,
-        models: m ? { workerId: toColon(m), translationModel: m, reviewModel: m, orchestratorModel: m } : {},
+        models,
       })
       setTask(updated)
       setMessage('已派发至云服务端后台执行；可在「⚡ 实时查看云端会话」或手机端查看进度，关机不中断。')
@@ -8328,8 +8358,9 @@ window.__ModuleLoader__.load({
 
     function CloudPipelineConfigCard({ api, cloudStatus, setCloudStatus, setMessage }) {
       const [enabled, setEnabled] = useState(false)
-      const [defaultModel, setDefaultModel] = useState('')
-      const [concurrency, setConcurrency] = useState(4)
+      const [defaultTranscriptionModel, setDefaultTranscriptionModel] = useState('')
+      const [defaultTranslationModel, setDefaultTranslationModel] = useState('')
+      const [concurrency, setConcurrency] = useState(16)
       const [providers, setProviders] = useState([])
       const [ocrKeys, setOcrKeys] = useState({ paddle: '', mineru: '' })
       const [saving, setSaving] = useState(false)
@@ -8340,7 +8371,8 @@ window.__ModuleLoader__.load({
       const hydrate = useCallback(st => {
         const cfg = st?.config
         setEnabled(Boolean(cfg?.enabled ?? st?.enabled))
-        setDefaultModel(cfg?.defaultModel || cloudDefaultModelKey(st) || '')
+        setDefaultTranscriptionModel(cfg?.defaultTranscriptionModel || cfg?.defaultModel || cloudDefaultModelKey(st) || '')
+        setDefaultTranslationModel(cfg?.defaultTranslationModel || cfg?.defaultModel || cloudDefaultModelKey(st) || '')
         setConcurrency(cfg?.translationConcurrency ?? 16)
         setProviders(
           (cfg?.providers ?? []).map(p => ({
@@ -8425,7 +8457,9 @@ window.__ModuleLoader__.load({
         try {
           const payload = {
             enabled,
-            defaultModel: defaultModel.trim(),
+            defaultModel: defaultTranscriptionModel.trim(),
+            defaultTranscriptionModel: defaultTranscriptionModel.trim(),
+            defaultTranslationModel: defaultTranslationModel.trim(),
             translationConcurrency: Number(concurrency) || 16,
             providers: providers.filter(p => p.source !== 'env' || p.apiKey?.trim()).map(buildProviderPayload),
             ocr: {
@@ -8509,10 +8543,21 @@ window.__ModuleLoader__.load({
                   h(
                     'label',
                     null,
-                    '云端默认模型',
+                    '默认转写模型（Stage 1 视觉）',
                     h(
                       'select',
-                      { value: defaultModel, onChange: e => setDefaultModel(e.target.value) },
+                      { value: defaultTranscriptionModel, onChange: e => setDefaultTranscriptionModel(e.target.value) },
+                      h('option', { value: '' }, '自动选第一个可用模型'),
+                      allModelKeys.map(k => h('option', { key: k, value: k }, k))
+                    )
+                  ),
+                  h(
+                    'label',
+                    null,
+                    '默认翻译模型（Stage 2 术语 + 翻译）',
+                    h(
+                      'select',
+                      { value: defaultTranslationModel, onChange: e => setDefaultTranslationModel(e.target.value) },
                       h('option', { value: '' }, '自动选第一个可用模型'),
                       allModelKeys.map(k => h('option', { key: k, value: k }, k))
                     )
@@ -8642,7 +8687,13 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 className: `rr-execToggleBtn ${isCloud ? 'is-active' : ''}`,
-                onClick: () => setForm(prev => ({ ...prev, executionTarget: 'cloud', cloudModel: prev.cloudModel || cloudDefaultModelKey(cloudStatus), cloudReviewMode: prev.cloudReviewMode || 'local-agy' })),
+                onClick: () => setForm(prev => ({
+                  ...prev,
+                  executionTarget: 'cloud',
+                  cloudTranscriptionModel: prev.cloudTranscriptionModel || prev.cloudModel || cloudDefaultTranscriptionModelKey(cloudStatus),
+                  cloudTranslationModel: prev.cloudTranslationModel || cloudDefaultTranslationModelKey(cloudStatus),
+                  cloudReviewMode: prev.cloudReviewMode || 'local-agy',
+                })),
               },
               '☁ 云服务端'
             )
@@ -8659,17 +8710,47 @@ window.__ModuleLoader__.load({
                     h(
                       'div',
                       { className: 'rr-fieldBlock', style: { marginBottom: 6 } },
-                      h('span', { className: 'rr-fieldTitle' }, '云端执行模型（由云服务器直连 API）'),
+                      h('span', { className: 'rr-fieldTitle' }, '云端转写模型（Stage 1 视觉识别）'),
                       h(ProviderModelSelect, {
-                        ariaLabel: '新任务云端模型',
+                        ariaLabel: '新任务云端转写模型',
                         options: cloudModels,
-                        value: form.cloudModel || cloudDefaultModelKey(cloudStatus),
-                        onChange: val => setForm(prev => ({ ...prev, cloudModel: val })),
-                        emptyLabel: '使用云端默认模型',
-                        modelPlaceholder: '选择云端模型',
+                        value: form.cloudTranscriptionModel || form.cloudModel || cloudDefaultTranscriptionModelKey(cloudStatus),
+                        onChange: val => setForm(prev => ({ ...prev, cloudTranscriptionModel: val })),
+                        emptyLabel: '使用云端默认转写模型',
+                        modelPlaceholder: '选择转写模型',
                         compact: true,
                       })
                     ),
+                    h(
+                      'div',
+                      { className: 'rr-fieldBlock', style: { marginBottom: 6 } },
+                      h('span', { className: 'rr-fieldTitle' }, '云端翻译模型（Stage 2 术语 + 翻译）'),
+                      h(ProviderModelSelect, {
+                        ariaLabel: '新任务云端翻译模型',
+                        options: cloudModels,
+                        value: form.cloudTranslationModel || cloudDefaultTranslationModelKey(cloudStatus),
+                        onChange: val => setForm(prev => ({ ...prev, cloudTranslationModel: val })),
+                        emptyLabel: '使用云端默认翻译模型',
+                        modelPlaceholder: '选择翻译模型',
+                        compact: true,
+                      })
+                    ),
+                    reviewMode === 'cloud'
+                      ? h(
+                          'div',
+                          { className: 'rr-fieldBlock', style: { marginBottom: 6 } },
+                          h('span', { className: 'rr-fieldTitle' }, '云端审校模型（Stage 3 云端直连审校）'),
+                          h(ProviderModelSelect, {
+                            ariaLabel: '新任务云端审校模型',
+                            options: cloudModels,
+                            value: form.cloudReviewModel || form.cloudTranslationModel || cloudDefaultTranslationModelKey(cloudStatus),
+                            onChange: val => setForm(prev => ({ ...prev, cloudReviewModel: val })),
+                            emptyLabel: '沿用翻译模型',
+                            modelPlaceholder: '选择审校模型',
+                            compact: true,
+                          })
+                        )
+                      : null,
                     h(
                       'div',
                       { className: 'rr-execTargetRow', style: { marginBottom: 6 } },
@@ -8723,7 +8804,9 @@ window.__ModuleLoader__.load({
     }
 
     function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessage, setServices, busy, nextAction }) {
-      const [cloudModel, setCloudModel] = useState('')
+      const [transcriptionModel, setTranscriptionModel] = useState('')
+      const [translationModel, setTranslationModel] = useState('')
+      const [reviewModel, setReviewModel] = useState('')
       const [reviewMode, setReviewMode] = useState('local-agy')
       const [liveOpen, setLiveOpen] = useState(false)
       const cloudModels = useMemo(() => cloudModelsFromStatus(cloudStatus), [cloudStatus])
@@ -8736,27 +8819,20 @@ window.__ModuleLoader__.load({
         setLiveOpen(false)
       }, [task?.id])
 
-      const toSlash = v => {
-        if (!v) return ''
-        if (v.includes('/')) return v
-        const i = v.indexOf(':')
-        return i > 0 ? `${v.slice(0, i)}/${v.slice(i + 1)}` : v
-      }
-
       useEffect(() => {
-        const savedModel = ce?.models?.translationModel || ce?.models?.workerId || cloudDefaultModelKey(cloudStatus)
-        setCloudModel(toSlash(savedModel) || '')
-      }, [task?.id, ce?.models?.workerId, ce?.models?.translationModel, cloudStatus])
+        const savedTx = cloudToSlash(ce?.models?.workerId) || cloudDefaultTranscriptionModelKey(cloudStatus)
+        const savedTr = cloudToSlash(ce?.models?.translationModel) || cloudDefaultTranslationModelKey(cloudStatus)
+        const savedRv = cloudToSlash(ce?.models?.reviewModel) || savedTr
+        setTranscriptionModel(savedTx || '')
+        setTranslationModel(savedTr || '')
+        setReviewModel(savedRv || '')
+      }, [task?.id, ce?.models?.workerId, ce?.models?.translationModel, ce?.models?.reviewModel, cloudStatus])
 
       if (!task || task.legacy) return null
 
-      const effectiveModel = cloudModel || cloudDefaultModelKey(cloudStatus)
-      const toColon = v => {
-        if (!v) return ''
-        if (v.includes(':')) return v
-        const i = v.indexOf('/')
-        return i > 0 ? `${v.slice(0, i)}:${v.slice(i + 1)}` : v
-      }
+      const effectiveTx = transcriptionModel || cloudDefaultTranscriptionModelKey(cloudStatus)
+      const effectiveTr = translationModel || cloudDefaultTranslationModelKey(cloudStatus)
+      const effectiveRv = reviewModel || effectiveTr || effectiveTx
 
       const switchTarget = target => {
         if (target === (isCloud ? 'cloud' : 'local')) return
@@ -8771,6 +8847,13 @@ window.__ModuleLoader__.load({
         const stage = autoChainAll ? undefined : (nextAction?.stage || undefined)
         const stopBeforeReview = reviewMode === 'local-agy'
         const retryInspect = ce?.state === 'blocked' && ce?.stage === 'inspect'
+        const models = {}
+        if (effectiveTx) models.workerId = cloudToColon(effectiveTx)
+        if (effectiveTr) models.translationModel = effectiveTr
+        if (effectiveRv) {
+          models.reviewModel = effectiveRv
+          models.orchestratorModel = effectiveRv
+        }
         act(async () => {
           const updated = await api(`/tasks/${task.id}/cloud/dispatch`, 'POST', {
             stage,
@@ -8779,14 +8862,7 @@ window.__ModuleLoader__.load({
               ...(autoChainAll ? { reviewMode, stopBeforeReview } : {}),
               ...(retryInspect ? { reanalyze: true } : {}),
             },
-            models: effectiveModel
-              ? {
-                  workerId: toColon(effectiveModel),
-                  translationModel: effectiveModel,
-                  reviewModel: effectiveModel,
-                  orchestratorModel: effectiveModel,
-                }
-              : {},
+            models,
           })
           setTask(updated)
           setMessage(
@@ -8847,30 +8923,58 @@ window.__ModuleLoader__.load({
                 ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, '云服务器流水线尚未启用或未配置模型，请点击右上角「云端引擎设置」完成配置。')
                 : h(
                     'div',
-                      { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
-                      h('span', { className: 'rr-fieldTitle' }, '云端模型（API 直连）'),
-                      h(ProviderModelSelect, {
-                        ariaLabel: '任务云端执行模型',
-                        options: cloudModels,
-                        value: effectiveModel,
-                        onChange: setCloudModel,
-                        emptyLabel: '请选择云端供应商',
-                        modelPlaceholder: '请选择云端模型',
-                        disabled: busy || isCloudRunning,
-                        compact: true,
-                      }),
+                    { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+                    h('span', { className: 'rr-fieldTitle' }, '云端转写模型（Stage 1 视觉识别）'),
+                    h(ProviderModelSelect, {
+                      ariaLabel: '任务云端转写模型',
+                      options: cloudModels,
+                      value: effectiveTx,
+                      onChange: setTranscriptionModel,
+                      emptyLabel: '请选择云端供应商',
+                      modelPlaceholder: '请选择转写模型',
+                      disabled: busy || isCloudRunning,
+                      compact: true,
+                    }),
+                    h('span', { className: 'rr-fieldTitle', style: { marginTop: 8, display: 'block' } }, '云端翻译模型（Stage 2 术语 + 翻译）'),
+                    h(ProviderModelSelect, {
+                      ariaLabel: '任务云端翻译模型',
+                      options: cloudModels,
+                      value: effectiveTr,
+                      onChange: setTranslationModel,
+                      emptyLabel: '请选择云端供应商',
+                      modelPlaceholder: '请选择翻译模型',
+                      disabled: busy || isCloudRunning,
+                      compact: true,
+                    }),
+                    h(
+                      'div',
+                      { className: 'rr-execTargetRow', style: { marginTop: 8 } },
+                      h('span', { className: 'rr-fieldTitle' }, '审校方式'),
                       h(
                         'div',
-                        { className: 'rr-execTargetRow', style: { marginTop: 8 } },
-                        h('span', { className: 'rr-fieldTitle' }, '审校方式'),
-                        h(
-                          'div',
-                          { className: 'rr-execToggle', role: 'radiogroup', 'aria-label': '云端任务审校方式' },
-                          h('button', { type: 'button', className: `rr-execToggleBtn ${reviewMode === 'local-agy' ? 'is-active' : ''}`, disabled: busy || isCloudRunning, onClick: () => setReviewMode('local-agy') }, '本地 agy 审校'),
-                          h('button', { type: 'button', className: `rr-execToggleBtn ${reviewMode === 'cloud' ? 'is-active' : ''}`, disabled: busy || isCloudRunning, onClick: () => setReviewMode('cloud') }, '☁ 云端直连审校')
-                        )
+                        { className: 'rr-execToggle', role: 'radiogroup', 'aria-label': '云端任务审校方式' },
+                        h('button', { type: 'button', className: `rr-execToggleBtn ${reviewMode === 'local-agy' ? 'is-active' : ''}`, disabled: busy || isCloudRunning, onClick: () => setReviewMode('local-agy') }, '本地 agy 审校'),
+                        h('button', { type: 'button', className: `rr-execToggleBtn ${reviewMode === 'cloud' ? 'is-active' : ''}`, disabled: busy || isCloudRunning, onClick: () => setReviewMode('cloud') }, '☁ 云端直连审校')
                       )
                     ),
+                    reviewMode === 'cloud'
+                      ? h(
+                          React.Fragment,
+                          null,
+                          h('span', { className: 'rr-fieldTitle', style: { marginTop: 8, display: 'block' } }, '云端审校模型（Stage 3 云端直连审校）'),
+                          h(ProviderModelSelect, {
+                            ariaLabel: '任务云端审校模型',
+                            options: cloudModels,
+                            value: effectiveRv,
+                            onChange: setReviewModel,
+                            emptyLabel: '沿用翻译模型',
+                            modelPlaceholder: '请选择审校模型',
+                            disabled: busy || isCloudRunning,
+                            compact: true,
+                          })
+                        )
+                      : null
+                  ),
               ce?.lastSyncedAt
                 ? h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, `阶段：${cloudStageLabel(ce.stage)}${cloudProgressLine(ce) ? ` · ${cloudProgressLine(ce)}` : ''} · 上次同步：${new Date(ce.lastSyncedAt).toLocaleTimeString('zh-CN', { hour12: false })}${ce.lastPulledAt ? ` · 已于 ${new Date(ce.lastPulledAt).toLocaleTimeString('zh-CN', { hour12: false })} 拉回本地` : ''}`)
                 : h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '任务将上传至云服务器后台运行（不占用本地 DSH 会话，关机不中断），完成后可一键拉回本地或直接在手机/墨水屏阅读。'),
@@ -10627,7 +10731,7 @@ window.__ModuleLoader__.load({
       const [phaseRequest,setPhaseRequest]=useState(null),[translationProfile,setTranslationProfile]=useState(''),[reviewMonitor,setReviewMonitor]=useState(false),[reviewFocus,setReviewFocus]=useState('')
       const [modelPrefs,setModelPrefs]=useState(()=>{try{const raw=localStorage.getItem('paper-reader:model-prefs');if(raw)return JSON.parse(raw)}catch{}return {models:{transcription:{},translation:{},delivery:{}},glossaryDomains:[]}}),[newTaskOrch,setNewTaskOrch]=useState(''),[newTaskEffort,setNewTaskEffort]=useState(''),[adjustNewModels,setAdjustNewModels]=useState(false),[domainChoices,setDomainChoices]=useState([])
       const [detailTab,setDetailTab]=useState('flow'), [phase,setPhase]=useState('input'), [services,setServices]=useState(false), [workerChoice,setWorkerChoice]=useState(''), [fallback1,setFallback1]=useState(''), [fallback2,setFallback2]=useState(''), [stuckModel,setStuckModel]=useState('')
-      const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false,executionTarget:'local',cloudModel:'',cloudAutoChain:false}), [profile,setProfile]=useState(''), [cloudStatus,setCloudStatus]=useState(null)
+      const [selected,setSelected]=useState(()=>{if(initialTaskId)return initialTaskId;if(mode==='processing')try{return localStorage.getItem('paper-reader:selected-task')||''}catch{}return ''}), [newForm,setNewForm]=useState(false), [form,setForm]=useState({sourceId:'',kind:'auto',name:'',workerId:'',fallback1:'',fallback2:'',forceNew:false,executionTarget:'local',cloudTranscriptionModel:'',cloudTranslationModel:'',cloudReviewModel:'',cloudReviewMode:'local-agy',cloudAutoChain:false}), [profile,setProfile]=useState(''), [cloudStatus,setCloudStatus]=useState(null)
       const [message,setMessage]=useState(''), [busy,setBusy]=useState(false), [models,setModels]=useState([]), [catalogDefault,setCatalogDefault]=useState(''), [modelKey,setModelKey]=useState(''), [orchestratorEffort,setOrchestratorEffort]=useState(''), [keys,setKeys]=useState({paddle:'',mineru:''}), [lgUrl,setLgUrl]=useState(''), [reviewWorkerChoice,setReviewWorkerChoice]=useState('inherit'), [reviewOrchestratorChoice,setReviewOrchestratorChoice]=useState(''), [reviewEffortChoice,setReviewEffortChoice]=useState('')
       const [fontStep,setFontStep]=useState(1);const [contextMenu,setContextMenu]=useState(null),[comparison,setComparison]=useState(null),[tocOpen,setTocOpen]=useState(true),[tocWidth,setTocWidth]=useState(220),[editBlock,setEditBlock]=useState(null),[editText,setEditText]=useState(''),[editReason,setEditReason]=useState('');
       /* 正文阅读框宽度：可拖动左右边缘调整，独立于容器宽度，持久化到 localStorage。 */
@@ -10883,7 +10987,7 @@ window.__ModuleLoader__.load({
         const memWorker=memT.workerId&&visionHarnessModels.some(m=>m.id===memT.workerId)?memT.workerId:''
         const memFb=Array.isArray(memT.fallbackIds)?memT.fallbackIds.filter(id=>id&&id!==memWorker&&visionHarnessModels.some(m=>m.id===id)):[]
         const memOrch=memT.orchestratorModel&&dshModels.some(m=>m.key===memT.orchestratorModel)?memT.orchestratorModel:''
-        setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false,executionTarget:'local',cloudModel:cloudDefaultModelKey(cloudStatus),cloudAutoChain:false})
+        setForm({sourceId:'',kind:'auto',name:'',workerId:memWorker,fallback1:memFb[0]??'',fallback2:memFb[1]??'',forceNew:false,executionTarget:'local',cloudTranscriptionModel:cloudDefaultTranscriptionModelKey(cloudStatus),cloudTranslationModel:cloudDefaultTranslationModelKey(cloudStatus),cloudReviewModel:'',cloudReviewMode:'local-agy',cloudAutoChain:false})
         setNewTaskOrch(memOrch);setNewTaskEffort(memOrch?(memT.orchestratorEffort??''):'');setAdjustNewModels(false)
         setTypeSuggestion(null);nameEdited.current=false;setMessage('');setNewForm(true)
       }
@@ -10951,7 +11055,7 @@ window.__ModuleLoader__.load({
       const create=(startNow=false)=>act(async()=>{
         const isCloud=form.executionTarget==='cloud'
         const toColon=v=>v&&v.includes('/')?v.replace('/',':'):v
-        const effWorker=isCloud?(toColon(form.cloudModel||cloudDefaultModelKey(cloudStatus))||''):(form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault)
+        const effWorker=isCloud?(toColon(form.cloudTranscriptionModel||form.cloudModel||cloudDefaultTranscriptionModelKey(cloudStatus))||''):(form.workerId||(modelPrefs?.models?.transcription?.workerId&&harnessModels.some(m=>m.id===modelPrefs.models.transcription.workerId)?modelPrefs.models.transcription.workerId:'')||catalogDefault)
         const fbIds=isCloud?[]:[form.fallback1,form.fallback2].filter(Boolean)
         const t=await api('/tasks','POST',{...form,executionTarget:isCloud?'cloud':'local',workerId:effWorker,fallbackIds:fbIds})
         setSelected(t.id);setDetailTab('flow');setPhase('transcription');setNewForm(false)
@@ -10959,8 +11063,15 @@ window.__ModuleLoader__.load({
         setTask(t)
         if(isCloud){
           if(startNow){
-            const cm=form.cloudModel||cloudDefaultModelKey(cloudStatus),rm=form.cloudReviewMode||'local-agy'
-            const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),options:{reviewMode:rm,stopBeforeReview:rm==='local-agy'},models:cm?{workerId:toColon(cm),translationModel:cm,reviewModel:cm,orchestratorModel:cm}:{}})
+            const tx=form.cloudTranscriptionModel||form.cloudModel||cloudDefaultTranscriptionModelKey(cloudStatus)
+            const tr=form.cloudTranslationModel||cloudDefaultTranslationModelKey(cloudStatus)
+            const rv=form.cloudReviewModel||tr||tx
+            const rm=form.cloudReviewMode||'local-agy'
+            const models={}
+            if(tx)models.workerId=toColon(tx)
+            if(tr)models.translationModel=tr
+            if(rv){models.reviewModel=rv;models.orchestratorModel=rv}
+            const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),options:{reviewMode:rm,stopBeforeReview:rm==='local-agy'},models})
             setTask(dispatched);setMessage('任务已上传并派发至云服务端后台执行。');return
           }
           setMessage('云端任务已创建，可在详情页随时派发执行。');return

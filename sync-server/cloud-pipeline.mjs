@@ -223,6 +223,12 @@ export class CloudPipelineService {
       enabled: saved?.enabled !== undefined ? Boolean(saved.enabled) : envEnabled,
       providers: Array.isArray(saved?.providers) ? saved.providers : [],
       defaultModel: typeof saved?.defaultModel === 'string' ? saved.defaultModel : '',
+      defaultTranscriptionModel: typeof saved?.defaultTranscriptionModel === 'string' && saved.defaultTranscriptionModel.trim()
+        ? saved.defaultTranscriptionModel.trim()
+        : (typeof saved?.defaultModel === 'string' ? saved.defaultModel : ''),
+      defaultTranslationModel: typeof saved?.defaultTranslationModel === 'string' && saved.defaultTranslationModel.trim()
+        ? saved.defaultTranslationModel.trim()
+        : (typeof saved?.defaultModel === 'string' ? saved.defaultModel : ''),
       translationConcurrency: Number.isInteger(saved?.translationConcurrency)
         ? Math.max(1, Math.min(16, saved.translationConcurrency))
         : 16,
@@ -271,6 +277,8 @@ export class CloudPipelineService {
     return {
       enabled: cfg.enabled,
       defaultModel: cfg.defaultModel,
+      defaultTranscriptionModel: cfg.defaultTranscriptionModel,
+      defaultTranslationModel: cfg.defaultTranslationModel,
       translationConcurrency: cfg.translationConcurrency,
       providers: combined,
       ocr: {
@@ -341,11 +349,19 @@ export class CloudPipelineService {
       ? Math.max(1, Math.min(16, Number(patch.translationConcurrency) || 16))
       : prev.translationConcurrency
 
+    const nextTxModel = typeof patch.defaultTranscriptionModel === 'string'
+      ? patch.defaultTranscriptionModel.trim()
+      : (typeof patch.defaultModel === 'string' ? patch.defaultModel.trim() : prev.defaultTranscriptionModel)
+    const nextTrModel = typeof patch.defaultTranslationModel === 'string'
+      ? patch.defaultTranslationModel.trim()
+      : (typeof patch.defaultModel === 'string' && !prev.defaultTranslationModel ? patch.defaultModel.trim() : prev.defaultTranslationModel)
     const next = {
       schemaVersion: 1,
       enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : prev.enabled,
       providers: nextProviders,
-      defaultModel: typeof patch.defaultModel === 'string' ? patch.defaultModel.trim() : prev.defaultModel,
+      defaultModel: typeof patch.defaultModel === 'string' ? patch.defaultModel.trim() : (nextTxModel || prev.defaultModel),
+      defaultTranscriptionModel: nextTxModel,
+      defaultTranslationModel: nextTrModel,
       translationConcurrency: nextConcurrency,
       ocr: nextOcr,
       updatedAt: new Date().toISOString(),
