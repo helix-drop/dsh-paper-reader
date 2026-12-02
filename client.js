@@ -8044,7 +8044,7 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'rr-modelStatusPill' },
               linguaSettings?.model
-                ? `当前通道：${linguaSettings.model.name} · 并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 4} 块`
+                ? `当前通道：${linguaSettings.model.name} · 并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 16} 块`
                 : task.phaseApproval?.translationModel?.name
                   ? `阶段确认：${task.phaseApproval.translationModel.name}`
                   : '正在读取 LinguaGacha 通道配置…'
@@ -8098,9 +8098,11 @@ window.__ModuleLoader__.load({
                 },
                 h('option', { value: 1 }, '1 块串行'),
                 h('option', { value: 2 }, '2 块并行'),
-                h('option', { value: 4 }, '4 块并行（默认）'),
+                h('option', { value: 4 }, '4 块并行'),
                 h('option', { value: 6 }, '6 块并行'),
-                h('option', { value: 8 }, '8 块并行')
+                h('option', { value: 8 }, '8 块并行'),
+                h('option', { value: 12 }, '12 块并行'),
+                h('option', { value: 16 }, '16 块并行（默认）')
               )
             ),
             h(
@@ -8339,7 +8341,7 @@ window.__ModuleLoader__.load({
         const cfg = st?.config
         setEnabled(Boolean(cfg?.enabled ?? st?.enabled))
         setDefaultModel(cfg?.defaultModel || cloudDefaultModelKey(st) || '')
-        setConcurrency(cfg?.translationConcurrency ?? 4)
+        setConcurrency(cfg?.translationConcurrency ?? 16)
         setProviders(
           (cfg?.providers ?? []).map(p => ({
             id: p.id,
@@ -8424,7 +8426,7 @@ window.__ModuleLoader__.load({
           const payload = {
             enabled,
             defaultModel: defaultModel.trim(),
-            translationConcurrency: Number(concurrency) || 4,
+            translationConcurrency: Number(concurrency) || 16,
             providers: providers.filter(p => p.source !== 'env' || p.apiKey?.trim()).map(buildProviderPayload),
             ocr: {
               ...(ocrKeys.paddle.trim() ? { paddle: { apiKey: ocrKeys.paddle.trim() } } : {}),
@@ -8522,7 +8524,7 @@ window.__ModuleLoader__.load({
                     h(
                       'select',
                       { value: concurrency, onChange: e => setConcurrency(Number(e.target.value)) },
-                      [1, 2, 4, 6, 8].map(n => h('option', { key: n, value: n }, `${n} 块并行`))
+                      [1, 2, 4, 6, 8, 12, 16].map(n => h('option', { key: n, value: n }, `${n} 块并行`))
                     )
                   )
                 ),
@@ -10316,7 +10318,7 @@ window.__ModuleLoader__.load({
                     'span',
                     { className: 'rr-dialogCapabilityTag' },
                     linguaSettings?.model
-                      ? `并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 4} 块 · DSH 凭证`
+                      ? `并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 16} 块 · DSH 凭证`
                       : '读取通道状态中'
                   )
                 ),

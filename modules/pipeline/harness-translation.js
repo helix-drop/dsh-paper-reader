@@ -74,7 +74,7 @@ export async function harnessTranslationStatus(manager){
    credentialManagedBy:'DSH',
    connectionVerified:false,
    staleSelectionFallback:fallbackUsed,
-   threshold:{input_token_limit:inputTokens,output_token_limit:maxTokens,concurrency_limit:current.concurrency??4},
+   threshold:{input_token_limit:inputTokens,output_token_limit:maxTokens,concurrency_limit:current.concurrency??16},
    agent:{context_window:info.context?.contextWindow??1048576,max_output_tokens:maxTokens},
    requestTimeout:600,
   },
@@ -83,7 +83,7 @@ export async function harnessTranslationStatus(manager){
  }
 }
 export async function setHarnessConcurrency(manager,value){
- const concurrency=Number(value);if(!Number.isInteger(concurrency)||concurrency<1||concurrency>8)throw new Error('并发数须为 1–8')
+ const concurrency=Number(value);if(!Number.isInteger(concurrency)||concurrency<1||concurrency>16)throw new Error('并发数须为 1–16')
  const old=await settings(manager);await fs.mkdir(path.dirname(settingsFile(manager)),{recursive:true});await fs.writeFile(settingsFile(manager),JSON.stringify({...old,concurrency}),{mode:0o600});return {updated:true,concurrency}
 }
 export async function setHarnessInputTokens(manager,value){

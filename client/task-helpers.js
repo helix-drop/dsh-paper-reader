@@ -396,7 +396,7 @@ function PhaseConfirmationDialog({
                 'span',
                 { className: 'rr-dialogCapabilityTag' },
                 linguaSettings?.model
-                  ? `并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 4} 块 · DSH 凭证`
+                  ? `并发 ${linguaSettings.model.threshold?.concurrency_limit ?? 16} 块 · DSH 凭证`
                   : '读取通道状态中'
               )
             ),

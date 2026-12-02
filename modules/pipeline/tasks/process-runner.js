@@ -142,7 +142,7 @@ export const processRunnerMethods = {
           execArgs = [HEADLESS_TRANSLATOR_SCRIPT, ...args]
           extraEnv = {
             DSH_TRANSLATION_MODEL: model,
-            DSH_TRANSLATION_CONCURRENCY: String(status.model?.threshold?.concurrency_limit ?? 4),
+            DSH_TRANSLATION_CONCURRENCY: String(status.model?.threshold?.concurrency_limit ?? 16),
             DSH_TRANSLATION_INPUT_TOKENS: String(status.model?.threshold?.input_token_limit ?? 800),
             DSH_TRANSLATION_LOG_DIR: headlessLogDir(this.root),
           }

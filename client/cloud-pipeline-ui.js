@@ -54,7 +54,7 @@ function CloudPipelineConfigCard({ api, cloudStatus, setCloudStatus, setMessage 
     const cfg = st?.config
     setEnabled(Boolean(cfg?.enabled ?? st?.enabled))
     setDefaultModel(cfg?.defaultModel || cloudDefaultModelKey(st) || '')
-    setConcurrency(cfg?.translationConcurrency ?? 4)
+    setConcurrency(cfg?.translationConcurrency ?? 16)
     setProviders(
       (cfg?.providers ?? []).map(p => ({
         id: p.id,
@@ -139,7 +139,7 @@ function CloudPipelineConfigCard({ api, cloudStatus, setCloudStatus, setMessage 
       const payload = {
         enabled,
         defaultModel: defaultModel.trim(),
-        translationConcurrency: Number(concurrency) || 4,
+        translationConcurrency: Number(concurrency) || 16,
         providers: providers.filter(p => p.source !== 'env' || p.apiKey?.trim()).map(buildProviderPayload),
         ocr: {
           ...(ocrKeys.paddle.trim() ? { paddle: { apiKey: ocrKeys.paddle.trim() } } : {}),
@@ -237,7 +237,7 @@ function CloudPipelineConfigCard({ api, cloudStatus, setCloudStatus, setMessage 
                 h(
                   'select',
                   { value: concurrency, onChange: e => setConcurrency(Number(e.target.value)) },
-                  [1, 2, 4, 6, 8].map(n => h('option', { key: n, value: n }, `${n} 块并行`))
+                  [1, 2, 4, 6, 8, 12, 16].map(n => h('option', { key: n, value: n }, `${n} 块并行`))
                 )
               )
             ),

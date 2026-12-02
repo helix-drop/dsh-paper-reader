@@ -206,7 +206,7 @@ async function main() {
   const gateway = String(process.env.DSH_MODEL_GATEWAY || '').replace(/\/+$/, '')
   const token = String(process.env.DSH_MODEL_TOKEN || '')
   const model = String(process.env.DSH_TRANSLATION_MODEL || '')
-  const concurrency = Math.max(1, Math.min(8, Number(process.env.DSH_TRANSLATION_CONCURRENCY || 4) || 4))
+  const concurrency = Math.max(1, Math.min(16, Number(process.env.DSH_TRANSLATION_CONCURRENCY || 16) || 16))
   const inputTokenLimit = Math.max(200, Number(process.env.DSH_TRANSLATION_INPUT_TOKENS || 800) || 800)
   const logDir = process.env.DSH_TRANSLATION_LOG_DIR || ''
 

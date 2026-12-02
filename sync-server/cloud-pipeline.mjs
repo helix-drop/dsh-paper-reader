@@ -154,6 +154,10 @@ export class CloudPipelineService {
       mgr.sessionMonitor = this.journal
       this.manager = mgr
       await this._syncOcrCredentialsToWorkspace().catch(() => {})
+      const initCfg = await this.readConfig().catch(() => null)
+      if (initCfg?.translationConcurrency) {
+        await this.manager.translationConcurrency(initCfg.translationConcurrency).catch(() => {})
+      }
       await this._reconcileOrphanedTasks().catch(() => {})
     })()
     return this._initPromise
@@ -220,8 +224,8 @@ export class CloudPipelineService {
       providers: Array.isArray(saved?.providers) ? saved.providers : [],
       defaultModel: typeof saved?.defaultModel === 'string' ? saved.defaultModel : '',
       translationConcurrency: Number.isInteger(saved?.translationConcurrency)
-        ? Math.max(1, Math.min(8, saved.translationConcurrency))
-        : 4,
+        ? Math.max(1, Math.min(16, saved.translationConcurrency))
+        : 16,
       ocr: {
         paddle: { apiKey: String(saved?.ocr?.paddle?.apiKey ?? '') },
         mineru: { apiKey: String(saved?.ocr?.mineru?.apiKey ?? '') },
@@ -334,7 +338,7 @@ export class CloudPipelineService {
     }
 
     const nextConcurrency = patch.translationConcurrency !== undefined
-      ? Math.max(1, Math.min(8, Number(patch.translationConcurrency) || 4))
+      ? Math.max(1, Math.min(16, Number(patch.translationConcurrency) || 16))
       : prev.translationConcurrency
 
     const next = {
