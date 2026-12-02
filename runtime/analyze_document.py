@@ -553,6 +553,35 @@ def detect_cover_page_heuristic(source, kind='book', max_scan=5):
             pass
 
 
+def parse_json_response(raw):
+    text = re.sub(r'^```(?:json)?\s*|\s*```$', '', str(raw or '').strip())
+    start = text.find('{')
+    if start > 0:
+        text = text[start:]
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError as err:
+        if err.msg == 'Extra data' and err.pos > 0:
+            if text[err.pos - 1] == '}' and text[err.pos:].lstrip().startswith(','):
+                patched = text[:err.pos - 1] + text[err.pos:]
+                try:
+                    parsed = json.loads(patched)
+                    if isinstance(parsed, dict):
+                        return parsed
+                except json.JSONDecodeError:
+                    pass
+            try:
+                parsed, _ = json.JSONDecoder().raw_decode(text)
+                if isinstance(parsed, dict) and isinstance(parsed.get('fields'), dict):
+                    return parsed
+            except json.JSONDecodeError:
+                pass
+        raise
+    raise ValueError('模型返回内容不是 JSON 对象')
+
+
 def analyze(source, output, root, provider, model, kind, local_only=False, fallbacks=None):
     choices = model_choices(provider, model, fallbacks)
     output = Path(output)
@@ -593,8 +622,7 @@ def analyze(source, output, root, provider, model, kind, local_only=False, fallb
                 code = 'invalid_response'
                 (output / f'response-{request_id}.txt').write_text(raw, encoding='utf-8')
                 (output / 'response.txt').write_text(raw, encoding='utf-8')
-                raw = re.sub(r'^```(?:json)?\s*|\s*```$', '', raw.strip())
-                parsed = json.loads(raw)
+                parsed = parse_json_response(raw)
                 observed, _ = validate_fields(parsed, evidence)
                 if 'language' not in observed:
                     raise ValueError('模型未提供有效的语言识别证据')

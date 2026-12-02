@@ -271,6 +271,14 @@ export async function syncCloudTaskStatus(manager, taskId, { autoPull = false } 
       cur.state = remote.state
       cur.stage = remote.stage
       cur.message = remote.message ? `☁ 云端：${remote.message}` : cur.message
+      if (remote.inspection && !cur.inspection) cur.inspection = remote.inspection
+      if (remote.profileAnalysis) cur.profileAnalysis = remote.profileAnalysis
+      if (remote.profile && !cur.profile?.confirmed) {
+        cur.profile = { ...remote.profile, source_fingerprint: cur.input?.fingerprint ?? remote.profile.source_fingerprint }
+      }
+      if (remote.stages?.inspect && !cur.stages?.inspect) {
+        cur.stages = { ...(cur.stages ?? {}), inspect: remote.stages.inspect }
+      }
     }
     return manager.save(cur)
   })
