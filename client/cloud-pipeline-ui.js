@@ -329,6 +329,7 @@ function NewTaskExecutionTargetSection({ form, setForm, cloudStatus, onOpenCloud
   const isCloud = form.executionTarget === 'cloud'
   const cloudModels = useMemo(() => cloudModelsFromStatus(cloudStatus), [cloudStatus])
   const cloudReady = Boolean(cloudStatus?.enabled && cloudStatus?.modelsConfigured)
+  const reviewMode = form.cloudReviewMode || 'local-agy'
 
   return h(
     'div',
@@ -354,7 +355,7 @@ function NewTaskExecutionTargetSection({ form, setForm, cloudStatus, onOpenCloud
           {
             type: 'button',
             className: `rr-execToggleBtn ${isCloud ? 'is-active' : ''}`,
-            onClick: () => setForm(prev => ({ ...prev, executionTarget: 'cloud', cloudModel: prev.cloudModel || cloudDefaultModelKey(cloudStatus) })),
+            onClick: () => setForm(prev => ({ ...prev, executionTarget: 'cloud', cloudModel: prev.cloudModel || cloudDefaultModelKey(cloudStatus), cloudReviewMode: prev.cloudReviewMode || 'local-agy' })),
           },
           '☁ 云服务端'
         )
@@ -383,6 +384,33 @@ function NewTaskExecutionTargetSection({ form, setForm, cloudStatus, onOpenCloud
                   })
                 ),
                 h(
+                  'div',
+                  { className: 'rr-execTargetRow', style: { marginBottom: 6 } },
+                  h('span', { className: 'rr-fieldTitle' }, '审校方式'),
+                  h(
+                    'div',
+                    { className: 'rr-execToggle', role: 'radiogroup', 'aria-label': '审校方式' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: `rr-execToggleBtn ${reviewMode === 'local-agy' ? 'is-active' : ''}`,
+                        onClick: () => setForm(prev => ({ ...prev, cloudReviewMode: 'local-agy' })),
+                      },
+                      '本地 agy 审校'
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: `rr-execToggleBtn ${reviewMode === 'cloud' ? 'is-active' : ''}`,
+                        onClick: () => setForm(prev => ({ ...prev, cloudReviewMode: 'cloud' })),
+                      },
+                      '☁ 云端直连审校'
+                    )
+                  )
+                ),
+                h(
                   'label',
                   { className: 'rr-checkLabel' },
                   h('input', {
@@ -390,7 +418,9 @@ function NewTaskExecutionTargetSection({ form, setForm, cloudStatus, onOpenCloud
                     checked: Boolean(form.cloudAutoChain),
                     onChange: e => setForm(prev => ({ ...prev, cloudAutoChain: e.target.checked })),
                   }),
-                  '创建后云端全自动链式托管（转写 → 翻译 → 审校 → 发布到云书库）'
+                  reviewMode === 'local-agy'
+                    ? '创建后云端自动跑到译检完成（转写 → 术语 → 翻译 → 译检，完成后回本地 agy 审校）'
+                    : '创建后云端全自动链式托管（转写 → 翻译 → 云端审校 → 发布到云书库）'
                 ),
                 h('p', { className: 'rr-pipelineNote', style: { margin: '4px 0 0' } }, '源文件将自动上传至云服务器，关闭电脑后云端继续后台执行。')
               )
@@ -407,6 +437,7 @@ function NewTaskExecutionTargetSection({ form, setForm, cloudStatus, onOpenCloud
 
 function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessage, setServices, busy, nextAction }) {
   const [cloudModel, setCloudModel] = useState('')
+  const [reviewMode, setReviewMode] = useState('local-agy')
   const [liveOpen, setLiveOpen] = useState(false)
   const cloudModels = useMemo(() => cloudModelsFromStatus(cloudStatus), [cloudStatus])
   const isCloud = task?.executionTarget === 'cloud'
@@ -444,10 +475,12 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
 
   const dispatchCloud = ({ autoChainAll = false } = {}) => {
     const stage = autoChainAll ? undefined : (nextAction?.stage || undefined)
+    const stopBeforeReview = reviewMode === 'local-agy'
     act(async () => {
       const updated = await api(`/tasks/${task.id}/cloud/dispatch`, 'POST', {
         stage,
         autoChainAll,
+        options: autoChainAll ? { reviewMode, stopBeforeReview } : {},
         models: effectiveModel
           ? {
               workerId: toColon(effectiveModel),
@@ -458,7 +491,13 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
           : {},
       })
       setTask(updated)
-      setMessage(autoChainAll ? '已派发至云端全自动后台托管，关闭电脑后任务仍会继续运行。' : '已派发当前阶段至云端执行。')
+      setMessage(
+        autoChainAll
+          ? (stopBeforeReview
+              ? '已派发至云端后台执行（转写 → 翻译 → 译检），完成后自动停在审校前待拉回本地 agy 审校。'
+              : '已派发至云端全自动后台托管，关闭电脑后任务仍会继续运行。')
+          : '已派发当前阶段至云端执行。'
+      )
     })
   }
 
@@ -510,19 +549,30 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
             ? h('p', { className: 'rr-taskWarning', style: { margin: '0 0 8px' } }, '云服务器流水线尚未启用或未配置模型，请点击右上角「云端引擎设置」完成配置。')
             : h(
                 'div',
-                { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
-                h('span', { className: 'rr-fieldTitle' }, '云端模型（API 直连）'),
-                h(ProviderModelSelect, {
-                  ariaLabel: '任务云端执行模型',
-                  options: cloudModels,
-                  value: effectiveModel,
-                  onChange: setCloudModel,
-                  emptyLabel: '请选择云端供应商',
-                  modelPlaceholder: '请选择云端模型',
-                  disabled: busy || isCloudRunning,
-                  compact: true,
-                })
-              ),
+                  { className: 'rr-fieldBlock', style: { marginBottom: 8 } },
+                  h('span', { className: 'rr-fieldTitle' }, '云端模型（API 直连）'),
+                  h(ProviderModelSelect, {
+                    ariaLabel: '任务云端执行模型',
+                    options: cloudModels,
+                    value: effectiveModel,
+                    onChange: setCloudModel,
+                    emptyLabel: '请选择云端供应商',
+                    modelPlaceholder: '请选择云端模型',
+                    disabled: busy || isCloudRunning,
+                    compact: true,
+                  }),
+                  h(
+                    'div',
+                    { className: 'rr-execTargetRow', style: { marginTop: 8 } },
+                    h('span', { className: 'rr-fieldTitle' }, '审校方式'),
+                    h(
+                      'div',
+                      { className: 'rr-execToggle', role: 'radiogroup', 'aria-label': '云端任务审校方式' },
+                      h('button', { type: 'button', className: `rr-execToggleBtn ${reviewMode === 'local-agy' ? 'is-active' : ''}`, disabled: busy || isCloudRunning, onClick: () => setReviewMode('local-agy') }, '本地 agy 审校'),
+                      h('button', { type: 'button', className: `rr-execToggleBtn ${reviewMode === 'cloud' ? 'is-active' : ''}`, disabled: busy || isCloudRunning, onClick: () => setReviewMode('cloud') }, '☁ 云端直连审校')
+                    )
+                  )
+                ),
           ce?.lastSyncedAt
             ? h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, `上次同步云端状态：${new Date(ce.lastSyncedAt).toLocaleTimeString('zh-CN', { hour12: false })}${ce.lastPulledAt ? ` · 已于 ${new Date(ce.lastPulledAt).toLocaleTimeString('zh-CN', { hour12: false })} 拉回本地` : ''}`)
             : h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '任务将上传至云服务器后台运行（不占用本地 DSH 会话，关机不中断），完成后可一键拉回本地或直接在手机/墨水屏阅读。'),
@@ -540,7 +590,7 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
               : h(
                   React.Fragment,
                   null,
-                  button('☁ 云端全自动托管', () => dispatchCloud({ autoChainAll: true }), 'rr-buttonPrimary', { disabled: busy || !cloudReady }),
+                  button(reviewMode === 'local-agy' ? '☁ 云端跑到译检（回本地 agy 审校）' : '☁ 云端全自动托管', () => dispatchCloud({ autoChainAll: true }), 'rr-buttonPrimary', { disabled: busy || !cloudReady }),
                   button('仅派发当前阶段到云端', () => dispatchCloud({ autoChainAll: false }), 'rr-detailActionBtn', { disabled: busy || !cloudReady }),
                   ce?.cloudTaskId ? button('⚡ 查看云端会话记录', () => setLiveOpen(true), 'rr-detailActionBtn') : null,
                   ce?.cloudTaskId ? button('刷新云端状态', syncCloud, 'rr-detailActionBtn', { disabled: busy }) : null,

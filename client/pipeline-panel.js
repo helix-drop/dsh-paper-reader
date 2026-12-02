@@ -126,8 +126,9 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     const memDelivery=modelPrefs?.models?.delivery??{}
     const savedRevOrch=task?.reviewConfig?.orchestratorModel??''
     const memRevOrch=!savedRevOrch&&memDelivery.orchestratorModel&&models.some(m=>m.key===memDelivery.orchestratorModel)?memDelivery.orchestratorModel:''
+    const defaultAgyOrch=models.find(m=>m.key==='agy/gemini-4-hydrogen-high')?.key||models.find(m=>m.key?.startsWith('agy/'))?.key||''
     setReviewWorkerChoice(task?.reviewConfig?.workerModel??memDelivery.workerModel??'inherit')
-    setReviewOrchestratorChoice(savedRevOrch||memRevOrch)
+    setReviewOrchestratorChoice(savedRevOrch||memRevOrch||defaultAgyOrch)
     setReviewEffortChoice(task?.reviewConfig?.orchestratorEffort??(memRevOrch?memDelivery.orchestratorEffort??'':''))
     setDomainChoices(Array.isArray(task?.glossaryDomains)?task.glossaryDomains:(modelPrefs?.glossaryDomains??[]))
   },[selected,primaryWorkerId,savedFallbackKey,task?.reviewConfig?.orchestratorModel,task?.reviewConfig?.workerModel,task?.reviewConfig?.orchestratorEffort,savedDomainsKey])
@@ -334,8 +335,8 @@ function PipelinePanel({ sessionForPaper, promptSession, openSession, listModels
     setTask(t)
     if(isCloud){
       if(startNow){
-        const cm=form.cloudModel||cloudDefaultModelKey(cloudStatus)
-        const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),models:cm?{workerId:toColon(cm),translationModel:cm,reviewModel:cm,orchestratorModel:cm}:{}})
+        const cm=form.cloudModel||cloudDefaultModelKey(cloudStatus),rm=form.cloudReviewMode||'local-agy'
+        const dispatched=await api('/tasks/'+t.id+'/cloud/dispatch','POST',{autoChainAll:Boolean(form.cloudAutoChain),options:{reviewMode:rm,stopBeforeReview:rm==='local-agy'},models:cm?{workerId:toColon(cm),translationModel:cm,reviewModel:cm,orchestratorModel:cm}:{}})
         setTask(dispatched);setMessage('任务已上传并派发至云服务端后台执行。');return
       }
       setMessage('云端任务已创建，可在详情页随时派发执行。');return

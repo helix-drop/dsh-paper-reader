@@ -570,6 +570,7 @@ test('End-to-end optional cloud pipeline: PC configures cloud API -> dispatches 
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         autoChainAll: true,
+        options: { reviewMode: 'local-agy', stopBeforeReview: true },
         models: { translationModel: 'relay/gpt-cloud', reviewModel: 'relay/gpt-cloud', orchestratorModel: 'relay/gpt-cloud' },
       }),
     })
@@ -580,11 +581,12 @@ test('End-to-end optional cloud pipeline: PC configures cloud API -> dispatches 
     while (Date.now() < pdfDeadline) {
       const r = await fetch(`${pcUrl}/api/paper-reader/pipeline/tasks/${pdfTask.id}?syncCloud=1`)
       pdfLatest = await r.json()
-      if (pdfLatest.cloudExecution?.translationPassed && pdfLatest.state === 'idle') break
+      if (pdfLatest.cloudExecution?.translationPassed && pdfLatest.state === 'idle' && !pdfLatest.cloudExecution?.autoChaining) break
       if (pdfLatest.state === 'blocked') assert.fail(`PDF handoff blocked: ${pdfLatest.message}`)
       await new Promise(r => setTimeout(r, 200))
     }
     assert.equal(pdfLatest.cloudExecution?.translationPassed, true)
+    assert.equal(pdfLatest.cloudExecution?.publishedOnCloud, false)
   } finally {
     await manager.index.close()
     await new Promise(r => pcServer.close(r))

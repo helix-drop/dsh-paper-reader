@@ -772,6 +772,16 @@ export class CloudPipelineService {
           if (chainState.cancel || t.state !== 'idle' || t.stages?.translationCheck?.state !== 'done') return
         }
 
+        if (options.stopBeforeReview === true || options.reviewMode === 'local-agy') {
+          const cur = await this.manager.get(taskId)
+          cur.stage = 'translationCheck'
+          cur.state = 'idle'
+          cur.message = '云端转写与翻译校验已完成，等待拉回本地执行 agy 桥接审校'
+          await this.manager.save(cur)
+          await this.manager.publishPipelineNotice(cur, { phase: 'translation', phaseComplete: true })
+          return
+        }
+
         // Phase 3: Review + Auto-Publish to Cloud Library
         if (t.stages?.review?.state !== 'done' || t.review?.status !== 'pass') {
           await this._confirmPhaseForCloud(taskId, 'delivery', { ...models, publishAccepted: false })
