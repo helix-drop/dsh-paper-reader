@@ -673,7 +673,7 @@ function renderPipelineWorkspace(ctx) {
                   null,
                   task.worker.provider && task.worker.provider !== 'not_required' ? `${task.worker.provider} · ${task.worker.model}` : task.worker.model,
                   task.input.type !== 'markdown'
-                    ? h('span', { className: 'rr-concurrencyTag' }, ['paper', 'chapter'].includes(task.kind) ? `${task.pageConcurrency ?? 4} 页并发` : `${task.transcriptionConcurrency ?? 2} 章并发`)
+                    ? h('span', { className: 'rr-concurrencyTag' }, ['paper', 'chapter'].includes(task.kind) ? `${task.pageConcurrency ?? 16} 页并发` : `${task.transcriptionConcurrency ?? 2} 章 × ${task.pageConcurrency ?? 8} 页并发`)
                     : null,
                   (task.worker.fallbacks ?? []).length ? h('span', { className: 'rr-concurrencyTag rr-fallbackTag' }, '兜底 ' + task.worker.fallbacks.map(f => f.model).join(' → ')) : null
                 )

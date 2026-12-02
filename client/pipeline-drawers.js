@@ -617,31 +617,26 @@ function renderPipelineTaskDrawers(ctx) {
               )
             )
           : null,
-        ['paper', 'chapter'].includes(task.kind)
-          ? h(
-              'div',
-              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
-              h('span', { className: 'rr-fieldTitle' }, '单篇页面并发度'),
-              h(
-                'select',
-                {
-                  'aria-label': '单篇转写并发度',
-                  className: 'rr-compactEffortSelect',
-                  value: task.pageConcurrency ?? 4,
-                  onChange: e =>
-                    act(async () => {
-                      await api('/tasks/' + selected + '/concurrency', 'POST', { pageConcurrency: Number(e.target.value) })
-                      refresh()
-                    }),
-                  disabled: busy || task.state === 'running',
-                },
-                h('option', { value: 1 }, '1 页串行'),
-                h('option', { value: 2 }, '2 页并行'),
-                h('option', { value: 4 }, '4 页并行（推荐）'),
-                h('option', { value: 6 }, '6 页并行')
-              )
-            )
-          : null,
+        h(
+          'div',
+          { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+          h('span', { className: 'rr-fieldTitle' }, ['paper', 'chapter'].includes(task.kind) ? '单篇页面并发度' : '章内页面并发度'),
+          h(
+            'select',
+            {
+              'aria-label': '单篇转写并发度',
+              className: 'rr-compactEffortSelect',
+              value: task.pageConcurrency ?? (['paper', 'chapter'].includes(task.kind) ? 16 : 8),
+              onChange: e =>
+                act(async () => {
+                  await api('/tasks/' + selected + '/concurrency', 'POST', { pageConcurrency: Number(e.target.value) })
+                  refresh()
+                }),
+              disabled: busy || task.state === 'running',
+            },
+            ...[1, 2, 4, 6, 8, 12, 16].map(n => h('option', { key: n, value: n }, n === 1 ? '1 页串行' : `${n} 页并行`))
+          )
+        ),
         h(
           'div',
           { className: 'rr-rowActions', style: { marginTop: 8 } },

@@ -178,7 +178,7 @@ export async function runTranscriptionStage(manager, t, stage, options = {}) {
     const queue = [...chapterList]
     let firstError = null
     const chapterErrors = []
-    const pageConcurrency = String(t.pageConcurrency ?? (['paper', 'chapter'].includes(t.kind) ? 4 : 2))
+    const pageConcurrency = String(t.pageConcurrency ?? (['paper', 'chapter'].includes(t.kind) ? 16 : 8))
 
     const runChapter = async c => {
       if (manager.active.get(t.id)?.cancel) throw new Error('任务已停止')
@@ -460,7 +460,7 @@ export const transcriptionFlowMethods = {
         t.message = `已将整书转写并发度调整为 ${val} 章并行。`
       }
       if (pageConcurrency !== undefined) {
-        const pval = Math.min(6, Math.max(1, Number(pageConcurrency) || 4))
+        const pval = Math.min(16, Math.max(1, Number(pageConcurrency) || 8))
         t.pageConcurrency = pval
         t.message = `已将单篇/单章页面转写并发度调整为 ${pval} 页并行。`
       }
