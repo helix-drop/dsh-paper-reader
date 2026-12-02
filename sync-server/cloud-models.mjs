@@ -753,7 +753,7 @@ export class DirectApiModels {
       const callOpts = {
         messages: [{ role: 'user', content: [{ type: 'text', text: 'Reply with OK.' }] }],
         system: 'You are a connectivity test. Reply with OK.',
-        maxTokens: 32,
+        maxTokens: 512,
         sessionId: `ses_test_${randomUUID().replace(/-/g, '')}`,
         signal: controller.signal,
         resetIdle: () => {},
