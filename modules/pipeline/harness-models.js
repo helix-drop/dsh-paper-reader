@@ -319,7 +319,7 @@ export function isRetryableLeaseError(error,outerAborted=false){
  if(Number.isInteger(status)&&(status>=500||[408,409,425,429].includes(status)))return !/usage\s+limit|\bquota\b|quota\s+will\s+reset/i.test(message)
  if(code==='PI_AI_ERROR'||code==='HARNESS_REQUEST_FAILED'){
   if(/invalid[_\s-]?api[_\s-]?key|unauthorized|forbidden|authentication|permission|model\s+not\s+found|does\s+not\s+exist|context\s+length|maximum\s+context|unsupported/i.test(message))return false
-  if(/terminated|connection\s+error|econnreset|etimedout|eai_again|socket\s+hang\s+up|network|overloaded|bad\s+gateway|service\s+unavailable|gateway\s+timeout|internal\s+server\s+error|try\s+again|temporarily\s+unavailable|stream\s+ended\s+before|\b(?:429|500|502|503|504|529)\b/i.test(message))return true
+  if(/fetch\s+failed|other\s+side\s+closed|undici|terminated|connection\s+error|econnreset|etimedout|eai_again|socket\s+hang\s+up|network|overloaded|bad\s+gateway|service\s+unavailable|gateway\s+timeout|internal\s+server\s+error|try\s+again|temporarily\s+unavailable|stream\s+ended\s+before|\b(?:429|500|502|503|504|529)\b/i.test(message))return true
  }
  return false
 }
