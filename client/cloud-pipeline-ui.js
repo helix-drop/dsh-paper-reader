@@ -449,9 +449,16 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
     setLiveOpen(false)
   }, [task?.id])
 
+  const toSlash = v => {
+    if (!v) return ''
+    if (v.includes('/')) return v
+    const i = v.indexOf(':')
+    return i > 0 ? `${v.slice(0, i)}/${v.slice(i + 1)}` : v
+  }
+
   useEffect(() => {
-    const savedModel = ce?.models?.workerId || ce?.models?.translationModel || cloudDefaultModelKey(cloudStatus)
-    setCloudModel(savedModel || '')
+    const savedModel = ce?.models?.translationModel || ce?.models?.workerId || cloudDefaultModelKey(cloudStatus)
+    setCloudModel(toSlash(savedModel) || '')
   }, [task?.id, ce?.models?.workerId, ce?.models?.translationModel, cloudStatus])
 
   if (!task || task.legacy) return null
@@ -476,11 +483,15 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
   const dispatchCloud = ({ autoChainAll = false } = {}) => {
     const stage = autoChainAll ? undefined : (nextAction?.stage || undefined)
     const stopBeforeReview = reviewMode === 'local-agy'
+    const retryInspect = ce?.state === 'blocked' && ce?.stage === 'inspect'
     act(async () => {
       const updated = await api(`/tasks/${task.id}/cloud/dispatch`, 'POST', {
         stage,
         autoChainAll,
-        options: autoChainAll ? { reviewMode, stopBeforeReview } : {},
+        options: {
+          ...(autoChainAll ? { reviewMode, stopBeforeReview } : {}),
+          ...(retryInspect ? { reanalyze: true } : {}),
+        },
         models: effectiveModel
           ? {
               workerId: toColon(effectiveModel),
@@ -590,8 +601,15 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
               : h(
                   React.Fragment,
                   null,
-                  button(reviewMode === 'local-agy' ? '☁ 云端跑到译检（回本地 agy 审校）' : '☁ 云端全自动托管', () => dispatchCloud({ autoChainAll: true }), 'rr-buttonPrimary', { disabled: busy || !cloudReady }),
-                  button('仅派发当前阶段到云端', () => dispatchCloud({ autoChainAll: false }), 'rr-detailActionBtn', { disabled: busy || !cloudReady }),
+                  button(
+                    ce?.state === 'blocked'
+                      ? (reviewMode === 'local-agy' ? '☁ 重新派发并跑到译检（回本地 agy 审校）' : '☁ 重新派发云端全自动托管')
+                      : (reviewMode === 'local-agy' ? '☁ 云端跑到译检（回本地 agy 审校）' : '☁ 云端全自动托管'),
+                    () => dispatchCloud({ autoChainAll: true }),
+                    'rr-buttonPrimary',
+                    { disabled: busy || !cloudReady }
+                  ),
+                  button(ce?.state === 'blocked' ? '重新派发当前阶段到云端' : '仅派发当前阶段到云端', () => dispatchCloud({ autoChainAll: false }), 'rr-detailActionBtn', { disabled: busy || !cloudReady }),
                   ce?.cloudTaskId ? button('⚡ 查看云端会话记录', () => setLiveOpen(true), 'rr-detailActionBtn') : null,
                   ce?.cloudTaskId ? button('刷新云端状态', syncCloud, 'rr-detailActionBtn', { disabled: busy }) : null,
                   ce?.cloudTaskId ? button('拉回成果到本地', pullCloud, ce.publishedOnCloud || ce.translationPassed ? 'rr-buttonPrimary' : 'rr-detailActionBtn', { disabled: busy }) : null
