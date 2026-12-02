@@ -420,7 +420,7 @@ export class CloudPipelineService {
         await this._applyHandoff(existing, body.handoff)
       }
       await this.manager.save(existing)
-      if (Array.isArray(body.chapters) && body.chapters.length && !existing.structureConfirmed) {
+      if (Array.isArray(body.chapters) && body.chapters.length && existing.stages?.prepare?.state !== 'done') {
         await this.manager.confirmStructure(taskId, { chapters: body.chapters }).catch(() => {})
       }
       return this.getTask(taskId)
