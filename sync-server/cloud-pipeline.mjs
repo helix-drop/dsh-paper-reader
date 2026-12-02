@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { TaskManager, STAGES, parseModelChoice, resolveFallbacks } from '../modules/pipeline/tasks.js'
@@ -153,8 +154,43 @@ export class CloudPipelineService {
       mgr.sessionMonitor = this.journal
       this.manager = mgr
       await this._syncOcrCredentialsToWorkspace().catch(() => {})
+      await this._reconcileOrphanedTasks().catch(() => {})
     })()
     return this._initPromise
+  }
+
+  async _reconcileOrphanedTasks() {
+    const list = await this.manager.list().catch(() => [])
+    for (const item of list) {
+      if (item.state !== 'running' || this.manager.active.has(item.id)) continue
+      const t = await this.manager.get(item.id).catch(() => null)
+      if (!t || t.state !== 'running') continue
+      t.state = 'interrupted'
+      if (t.stages && typeof t.stages === 'object') {
+        for (const st of Object.values(t.stages)) {
+          if (st?.state === 'running') st.state = 'interrupted'
+        }
+      }
+      t.message = '云端服务重启或内存不足导致中断，已完成产物已保留，可直接断点续跑'
+      await this.manager.save(t)
+      await this.journal?.record?.(t, 'orchestrator', `orphan:${t.updatedAt}`, t.message, { stage: t.stage }).catch(() => {})
+    }
+  }
+
+  async _applyCloudResourceLimits(taskId) {
+    if (os.totalmem() > 2 * 1024 ** 3) return
+    const t = await this.manager.get(taskId).catch(() => null)
+    if (!t) return
+    let changed = false
+    if ((t.transcriptionConcurrency ?? 2) > 1) {
+      t.transcriptionConcurrency = 1
+      changed = true
+    }
+    if ((t.pageConcurrency ?? 2) > 2) {
+      t.pageConcurrency = 2
+      changed = true
+    }
+    if (changed) await this.manager.save(t)
   }
 
   async _linkScriptsIfProvided() {
@@ -706,6 +742,7 @@ export class CloudPipelineService {
 
     const models = body.models ?? {}
     const options = { ...(body.options ?? {}) }
+    await this._applyCloudResourceLimits(taskId)
 
     if (body.autoChainAll === true) {
       return this._startAutoChain(taskId, models, options)
