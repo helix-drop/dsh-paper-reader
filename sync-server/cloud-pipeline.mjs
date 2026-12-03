@@ -605,19 +605,22 @@ export class CloudPipelineService {
   async _applyHandoff(t, handoff) {
     const taskDir = this.manager.dir(t.id)
     if (t.input?.type === 'pdf' && typeof handoff.originalMarkdown === 'string') {
-      const bookDir = path.join(this.manager.aiDir(t), 'book')
-      await fs.mkdir(bookDir, { recursive: true })
-      const safeBase = String(t.name || t.id).replace(/[\/\\:\0\s]+/g, '_').slice(0, 64)
-      const origPath = path.join(bookDir, `${safeBase}-full.md`)
-      await fs.writeFile(origPath, handoff.originalMarkdown, { mode: 0o600 })
-      if (handoff.originalSourceMap) {
-        await writeSourceMap(origPath, {
-          ...handoff.originalSourceMap,
-          pdf: {
-            ...(handoff.originalSourceMap.pdf ?? {}),
-            file: path.relative(path.dirname(origPath), t.path),
-          },
-        })
+      const existingOrig = await this.manager.original(t).catch(() => null)
+      if (!existingOrig) {
+        const bookDir = path.join(this.manager.aiDir(t), 'book')
+        await fs.mkdir(bookDir, { recursive: true })
+        const safeBase = String(t.name || t.id).replace(/[\/\\:\0\s]+/g, '_').slice(0, 64)
+        const origPath = path.join(bookDir, `${safeBase}-full.md`)
+        await fs.writeFile(origPath, handoff.originalMarkdown, { mode: 0o600 })
+        if (handoff.originalSourceMap) {
+          await writeSourceMap(origPath, {
+            ...handoff.originalSourceMap,
+            pdf: {
+              ...(handoff.originalSourceMap.pdf ?? {}),
+              file: path.relative(path.dirname(origPath), t.path),
+            },
+          })
+        }
       }
       if (handoff.inspection) t.inspection = handoff.inspection
       const docDir = this.manager.docDir(t)
@@ -950,6 +953,7 @@ export class CloudPipelineService {
     const typography = await readJson(path.join(taskDir, 'translation/typography.json'), null)
     const glossary = await readJson(path.join(taskDir, 'glossary.json'), null)
     const glossaryReceipt = await readJson(path.join(taskDir, 'glossary/pipeline-receipt.json'), null)
+    const glossaryReviewIssues = await readJson(path.join(taskDir, 'glossary/review-issues.json'), null)
     const reviewReport = await fs.readFile(path.join(taskDir, 'review/report.md'), 'utf8').catch(() => null)
 
     return {
@@ -989,6 +993,7 @@ export class CloudPipelineService {
         typography,
         glossary,
         glossaryReceipt,
+        glossaryReviewIssues,
         reviewReport,
       },
     }

@@ -600,10 +600,14 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
     setMessage('已发送云端停止指令')
   })
 
-  const pullCloud = () => act(async () => {
-    const updated = await api(`/tasks/${task.id}/cloud/pull`, 'POST', {})
+  const pullCloud = ({ switchToLocal = false } = {}) => act(async () => {
+    const updated = await api(`/tasks/${task.id}/cloud/pull`, 'POST', { switchToLocal })
     setTask(updated)
-    setMessage('已将云端成果拉回本地工作区')
+    setMessage(
+      switchToLocal
+        ? '已拉回云端全部产物并切换回「本地 DSH」，现在可以直接启动本地 agy 审校与发布'
+        : '已将云端成果拉回本地工作区'
+    )
   })
 
   return h(
@@ -716,7 +720,10 @@ function CloudTaskExecutionBar({ task, cloudStatus, api, act, setTask, setMessag
                   button(ce?.state === 'blocked' ? '重新派发当前阶段到云端' : '仅派发当前阶段到云端', () => dispatchCloud({ autoChainAll: false }), 'rr-detailActionBtn', { disabled: busy || !cloudReady }),
                   ce?.cloudTaskId ? button('⚡ 查看云端会话记录', () => setLiveOpen(true), 'rr-detailActionBtn') : null,
                   ce?.cloudTaskId ? button('刷新云端状态', syncCloud, 'rr-detailActionBtn', { disabled: busy }) : null,
-                  ce?.cloudTaskId ? button('拉回成果到本地', pullCloud, ce.publishedOnCloud || ce.translationPassed ? 'rr-buttonPrimary' : 'rr-detailActionBtn', { disabled: busy }) : null
+                  ce?.cloudTaskId && ce?.translationPassed && !ce?.publishedOnCloud
+                    ? button('📥 拉回本地并切换本地 agy 审校', () => pullCloud({ switchToLocal: true }), 'rr-buttonPrimary', { disabled: busy })
+                    : null,
+                  ce?.cloudTaskId ? button('拉回成果到本地', () => pullCloud({ switchToLocal: false }), ce.publishedOnCloud ? 'rr-buttonPrimary' : 'rr-detailActionBtn', { disabled: busy }) : null
                 )
           ),
           liveOpen ? h(CloudSessionViewerModal, { task, api, onClose: () => setLiveOpen(false) }) : null

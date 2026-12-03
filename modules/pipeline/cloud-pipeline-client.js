@@ -317,7 +317,7 @@ export async function stopCloudTask(manager, taskId) {
   })
 }
 
-export async function pullCloudTaskResult(manager, taskId) {
+export async function pullCloudTaskResult(manager, taskId, { switchToLocal = false } = {}) {
   const { data: exported, cloudUrl } = await callCloudRoot(
     manager,
     `/api/paper-reader/cloud-pipeline/tasks/${encodeURIComponent(taskId)}/export-result`,
@@ -357,6 +357,9 @@ export async function pullCloudTaskResult(manager, taskId) {
     }
     if (art.glossaryReceipt) {
       await atomic(path.join(taskDir, 'glossary/pipeline-receipt.json'), art.glossaryReceipt)
+    }
+    if (art.glossaryReviewIssues !== null && art.glossaryReviewIssues !== undefined) {
+      await atomic(path.join(taskDir, 'glossary/review-issues.json'), art.glossaryReviewIssues)
     }
 
     // 3. Translated markdown & alignment
@@ -415,6 +418,14 @@ export async function pullCloudTaskResult(manager, taskId) {
     }
     t.state = remote.state
     t.stage = remote.stage
+    if (switchToLocal) {
+      t.executionTarget = 'local'
+      if (t.stages?.translationCheck?.state === 'done' && t.stages?.review?.state !== 'done') {
+        delete t.stages.review
+        t.stage = 'translationCheck'
+        t.state = 'idle'
+      }
+    }
     t.cloudExecution = {
       ...buildCloudSnapshot(remote, cloudUrl, t.cloudExecution),
       lastPulledAt: new Date().toISOString(),
@@ -422,7 +433,9 @@ export async function pullCloudTaskResult(manager, taskId) {
     }
     t.message = remote.publication?.published
       ? '已从云端拉回全部成品，文献已入库可阅读'
-      : '已从云端拉回当前阶段产物到本地工作区'
+      : switchToLocal
+        ? '已拉回本地并切换为「本地 DSH」模式，可直接点击下一步启动本地 agy 审校与发布'
+        : '已从云端拉回当前阶段产物到本地工作区'
     return manager.save(t)
   })
 }

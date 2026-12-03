@@ -348,7 +348,7 @@ export function taskRoutes(manager, registerSession) {
     {
       method: 'POST',
       pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/pull$/,
-      handler: async (_req, res, _url, m) => send(res, await pullCloudTaskResult(manager, m[1])),
+      handler: async (req, res, _url, m) => send(res, await pullCloudTaskResult(manager, m[1], await payload(req))),
     },
     {
       method: 'GET',
