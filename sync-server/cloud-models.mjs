@@ -327,6 +327,75 @@ export class DirectApiModels {
     this.fetchImpl = fetchImpl
     this.onLeaseEvent = onLeaseEvent
     this.leases = new Set()
+    this._quotaCache = new Map()
+  }
+
+  async providerQuota(providerId, { force = false } = {}) {
+    const id = String(providerId ?? '').trim()
+    if (!id) return null
+    const cached = this._quotaCache.get(id)
+    if (!force && cached && Date.now() - cached.ts < 30_000) return cached.value
+    const { providers } = await this._activeProviders()
+    const provider = providers.find(p => p.id === id)
+    if (!provider || !provider.apiKey) return null
+    const isOpencodeGo =
+      provider.id.toLowerCase() === 'opencode-go'
+      || /opencode\.ai\/inference\/go/i.test(String(provider.baseUrl ?? ''))
+    if (!isOpencodeGo) return null
+    try {
+      const res = await this.fetchImpl('https://opencode.ai/inference/go/v1/usage', {
+        method: 'GET',
+        headers: {
+          authorization: `Bearer ${provider.apiKey}`,
+          accept: 'application/json',
+          'user-agent': 'opencode/1.0',
+        },
+        signal: AbortSignal.timeout(8000),
+      })
+      if (!res.ok) return null
+      const data = await res.json().catch(() => null)
+      const u = data?.usage
+      if (!u || typeof u !== 'object') return null
+      const norm = w => w && typeof w === 'object'
+        ? { status: String(w.status ?? 'ok'), percent: Number(w.percent ?? 0), resetsAt: w.resetsAt ?? null }
+        : null
+      const rolling = norm(u.rolling)
+      const weekly = norm(u.weekly)
+      const monthly = norm(u.monthly)
+      const windows = [
+        ['rolling', rolling],
+        ['weekly', weekly],
+        ['monthly', monthly],
+      ]
+      const hit = windows.find(([, w]) => w && (w.status === 'rate-limited' || w.percent >= 100))
+      const value = {
+        provider: provider.id,
+        supported: true,
+        exhausted: Boolean(hit),
+        exhaustedWindow: hit ? hit[0] : null,
+        resetsAt: hit?.[1]?.resetsAt ?? null,
+        rolling,
+        weekly,
+        monthly,
+        fetchedAt: new Date().toISOString(),
+      }
+      this._quotaCache.set(id, { ts: Date.now(), value })
+      return value
+    } catch {
+      return cached?.value ?? null
+    }
+  }
+
+  async allProviderQuotas({ force = false } = {}) {
+    const { providers } = await this._activeProviders()
+    const result = {}
+    await Promise.all(
+      providers.map(async p => {
+        const q = await this.providerQuota(p.id, { force }).catch(() => null)
+        if (q) result[p.id] = q
+      }),
+    )
+    return result
   }
 
   async _activeProviders() {

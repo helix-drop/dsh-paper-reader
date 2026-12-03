@@ -555,7 +555,7 @@ async function runUnitsAttempt(manager,t,kind,units,prompt,status,options){
    try{
    await manager.command(t,manager.cliExecutable,['--cli','translate','--input',input,'--output-dir',output,'--source-language',t.profile.language.toUpperCase(),'--target-language','ZH','--prompt',promptFile],{onLine:async line=>{
     await fs.appendFile(path.join(run,'events.jsonl'),line+'\n',{mode:0o600});let event;try{event=JSON.parse(line)}catch{return}
-    if(event.type==='finished')finished=event.status==='done'
+    if(event.type==='finished'){finished=event.status==='done';if(event.status==='quota_exhausted')quotaTracker.abortNow(event.resetHint||event.message)}
     if(event.type==='progress'){if(event.stats){receipt.cliStats=event.stats;if(Number.isFinite(event.stats.completed)){const totalDone=reused.length+event.stats.completed;quotaTracker.onProgress(totalDone);timeoutTracker.onProgress(totalDone)}}t.glossaryProgress={phase:kind,providerRetry:receipt.providerRetryCount,providerRetryLimit:BREAKER_LIMIT,...event,...(event.stats?{stats:{...event.stats,total:units.length,completed:reused.length+event.stats.completed,pending:Math.max(0,units.length-reused.length-event.stats.completed-(event.stats.failed??0)-(event.stats.skipped??0)),percent:100*(reused.length+event.stats.completed)/units.length},reusedUnits:reused.length}:{})};await manager.save(t)}
    }})
    if(timeoutTracker.aborted&&!providerFailure&&!quotaTracker.aborted){providerFailure={...timeoutTracker.aborted,at:timeoutTracker.aborted.at??new Date().toISOString(),provider:status.model.model};t.glossaryFailure={...providerFailure,providerRetry:receipt.providerRetryCount}}

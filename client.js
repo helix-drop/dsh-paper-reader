@@ -8317,6 +8317,31 @@ window.__ModuleLoader__.load({
       return i > 0 ? `${v.slice(0, i)}:${v.slice(i + 1)}` : v
     }
 
+    function cloudQuotaBadge(cloudStatus) {
+      const quotas = cloudStatus?.providerQuotas
+      if (!quotas || typeof quotas !== 'object') return null
+      const entries = Object.values(quotas).filter(q => q && q.supported)
+      if (!entries.length) return null
+      const q = entries[0]
+      const parts = []
+      if (q.rolling) parts.push(`5h ${Math.round(q.rolling.percent)}%`)
+      if (q.weekly) parts.push(`周 ${Math.round(q.weekly.percent)}%`)
+      if (q.monthly) parts.push(`月 ${Math.round(q.monthly.percent)}%`)
+      const resetStr = q.exhausted && q.resetsAt
+        ? ` · ${new Date(q.resetsAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 重置`
+        : ''
+      const maxPct = Math.max(q.rolling?.percent ?? 0, q.weekly?.percent ?? 0, q.monthly?.percent ?? 0)
+      const cls = q.exhausted ? 'is-warn' : maxPct >= 85 ? 'is-warn' : 'is-ok'
+      return h(
+        'span',
+        {
+          className: `rr-cloudPill ${cls}`,
+          title: `实时额度更新时间：${q.fetchedAt ? new Date(q.fetchedAt).toLocaleTimeString('zh-CN', { hour12: false }) : ''}`,
+        },
+        `${q.exhausted ? '⚠ ' : ''}${q.provider} 额度：${parts.join(' · ')}${resetStr}`
+      )
+    }
+
     function cloudDefaultModelKey(cloudStatus) {
       const d = cloudStatus?.modelCatalog?.default
       return d?.provider && d?.model ? `${d.provider}/${d.model}` : ''
@@ -8526,7 +8551,8 @@ window.__ModuleLoader__.load({
                   h('span', { className: `rr-cloudPill ${cloudStatus.enabled ? 'is-ok' : ''}` }, cloudStatus.enabled ? '✓ 云端流水线已启用' : '未启用'),
                   h('span', { className: `rr-cloudPill ${cloudStatus.modelsConfigured ? 'is-ok' : ''}` }, `可用云端模型 ${cloudStatus.modelsCount ?? 0} 个`),
                   h('span', { className: `rr-cloudPill ${cloudStatus.markdownPipelineReady ? 'is-ok' : ''}` }, 'Markdown / 翻译 / 审校就绪'),
-                  h('span', { className: `rr-cloudPill ${cloudStatus.pdfPipelineReady ? 'is-ok' : 'is-warn'}` }, cloudStatus.pdfPipelineReady ? 'PDF 转写脚本就绪' : 'PDF 转写脚本未挂载')
+                  h('span', { className: `rr-cloudPill ${cloudStatus.pdfPipelineReady ? 'is-ok' : 'is-warn'}` }, cloudStatus.pdfPipelineReady ? 'PDF 转写脚本就绪' : 'PDF 转写脚本未挂载'),
+                  cloudQuotaBadge(cloudStatus)
                 ),
                 !cloudStatus.pdfPipelineReady && cloudStatus.missingPdfScripts?.length
                   ? h('p', { className: 'rr-pipelineNote', style: { marginTop: 6 } }, `提示：Markdown 任务及翻译/审校阶段可直接在云端执行；如需云端直接转写 PDF，请在云服务器挂载 CLOUD_PIPELINE_SCRIPTS_DIR（缺少：${cloudStatus.missingPdfScripts.join('、')}）。`)
@@ -8915,7 +8941,8 @@ window.__ModuleLoader__.load({
             ),
             isCloud && ce?.state
               ? h('span', { className: `rr-cloudPill ${ce.state === 'running' ? 'is-running' : ce.publishedOnCloud ? 'is-ok' : ''}` }, ce.state === 'running' ? '☁ 云端运行中' : ce.publishedOnCloud ? '☁ 云端已发布' : `☁ ${ce.state}`)
-              : null
+              : null,
+            isCloud ? cloudQuotaBadge(cloudStatus) : null
           ),
           button('云端引擎设置', () => setServices(true), 'rr-detailActionBtn')
         ),

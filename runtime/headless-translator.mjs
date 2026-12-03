@@ -185,6 +185,25 @@ async function callBatch({
   }
 }
 
+function isQuotaErrorMessage(msg) {
+  const s = String(msg ?? '')
+  return /GoUsageLimitError|usage\s+limit|quota\s+will\s+reset|\bquota\b.*(?:limit|exceeded|reached|exhausted)/i.test(s)
+    || (/\(429\)/.test(s) && /limit|quota|reset/i.test(s))
+}
+
+function extractQuotaHint(msg) {
+  const clean = String(msg ?? '').replace(/\\"/g, '"').replace(/\\n/g, ' ')
+  const inner = [...clean.matchAll(/"message"\s*:\s*"([^"{}]+)"/g)]
+    .map(m => m[1].trim())
+    .find(s => /usage\s+limit|\bquota\b|reset/i.test(s))
+  if (inner) return inner.replace(/[.\s]+$/, '').slice(0, 220)
+  const direct = clean.match(/(?:OpenCode Go usage limit|Your quota will reset)[^"{}\\]*/i)?.[0]?.trim()
+  if (direct) return direct.slice(0, 220)
+  return clean.slice(0, 200) || '供应商返回额度上限'
+}
+
+const QUOTA_BREAKER_THRESHOLD = 3
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   if (args.version) {
@@ -241,6 +260,8 @@ async function main() {
   let completed = 0
   let failed = 0
   let cursor = 0
+  let consecutiveQuotaErrors = 0
+  let quotaAborted = null
 
   emit({ type: 'started', engine: 'headless', version: VERSION, total })
   emit({ type: 'progress', stats: { total, completed: 0, failed: 0, skipped: 0, pending: total } })
@@ -262,6 +283,7 @@ async function main() {
           isGlossary,
           signal: controller.signal,
         })
+        consecutiveQuotaErrors = 0
         for (const [idx, text] of res.outputs.entries()) {
           results[idx] = text
         }
@@ -276,8 +298,21 @@ async function main() {
         })
       } catch (err) {
         if (controller.signal.aborted) break
+        const errMsg = String(err?.message ?? err)
         failed += batch.length
-        emit({ type: 'error', message: String(err?.message ?? err) })
+        if (isQuotaErrorMessage(errMsg)) {
+          consecutiveQuotaErrors += 1
+          const resetHint = extractQuotaHint(errMsg)
+          emit({ type: 'error', code: 'QUOTA_EXHAUSTED', resetHint, message: errMsg })
+          if (consecutiveQuotaErrors >= QUOTA_BREAKER_THRESHOLD && !quotaAborted) {
+            quotaAborted = { resetHint, count: consecutiveQuotaErrors }
+            controller.abort()
+            break
+          }
+        } else {
+          consecutiveQuotaErrors = 0
+          emit({ type: 'error', message: errMsg })
+        }
       }
       const pending = Math.max(0, total - completed - failed)
       emit({
@@ -288,6 +323,17 @@ async function main() {
   }
 
   await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, batches.length)) }, worker))
+
+  if (quotaAborted) {
+    emit({
+      type: 'finished',
+      status: 'quota_exhausted',
+      resetHint: quotaAborted.resetHint,
+      stats: { total, completed, failed, skipped: 0, pending: Math.max(0, total - completed - failed) },
+    })
+    process.exitCode = 1
+    return
+  }
 
   if (controller.signal.aborted) {
     emit({ type: 'finished', status: 'stopped', stats: { total, completed, failed, skipped: 0, pending: Math.max(0, total - completed - failed) } })

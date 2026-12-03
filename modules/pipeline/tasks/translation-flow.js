@@ -598,6 +598,9 @@ export const translationFlowMethods = {
               if (e.type === 'finished') {
                 finished = e.status === 'done'
                 t.translationCli.finishedEvent = e
+                if (e.status === 'quota_exhausted') {
+                  quotaTracker.abortNow(e.resetHint || e.message)
+                }
               }
             },
           })

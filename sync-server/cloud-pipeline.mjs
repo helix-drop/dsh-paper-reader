@@ -408,8 +408,31 @@ export class CloudPipelineService {
       autoChainTaskIds: [...this.autoChains.keys()],
       taskCount: tasks.length,
       modelCatalog: catalog,
+      providerQuotas: await this.modelService.allProviderQuotas().catch(() => ({})),
       config: pub,
     }
+  }
+
+  async _assertProviderQuotaAvailable(models = {}, phase = 'translation') {
+    const pick = phase === 'transcription'
+      ? (models.workerId || models.orchestratorModel)
+      : phase === 'delivery'
+        ? (models.reviewModel || models.orchestratorModel || models.translationModel)
+        : (models.translationModel || models.orchestratorModel)
+    const raw = String(pick ?? '').trim()
+    const sep = raw.includes('/') ? '/' : (raw.includes(':') ? ':' : '')
+    const providerId = sep ? raw.slice(0, raw.indexOf(sep)) : ''
+    if (!providerId) return
+    const q = await this.modelService.providerQuota(providerId, { force: true }).catch(() => null)
+    if (!q?.exhausted) return
+    const winLabel = q.exhaustedWindow === 'rolling' ? '5 小时滚动' : q.exhaustedWindow === 'weekly' ? '本周' : q.exhaustedWindow === 'monthly' ? '本月' : '当前'
+    const resetText = q.resetsAt
+      ? `，预计 ${new Date(q.resetsAt).toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })} 重置`
+      : ''
+    throw Object.assign(
+      new Error(`${providerId} ${winLabel}额度已用尽（100%）${resetText}；已阻止盲目派发，请等待额度重置或切换其他供应商模型。`),
+      { code: 'PROVIDER_QUOTA_EXHAUSTED', status: 429 },
+    )
   }
 
   async modelCatalog() {
@@ -768,7 +791,16 @@ export class CloudPipelineService {
     const options = { ...(body.options ?? {}) }
     await this._applyCloudResourceLimits(taskId)
 
+    const nextPhase = !transcriptionComplete(t)
+      ? 'transcription'
+      : t.stages?.translationCheck?.state !== 'done'
+        ? 'translation'
+        : 'delivery'
+
     if (body.autoChainAll === true) {
+      if (nextPhase !== 'delivery' || options.reviewMode === 'cloud') {
+        await this._assertProviderQuotaAvailable(models, nextPhase)
+      }
       return this._startAutoChain(taskId, models, options)
     }
 
@@ -787,6 +819,10 @@ export class CloudPipelineService {
       : ['glossary', 'lgProject', 'translate', 'translationCheck', 'translation'].includes(requestedStage)
         ? 'translation'
         : 'delivery'
+
+    if (['transcribe', 'glossary', 'translate', 'review'].includes(requestedStage)) {
+      await this._assertProviderQuotaAvailable(models, phase)
+    }
 
     await this._confirmPhaseForCloud(taskId, phase, {
       ...models,

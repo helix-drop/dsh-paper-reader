@@ -123,6 +123,14 @@ export function createQuotaAbortTracker({model,initialCompleted=0,windowMs=QUOTA
     quota.lastAt=at;quota.count+=1;if(failure.resetHint)quota.resetHint=failure.resetHint
    }
   },
+  abortNow(resetHint){
+   if(aborted)return aborted
+   clear()
+   const now=new Date().toISOString()
+   aborted={firstAt:quota?.firstAt??now,lastAt:now,count:(quota?.count??0)+1,resetHint:resetHint||quota?.resetHint||'供应商返回额度上限',model}
+   onAbort?.(aborted)
+   return aborted
+  },
   onProgress(nextCompleted){
    if(!Number.isFinite(nextCompleted)||nextCompleted<=completed)return
    completed=nextCompleted
