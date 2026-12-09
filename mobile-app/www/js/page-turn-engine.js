@@ -3,7 +3,7 @@
 // 'slide' (velocity-adaptive smooth slide), 'fade' (soft crossfade), 'none' (instant / e-ink).
 
 import { resolveTapZoneAction } from './reading-core.js'
-import { PageCurlRenderer } from './page-curl.js'
+import { PageCurlRenderer, populateSinglePageColumns } from './page-curl.js'
 
 export const PAGE_TRANSITION_MODES = ['curl', 'cover', 'slide', 'fade', 'none']
 
@@ -47,7 +47,9 @@ export class PageTurnEngine {
     this.coverDimEl = null
     this.coverSheetEl = null
     this.coverColsEl = null
-    this.mirrorDirty = true
+    this.coverCachedPage = -1
+    this.coverVersion = 1
+    this.coverCachedVersion = 0
     this.animTimer = null
     this.bounceTimer = null
     this.cleanupTransition = null
@@ -62,7 +64,7 @@ export class PageTurnEngine {
     this.coverSheetEl = viewportEl?.querySelector('[data-role="cover-sheet"]') || null
     this.coverColsEl = viewportEl?.querySelector('[data-role="cover-columns"]') || null
     this.curl.attach(viewportEl)
-    this.mirrorDirty = true
+    this.coverCachedPage = -1
   }
 
   destroy() {
@@ -112,7 +114,8 @@ export class PageTurnEngine {
   }
 
   markMirrorDirty() {
-    this.mirrorDirty = true
+    this.coverVersion++
+    this.coverCachedPage = -1
     this.curl.markDirty()
   }
 
@@ -127,25 +130,19 @@ export class PageTurnEngine {
   }
 
   syncMirrorGeometry() {
+    this.coverCachedPage = -1
     this.curl.syncGeometry()
-    const { columnsEl, layoutInfo } = this.ctrl
-    if (!this.coverColsEl || !this.coverSheetEl || !columnsEl || !layoutInfo) return
-    const spreadW = layoutInfo.spreadWidth
-    const H = layoutInfo.height
-    this.coverSheetEl.classList.toggle('two-col-spread', layoutInfo.colsPerSpread === 2)
-    this.coverColsEl.style.width = `${spreadW}px`
-    this.coverColsEl.style.height = `${H}px`
-    this.coverColsEl.style.columnWidth = `${layoutInfo.colWidth}px`
   }
 
-  ensureMirrorReady() {
-    const { columnsEl } = this.ctrl
-    if (!this.coverColsEl || !columnsEl) return false
-    if (this.mirrorDirty) {
-      this.coverColsEl.innerHTML = columnsEl.innerHTML
-      this.mirrorDirty = false
+  prepareCoverPage(pageIndex) {
+    const { columnsEl, layoutInfo } = this.ctrl
+    if (!this.coverColsEl || !this.coverSheetEl || !columnsEl || !layoutInfo) return false
+    this.coverSheetEl.classList.toggle('two-col-spread', layoutInfo.colsPerSpread === 2)
+    if (this.coverCachedPage !== pageIndex || this.coverCachedVersion !== this.coverVersion) {
+      populateSinglePageColumns(this.coverColsEl, columnsEl, layoutInfo, pageIndex)
+      this.coverCachedPage = pageIndex
+      this.coverCachedVersion = this.coverVersion
     }
-    this.syncMirrorGeometry()
     return true
   }
 
@@ -292,15 +289,13 @@ export class PageTurnEngine {
   }
 
   runCoverTapTurn(prevPage, targetPage, direction, spreadW) {
-    if (!this.ensureMirrorReady() || !this.coverLayerEl || !this.coverSheetEl || !this.coverColsEl || !this.coverDimEl) {
+    const isNext = direction === 'next'
+    const topPage = isNext ? prevPage : targetPage
+    const underPage = isNext ? targetPage : prevPage
+    if (!this.coverLayerEl || !this.coverSheetEl || !this.coverColsEl || !this.coverDimEl || !this.prepareCoverPage(topPage)) {
       this.setTrackAnimated(-targetPage * spreadW, 240)
       return
     }
-    const isNext = direction === 'next'
-    // Top sheet shows prevPage (sliding away left) for 'next', or targetPage (sliding in from left) for 'prev'.
-    const topPage = isNext ? prevPage : targetPage
-    const underPage = isNext ? targetPage : prevPage
-    this.coverColsEl.style.transform = `translate3d(${-topPage * spreadW}px, 0, 0)`
 
     // Initial state (no transition)
     this.coverSheetEl.style.transition = 'none'
@@ -413,22 +408,22 @@ export class PageTurnEngine {
         }
         st.coverDir = wantDir
       }
+      // 1:1 fold tracking with finger displacement (instant sticky response)
       const prog = wantDir === 'next'
-        ? Math.max(0, Math.min(1, -dx / (spreadW * 0.92)))
-        : Math.max(0, Math.min(1, 1 - dx / (spreadW * 0.92)))
+        ? Math.max(0, Math.min(1, -dx / spreadW))
+        : Math.max(0, Math.min(1, 1 - dx / spreadW))
       this.curl.applyFrame(prog)
       return
     }
 
     if (st.coverDir !== wantDir) {
-      if (!this.ensureMirrorReady() || !this.coverLayerEl || !this.coverSheetEl || !this.coverColsEl || !this.coverDimEl) {
+      const topPage = wantDir === 'next' ? ctrl.currentPage : ctrl.currentPage - 1
+      if (!this.coverLayerEl || !this.coverSheetEl || !this.coverColsEl || !this.coverDimEl || !this.prepareCoverPage(topPage)) {
         st.mode = 'slide'
         this.setTrackImmediate(-ctrl.currentPage * spreadW + dx)
         return
       }
       st.coverDir = wantDir
-      const topPage = wantDir === 'next' ? ctrl.currentPage : ctrl.currentPage - 1
-      this.coverColsEl.style.transform = `translate3d(${-topPage * spreadW}px, 0, 0)`
       this.coverSheetEl.style.transition = 'none'
       this.coverDimEl.style.transition = 'none'
       this.coverLayerEl.classList.add('active')
@@ -602,8 +597,23 @@ export function bindViewportInteractions(ctrl) {
   )
 
   let gesture = null
+  let dragRafId = 0
+  let pendingDragDx = null
+  const cancelDragRaf = () => {
+    if (dragRafId) { cancelAnimationFrame(dragRafId); dragRafId = 0 }
+    pendingDragDx = null
+  }
+  const flushDragDx = () => {
+    dragRafId = 0
+    if (pendingDragDx !== null && gesture?.mode === 'swipe') {
+      const dx = pendingDragDx
+      pendingDragDx = null
+      ctrl.turnEngine.updateDrag(dx)
+    }
+  }
   const isInteractive = t => Boolean(t?.closest?.('[data-fn-id],[data-drawer-block],button,a,input,textarea,select'))
   const resetDrag = () => {
+    cancelDragRaf()
     if (ctrl.turnEngine.dragState) {
       ctrl.turnEngine.endDrag({ dx: 0, dy: 0, dt: 1, cancelled: true })
     }
@@ -615,46 +625,67 @@ export function bindViewportInteractions(ctrl) {
     if (sel && !sel.isCollapsed) return
     if (ctrl.settings.tapZoneMode === 'keysOnly' && pointerType === 'pen') return
     const spreadW = ctrl.layoutInfo?.spreadWidth || Math.max(240, vp.clientWidth)
-    gesture = { mode: 'pending', x, y, dx: 0, dy: 0, time: Date.now(), isTouch, spreadW }
+    gesture = { mode: 'pending', x, y, originDx: 0, dx: 0, dy: 0, time: Date.now(), isTouch, spreadW }
   }
   const moveGesture = (x, y, ev) => {
     if (!gesture) return
-    const sel = window.getSelection()
-    if (sel && !sel.isCollapsed) { gesture = null; resetDrag(); return }
     const dx = x - gesture.x, dy = y - gesture.y
     gesture.dx = dx; gesture.dy = dy
     if (gesture.mode === 'pending') {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
-      if (ctrl.settings.pageMode === 'paginated' && ctrl.settings.tapZoneMode !== 'keysOnly' && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      const sel = window.getSelection()
+      if (sel && !sel.isCollapsed) { gesture = null; resetDrag(); return }
+      if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+      // In paginated mode there is no vertical scroll, so accept natural thumb arcs (up to ~59° diagonal)
+      if (ctrl.settings.pageMode === 'paginated' && ctrl.settings.tapZoneMode !== 'keysOnly' && Math.abs(dx) >= Math.abs(dy) * 0.6) {
         gesture.mode = 'swipe'
+        gesture.originDx = dx
         if (ctrl.barsVisible) { ctrl.barsVisible = false; ctrl.renderChrome() }
         if (ctrl.trackEl) ctrl.trackEl.classList.add('dragging')
         ctrl.turnEngine.beginDrag(gesture.spreadW, gesture.y)
-      } else { gesture.mode = 'other'; return }
+      } else if (Math.abs(dy) >= 14) {
+        gesture.mode = 'other'
+        return
+      } else {
+        return
+      }
     }
     if (gesture.mode === 'swipe') {
       if (ev?.cancelable) ev.preventDefault()
-      ctrl.turnEngine.updateDrag(dx)
+      pendingDragDx = dx - gesture.originDx
+      if (!dragRafId) {
+        // Apply immediately on first move frame, then coalesce 120Hz moves to vsync
+        if (ctrl.turnEngine.dragState && !ctrl.turnEngine.dragState.coverDir && ctrl.turnEngine.dragState.lastDx === 0) {
+          flushDragDx()
+        } else {
+          dragRafId = requestAnimationFrame(flushDragDx)
+        }
+      }
     }
   }
   const endGesture = (x, y, cancelled) => {
-    const g = gesture; gesture = null
+    const g = gesture
+    const lastPending = pendingDragDx
+    gesture = null
+    cancelDragRaf()
     if (!g) return
     const sel = window.getSelection()
     if (sel && !sel.isCollapsed) { resetDrag(); setTimeout(() => ctrl.inspectSelection(), 60); return }
-    const dx = (x ?? g.x + g.dx) - g.x, dy = (y ?? g.y + g.dy) - g.y, dt = Date.now() - g.time
+    const rawDx = (x ?? g.x + g.dx) - g.x
+    const dx = g.mode === 'swipe' ? (rawDx - g.originDx) : rawDx
+    const dy = (y ?? g.y + g.dy) - g.y, dt = Date.now() - g.time
     if (ctrl.trackEl) ctrl.trackEl.classList.remove('dragging')
     if (cancelled || ctrl.settings.pageMode !== 'paginated' || ctrl.settings.tapZoneMode === 'keysOnly') {
       if (g.mode === 'swipe') ctrl.turnEngine.endDrag({ dx, dy, dt, cancelled: true })
       return
     }
     if (g.mode === 'swipe') {
+      if (lastPending !== null) ctrl.turnEngine.updateDrag(lastPending)
       ctrl.lastSwipeAt = Date.now()
       const { decision, hitEdge } = ctrl.turnEngine.endDrag({ dx, dy, dt, cancelled: false })
       if (decision !== 'stay') ctrl.scheduleSaveProgress()
       else if (hitEdge === 'prev') ctrl.onToast('第一页')
       else if (hitEdge === 'next') ctrl.onToast('最后一页')
-    } else if (Math.hypot(dx, dy) >= 8) {
+    } else if (Math.hypot(rawDx, dy) >= 8) {
       ctrl.lastSwipeAt = Date.now()
     }
   }

@@ -622,7 +622,7 @@ body[data-theme="eink"] .wr-syncDot.idle {
   white-space: nowrap;
 }
 
-/* --- WeRead Realistic Page-Curl Stage ("仿真翻页") --- */
+/* --- WeRead Realistic Page-Curl Stage ("仿真翻页", 100% GPU transform-only) --- */
 .wr-curlLayer {
   position: absolute;
   inset: 0;
@@ -631,6 +631,7 @@ body[data-theme="eink"] .wr-syncDot.idle {
   visibility: hidden;
   opacity: 0;
   overflow: hidden;
+  contain: strict;
 }
 
 .wr-curlLayer.active {
@@ -638,12 +639,23 @@ body[data-theme="eink"] .wr-syncDot.idle {
   opacity: 1;
 }
 
-.wr-curlUnderShadow {
+.wr-curlFoldFrame {
   position: absolute;
   top: 0;
   left: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  will-change: transform;
+}
+
+.wr-curlUnderShadow {
+  position: absolute;
+  left: 0;
+  width: 52px;
   z-index: 1;
   pointer-events: none;
+  transform-origin: left center;
   will-change: transform, opacity;
   background: linear-gradient(
     to right,
@@ -656,11 +668,8 @@ body[data-theme="eink"] .wr-syncDot.idle {
 
 .wr-curlFrontMask {
   position: absolute;
-  top: 0;
-  left: 0;
   z-index: 2;
   overflow: hidden;
-  will-change: transform;
 }
 
 .wr-curlFrontInner {
@@ -697,21 +706,37 @@ body[data-theme="eink"] .wr-syncDot.idle {
   );
 }
 
+.wr-curlFlapEdgeShadow {
+  position: absolute;
+  left: -28px;
+  width: 28px;
+  z-index: 3;
+  pointer-events: none;
+  transform-origin: right center;
+  will-change: transform, opacity;
+  background: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.24) 0%,
+    rgba(0, 0, 0, 0.10) 38%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
 .wr-curlFlapMask {
+  position: absolute;
+  z-index: 4;
+  overflow: hidden;
+  will-change: opacity;
+}
+
+.wr-curlFlapSlider {
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 3;
-  overflow: visible;
-  will-change: transform, width, opacity;
-}
-
-.wr-curlFlapClip {
-  position: absolute;
-  inset: 0;
   overflow: hidden;
   background: var(--bg);
   border-left: 1px solid rgba(0, 0, 0, 0.08);
+  will-change: transform;
 }
 
 .wr-curlBackInner {
@@ -723,13 +748,14 @@ body[data-theme="eink"] .wr-syncDot.idle {
 
 .wr-curlBackColumns {
   opacity: 0.13;
-  filter: blur(0.2px);
 }
 
 .wr-curlFlapShade {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  transform-origin: left top;
+  will-change: transform, opacity;
   background: linear-gradient(
     to left,
     rgba(0, 0, 0, 0.22) 0%,
@@ -742,21 +768,8 @@ body[data-theme="eink"] .wr-syncDot.idle {
   );
 }
 
-.wr-curlFlapEdgeShadow {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    to left,
-    rgba(0, 0, 0, 0.24) 0%,
-    rgba(0, 0, 0, 0.10) 38%,
-    rgba(0, 0, 0, 0) 100%
-  );
-}
-
-body[data-theme="dark"] .wr-curlFlapClip,
-body[data-theme="night"] .wr-curlFlapClip {
+body[data-theme="dark"] .wr-curlFlapSlider,
+body[data-theme="night"] .wr-curlFlapSlider {
   background: #1b1b1e;
   border-left-color: rgba(255, 255, 255, 0.08);
 }
