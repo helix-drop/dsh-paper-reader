@@ -397,6 +397,7 @@ export class ReaderController {
     this.applyTypographyVars()
 
     const blocks = this.visibleBlocks()
+    this._blockOrderMap = new Map(blocks.map((b, i) => [b.id, i]))
     const isTrans = this.viewMode !== 'original'
     const outline = this.outlineItems()
     const noteNumbers = footnoteDisplayNumbers(
@@ -429,13 +430,14 @@ export class ReaderController {
         const origBlockId = b.sourceBlockId || b.id
         const blockMarks = (marksByBlock.get(b.id) ?? []).filter(m => m.view === (this.viewMode === 'original' ? 'original' : 'translation'))
         const bubble = renderBlockCommentsBubbleHtml([...(marksByBlock.get(b.id) ?? []), ...(origBlockId !== b.id ? (marksByBlock.get(origBlockId) ?? []) : [])].filter(m => m.comment))
+        const showSrcRef = Boolean(this.settings.showInlineSourceRef)
         const body = renderBlockBodyHtml(mainText, b, {
           view: this.viewMode === 'original' ? 'original' : 'translation',
-          marks: blockMarks, noteNumbers, showDrawerTrigger: this.viewMode === 'translation' && Boolean(b.sourceText || b.pdfPage), searchQuery: this.searchQuery,
+          marks: blockMarks, noteNumbers, showDrawerTrigger: showSrcRef && this.viewMode === 'translation' && Boolean(b.sourceText || b.pdfPage), searchQuery: this.searchQuery,
         })
         if (this.viewMode === 'bilingual' && b.sourceText && b.sourceText !== mainText) {
           const srcMarks = (marksByBlock.get(origBlockId) ?? []).filter(m => m.view === 'original')
-          const srcHtml = renderBlockBodyHtml(b.sourceText, { ...b, id: origBlockId }, { view: 'original', marks: srcMarks, noteNumbers: origNoteNumbers, showDrawerTrigger: Boolean(b.pdfPage), searchQuery: this.searchQuery })
+          const srcHtml = renderBlockBodyHtml(b.sourceText, { ...b, id: origBlockId }, { view: 'original', marks: srcMarks, noteNumbers: origNoteNumbers, showDrawerTrigger: showSrcRef && Boolean(b.pdfPage), searchQuery: this.searchQuery })
           if (useParallelBilingual) {
             return `<div class="wr-block bilingual-parallel" data-block-id="${escapeHtml(b.id)}"><div class="wr-bilingualPrimary" data-bookmark-block="${escapeHtml(b.id)}" data-bookmark-view="translation">${body}${bubble}</div><div class="wr-bilingualSource" data-bookmark-block="${escapeHtml(origBlockId)}" data-bookmark-view="original">${srcHtml}</div></div>`
           }
@@ -548,33 +550,43 @@ export class ReaderController {
 
   currentTopBlockId() {
     if (!this.columnsEl || !this.viewportEl) return ''
+    const children = this.columnsEl.children
+    const n = children.length
+    if (!n) return ''
     if (this.settings.pageMode === 'scroll') {
       const top = this.viewportEl.getBoundingClientRect().top + 24
-      for (const el of this.columnsEl.querySelectorAll('.wr-block[data-block-id]')) {
-        if (el.getBoundingClientRect().bottom > top) return el.getAttribute('data-block-id') || ''
+      let lo = 0, hi = n - 1, ans = 0
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        if (children[mid].getBoundingClientRect().bottom > top) { ans = mid; hi = mid - 1 }
+        else lo = mid + 1
       }
-      return ''
+      return children[ans]?.getAttribute('data-block-id') || ''
     }
     const spreadW = this.layoutInfo?.spreadWidth || Math.max(240, this.viewportEl.clientWidth)
     const minLeft = this.currentPage * spreadW
     const maxLeft = (this.currentPage + 1) * spreadW
-    let fallback = ''
-    for (const el of this.columnsEl.querySelectorAll('.wr-block[data-block-id]')) {
-      const id = el.getAttribute('data-block-id') || ''
-      if (el.offsetLeft >= minLeft - 4 && el.offsetLeft < maxLeft) return id
-      if (el.offsetLeft < minLeft) fallback = id
+    // O(log N) binary search over monotonically ordered multi-column blocks
+    let lo = 0, hi = n
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (children[mid].offsetLeft < minLeft - 4) lo = mid + 1
+      else hi = mid
     }
-    return fallback
+    if (lo < n && children[lo].offsetLeft < maxLeft) {
+      return children[lo].getAttribute('data-block-id') || ''
+    }
+    const prevIdx = Math.max(0, lo - 1)
+    return children[prevIdx]?.getAttribute('data-block-id') || ''
   }
 
   currentChapterLabel() {
-    const blockId = this.currentTopBlockId()
-    const blocks = this.visibleBlocks()
-    const idx = blocks.findIndex(b => b.id === blockId)
     const outline = this.outlineItems()
     if (!outline.length) return this.reading.title || ''
-    if (idx < 0) return outline[0].label
-    const order = new Map(blocks.map((b, i) => [b.id, i]))
+    const blockId = this.currentTopBlockId()
+    const order = this._blockOrderMap || new Map(this.visibleBlocks().map((b, i) => [b.id, i]))
+    const idx = order.get(blockId)
+    if (idx === undefined) return outline[0].label
     let active = outline[0].label
     for (const item of outline) {
       const oIdx = order.get(item.id)
@@ -598,7 +610,7 @@ export class ReaderController {
       const viewName = this.viewMode === 'bilingual' ? '双语' : this.viewMode === 'original' ? '原文' : '译文'
       badgeEl.textContent = isTwoCol ? `${viewName} · 双栏` : viewName
     }
-    if (!ind) return
+    if (!ind) return chapter
     if (this.settings.pageMode === 'scroll') {
       const maxScroll = Math.max(1, (this.viewportEl?.scrollHeight ?? 1) - (this.viewportEl?.clientHeight ?? 0))
       const pct = Math.min(100, Math.max(1, Math.round(((this.viewportEl?.scrollTop ?? 0) / maxScroll) * 100)))
@@ -609,6 +621,7 @@ export class ReaderController {
         ? `第 ${this.currentPage * 2 + 1}–${Math.min(this.totalPages * 2, this.currentPage * 2 + 2)} 面 · ${pct}%`
         : `${this.currentPage + 1} / ${this.totalPages} · ${pct}%`
     }
+    return chapter
   }
 
   prevPage() {

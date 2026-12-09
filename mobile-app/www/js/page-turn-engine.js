@@ -351,7 +351,7 @@ export class PageTurnEngine {
     if (this.ctrl.trackEl) this.ctrl.trackEl.style.transition = 'none'
   }
 
-  updateDrag(dx) {
+  updateDrag(dx, curY = null) {
     const st = this.dragState
     if (!st) return
     const now = Date.now()
@@ -400,13 +400,15 @@ export class PageTurnEngine {
       if (st.coverDir !== wantDir) {
         const topPage = wantDir === 'next' ? ctrl.currentPage : ctrl.currentPage - 1
         const underPage = wantDir === 'next' ? ctrl.currentPage + 1 : ctrl.currentPage
-        const tilt = this.curl.tiltFromTouchY(st.startY)
+        const tilt = this.curl.tiltFromTouchY(curY ?? st.startY)
         if (!this.curl.prepareTurn({ topPage, underPage, spreadW, maxTiltDeg: tilt })) {
           st.mode = 'slide'
           this.setTrackImmediate(-ctrl.currentPage * spreadW + dx)
           return
         }
         st.coverDir = wantDir
+      } else if (curY != null) {
+        this.curl.updateTiltFromTouchY(curY)
       }
       // 1:1 fold tracking with finger displacement (instant sticky response)
       const prog = wantDir === 'next'
@@ -523,10 +525,12 @@ export class PageTurnEngine {
         ctrl.updatePageIndicator()
       }
       this.activeAnim = { type: 'curl' }
+      const velPPerMs = -st.vx / Math.max(240, spreadW)
       this.curl.animate({
         fromP: curP,
         toP: targetP,
         durationMs: dur,
+        initialVelocityPPerMs: velPPerMs,
         onComplete: () => {
           this.activeAnim = null
           this.commitTrackAndHideCover(ctrl.currentPage, spreadW)
@@ -599,16 +603,20 @@ export function bindViewportInteractions(ctrl) {
   let gesture = null
   let dragRafId = 0
   let pendingDragDx = null
+  let pendingDragY = null
   const cancelDragRaf = () => {
     if (dragRafId) { cancelAnimationFrame(dragRafId); dragRafId = 0 }
     pendingDragDx = null
+    pendingDragY = null
   }
   const flushDragDx = () => {
     dragRafId = 0
     if (pendingDragDx !== null && gesture?.mode === 'swipe') {
       const dx = pendingDragDx
+      const py = pendingDragY
       pendingDragDx = null
-      ctrl.turnEngine.updateDrag(dx)
+      pendingDragY = null
+      ctrl.turnEngine.updateDrag(dx, py)
     }
   }
   const isInteractive = t => Boolean(t?.closest?.('[data-fn-id],[data-drawer-block],button,a,input,textarea,select'))
@@ -638,10 +646,11 @@ export function bindViewportInteractions(ctrl) {
       // In paginated mode there is no vertical scroll, so accept natural thumb arcs (up to ~59° diagonal)
       if (ctrl.settings.pageMode === 'paginated' && ctrl.settings.tapZoneMode !== 'keysOnly' && Math.abs(dx) >= Math.abs(dy) * 0.6) {
         gesture.mode = 'swipe'
-        gesture.originDx = dx
+        // Subtract only the 4px activation deadzone (NOT full dx) so the very first touchmove moves immediately!
+        gesture.originDx = Math.sign(dx) * Math.min(4, Math.abs(dx) * 0.5)
         if (ctrl.barsVisible) { ctrl.barsVisible = false; ctrl.renderChrome() }
         if (ctrl.trackEl) ctrl.trackEl.classList.add('dragging')
-        ctrl.turnEngine.beginDrag(gesture.spreadW, gesture.y)
+        ctrl.turnEngine.beginDrag(gesture.spreadW, y)
       } else if (Math.abs(dy) >= 14) {
         gesture.mode = 'other'
         return
@@ -652,6 +661,7 @@ export function bindViewportInteractions(ctrl) {
     if (gesture.mode === 'swipe') {
       if (ev?.cancelable) ev.preventDefault()
       pendingDragDx = dx - gesture.originDx
+      pendingDragY = y
       if (!dragRafId) {
         // Apply immediately on first move frame, then coalesce 120Hz moves to vsync
         if (ctrl.turnEngine.dragState && !ctrl.turnEngine.dragState.coverDir && ctrl.turnEngine.dragState.lastDx === 0) {
@@ -665,6 +675,7 @@ export function bindViewportInteractions(ctrl) {
   const endGesture = (x, y, cancelled) => {
     const g = gesture
     const lastPending = pendingDragDx
+    const lastPendingY = pendingDragY
     gesture = null
     cancelDragRaf()
     if (!g) return
@@ -679,7 +690,7 @@ export function bindViewportInteractions(ctrl) {
       return
     }
     if (g.mode === 'swipe') {
-      if (lastPending !== null) ctrl.turnEngine.updateDrag(lastPending)
+      if (lastPending !== null) ctrl.turnEngine.updateDrag(lastPending, lastPendingY)
       ctrl.lastSwipeAt = Date.now()
       const { decision, hitEdge } = ctrl.turnEngine.endDrag({ dx, dy, dt, cancelled: false })
       if (decision !== 'stay') ctrl.scheduleSaveProgress()

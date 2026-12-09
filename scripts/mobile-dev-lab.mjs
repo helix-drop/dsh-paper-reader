@@ -247,8 +247,52 @@ function renderLabWrapperHtml(lanUrl) {
 </html>`
 }
 
+export function buildHeavySampleBook() {
+  const blocks = []
+  const outline = []
+  const zhSample = '在十七世纪末至十八世纪中叶的欧洲城市空间里，制度性收容所与公共救济网络共同塑造了一种新的社会感知机制。原本分散于行会、教区与家庭内部的照护义务，逐渐被收编进一套可度量、可归档的行政秩序之中。档案记录显示，这一转变并非单纯出于医疗技术的演进，而是与土地产权重组、流动人口治理以及市民阶层对公共体面的敏感度同步发生。'
+  const enSample = 'Across European urban spaces from the late seventeenth to the mid-eighteenth century, institutional confinement and municipal relief networks forged a new apparatus of social perception. Care obligations once dispersed among guilds, parishes, and households were absorbed into a measurable administrative order.'
+  let idx = 0
+  for (let c = 1; c <= 12; c++) {
+    const hId = `hb_${++idx}`
+    outline.push({ id: hId, label: `第 ${c} 章 近代社会与疯癫史考`, level: 1 })
+    blocks.push({ id: hId, type: 'heading', level: 1, text: `# Chapter ${c}`, sourceText: `# Chapter ${c}`, translation: `# 第 ${c} 章 近代社会与疯癫史考`, pdfPage: c * 20 })
+    for (let p = 1; p <= 95; p++) {
+      const bId = `hb_${++idx}`
+      blocks.push({
+        id: bId,
+        type: 'paragraph',
+        text: enSample,
+        sourceText: enSample,
+        translation: `（${c}.${p}）${zhSample}`,
+        pdfPage: c * 20 + Math.floor(p / 5),
+      })
+    }
+  }
+  return {
+    id: 'lab-heavy-book',
+    documentId: 'document:lab-heavy-book',
+    title: '重型整书压测（500+ 页）',
+    name: '重型整书压测（500+ 页）',
+    author: 'Klaus Doerner',
+    titleSource: 'Heavy Book Stress Test',
+    kind: 'book',
+    version: 'lab-heavy-v1',
+    comparisonAvailable: true,
+    pdfAvailable: false,
+    pdfLocationAvailable: false,
+    outline,
+    originalOutline: { outline, hiddenBlocks: [] },
+    hiddenBlocks: [],
+    blocks,
+    originalBlocks: blocks,
+  }
+}
+
 export function createMobileLabServer() {
   const sample = buildSampleBook()
+  const heavy = buildHeavySampleBook()
+  const books = { [sample.id]: sample, [heavy.id]: heavy }
   const progressStore = {}
   const marksStore = []
 
@@ -270,28 +314,29 @@ export function createMobileLabServer() {
     // Mock PaperReader Sync API so mobile-app/www works standalone out of the box
     if (pathname.startsWith('/api/paper-reader/')) {
       if (pathname === '/api/paper-reader/sync/health') {
-        return sendJson(res, 200, { ok: true, documents: 1, vaultName: 'Lab-Mock', role: 'device' })
+        return sendJson(res, 200, { ok: true, documents: 2, vaultName: 'Lab-Mock', role: 'device' })
       }
       if (pathname === '/api/paper-reader/pipeline/library') {
         return sendJson(res, 200, {
-          documents: [{
-            id: sample.id,
-            documentId: sample.documentId,
-            name: sample.name,
-            author: sample.author,
-            titleSource: sample.titleSource,
-            kind: sample.kind,
+          documents: [sample, heavy].map(b => ({
+            id: b.id,
+            documentId: b.documentId,
+            name: b.name,
+            author: b.author,
+            titleSource: b.titleSource,
+            kind: b.kind,
             ready: true,
             hasCover: false,
             hasPdf: false,
             updatedAt: new Date().toISOString(),
-          }],
+          })),
           folders: [{ id: 'f-demo', name: '测试书库' }],
-          meta: { [sample.id]: { folderId: 'f-demo' } },
+          meta: { [sample.id]: { folderId: 'f-demo' }, [heavy.id]: { folderId: 'f-demo' } },
         })
       }
-      if (pathname === `/api/paper-reader/pipeline/tasks/${sample.id}/reading`) {
-        return sendJson(res, 200, sample)
+      const readingMatch = pathname.match(/^\/api\/paper-reader\/pipeline\/tasks\/([^/]+)\/reading$/)
+      if (readingMatch && books[readingMatch[1]]) {
+        return sendJson(res, 200, books[readingMatch[1]])
       }
       if (pathname === '/api/paper-reader/progress') {
         if (req.method === 'POST') {

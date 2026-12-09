@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS = {
   highlightStyle: 'highlight',
   highlightColor: 'gold',
   showFlyleaf: true,
+  showInlineSourceRef: false,
   syncIncludePdfs: false, // false: 同步仅拉取 MD 正文与插图（PDF 按需）; true: 同时下载全量 PDF
   prevKeys: ['VolumeUp', 'PageUp', 'ArrowLeft', 'ArrowUp', 24, 92, 19, 21],
   nextKeys: ['VolumeDown', 'PageDown', 'ArrowRight', 'ArrowDown', 25, 93, 20, 22],

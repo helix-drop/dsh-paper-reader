@@ -2,7 +2,23 @@
 // 100% GPU-composited during drag and animation: ZERO layout reflows per frame (transform + opacity only),
 // and extracts ONLY the ~5-10 blocks visible on the turning page (~0.2ms even on a 500-page book).
 
-const easeOutCubic = t => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3)
+// Cubic Hermite interpolation preserving finger release velocity without overshoot
+function hermiteStep(t, p0, p1, v0Norm) {
+  const u = Math.max(0, Math.min(1, t))
+  const u2 = u * u
+  const u3 = u2 * u
+  const delta = p1 - p0
+  // Clamp tangent so momentum speeds up completion cleanly without reversing or overshooting
+  const maxTan = Math.abs(delta) * 2.4
+  const m0 = Math.sign(delta) === Math.sign(v0Norm)
+    ? Math.sign(delta) * Math.min(maxTan, Math.max(Math.abs(delta) * 1.1, Math.abs(v0Norm)))
+    : delta * 1.2
+  const h00 = 2 * u3 - 3 * u2 + 1
+  const h10 = u3 - 2 * u2 + u
+  const h01 = -2 * u3 + 3 * u2
+  const val = h00 * p0 + h10 * m0 + h01 * p1
+  return delta >= 0 ? Math.min(p1, Math.max(p0, val)) : Math.max(p1, Math.min(p0, val))
+}
 
 export function computeCurlGeometry({ progress = 0, width = 390, height = 760, maxTiltDeg = -5.5 } = {}) {
   const p = Math.max(0, Math.min(1, Number(progress) || 0))
@@ -282,14 +298,21 @@ export class PageCurlRenderer {
     this.underShadowEl.style.opacity = shadowOpacity.toFixed(3)
   }
 
-  animate({ fromP, toP, durationMs = 300, onComplete }) {
+  updateTiltFromTouchY(touchY) {
+    const st = this.currentState
+    if (!st || touchY == null) return
+    const target = this.tiltFromTouchY(touchY)
+    st.maxTiltDeg = st.maxTiltDeg * 0.78 + target * 0.22
+  }
+
+  animate({ fromP, toP, durationMs = 290, initialVelocityPPerMs = 0, onComplete }) {
     this.cancelAnim()
     const start = performance.now()
-    const dur = Math.max(100, Number(durationMs) || 300)
+    const dur = Math.max(95, Number(durationMs) || 290)
+    const v0Norm = initialVelocityPPerMs * dur
     const step = now => {
       const t = Math.min(1, (now - start) / dur)
-      const eased = easeOutCubic(t)
-      const p = fromP + (toP - fromP) * eased
+      const p = hermiteStep(t, fromP, toP, v0Norm)
       this.applyFrame(p)
       if (t < 1) {
         this.rafId = requestAnimationFrame(step)

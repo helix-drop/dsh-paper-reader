@@ -324,9 +324,10 @@ export function renderReaderChrome(ctrl, host) {
           <div class="wr-subHead">
             <button type="button" class="wr-btnGhost wr-subBackBtn" data-typo-sub="main">${svgIcon('back', 15)}<span>返回</span></button>
             <strong style="font-size:13px;">版式</strong>
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:5px;">
               <button type="button" class="wr-actionChip ${s.textIndent ? 'active' : ''}" data-act="toggle-indent">缩进</button>
               <button type="button" class="wr-actionChip ${(s.textAlign || 'justify') === 'justify' ? 'active' : ''}" data-act="toggle-align">${(s.textAlign || 'justify') === 'justify' ? '两端' : '左齐'}</button>
+              <button type="button" class="wr-actionChip ${s.showInlineSourceRef ? 'active' : ''}" data-act="toggle-src-ref">页标</button>
             </div>
           </div>
           <div class="wr-barRow" style="gap:8px;">
@@ -508,16 +509,24 @@ export function renderReaderChrome(ctrl, host) {
   host.querySelector('[data-act="next-chapter"]')?.addEventListener('click', () => ctrl.nextChapter())
   const scrub = host.querySelector('[data-act="scrub"]')
   if (scrub) {
-    scrub.oninput = () => {
+    let scrubRaf = 0
+    const applyScrub = () => {
+      scrubRaf = 0
       ctrl.currentPage = Math.max(0, Math.min(ctrl.totalPages - 1, Number(scrub.value) - 1))
-      ctrl.applyPageTransform(undefined, true)
+      const spreadW = ctrl.layoutInfo?.spreadWidth || ctrl.viewportEl?.clientWidth || 360
+      ctrl.turnEngine.setTrackImmediate(-ctrl.currentPage * spreadW)
+      const chap = ctrl.updatePageIndicator() || ''
       const lbl = host.querySelector('[data-role="scrub-label"]')
       if (lbl) {
         const pct = Math.min(100, Math.max(1, Math.round(((ctrl.currentPage + 1) / Math.max(1, ctrl.totalPages)) * 100)))
-        lbl.innerHTML = `<span class="wr-scrubChap">${escapeHtml(ctrl.currentChapterLabel())}</span><span class="wr-scrubMeta">${ctrl.currentPage + 1} / ${ctrl.totalPages} · ${pct}%</span>`
+        lbl.innerHTML = `<span class="wr-scrubChap">${escapeHtml(chap)}</span><span class="wr-scrubMeta">${ctrl.currentPage + 1} / ${ctrl.totalPages} · ${pct}%</span>`
       }
     }
+    scrub.oninput = () => {
+      if (!scrubRaf) scrubRaf = requestAnimationFrame(applyScrub)
+    }
     scrub.onchange = () => {
+      if (scrubRaf) { cancelAnimationFrame(scrubRaf); applyScrub() }
       ctrl.scheduleSaveProgress()
       ctrl.renderChrome()
     }
@@ -603,6 +612,12 @@ export function renderReaderChrome(ctrl, host) {
     ctrl.settings = await ctrl.onSettingsChange({ textAlign: next })
     ctrl.applyTypographyVars()
     ctrl.recomputeLayout(true)
+    ctrl.renderChrome()
+  })
+  host.querySelector('[data-act="toggle-src-ref"]')?.addEventListener('click', async () => {
+    ctrl.settings = await ctrl.onSettingsChange({ showInlineSourceRef: !ctrl.settings.showInlineSourceRef })
+    ctrl.pendingBlockId = ctrl.currentTopBlockId()
+    ctrl.renderBlocks()
     ctrl.renderChrome()
   })
   host.querySelectorAll('[data-typo-sub]').forEach(btn => {

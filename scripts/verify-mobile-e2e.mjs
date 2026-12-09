@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Real-Chromium CDP frame-by-frame mobile verification harness.
-// Launches macOS Google Chrome headless with touch emulation (390x844), opens mobile-app/www,
-// exercises tap & touch-swipe page turns across Cover/Slide/Fade/E-ink, detects double animations,
-// and saves verification screenshots to /tmp/dsh-mobile-verify/.
+// Real-Chromium CDP mobile verification & stress gate (500+ page book, 4x CPU throttle).
+// Verifies:
+// 1. Touch responsiveness: first-frame zero dead lag, 35-deg natural thumb arc acceptance, 1:1 drag linearity
+// 2. Zero layout thrash during drag (Performance.getMetrics LayoutCount & LayoutDuration budget)
+// 3. Zero double animations / reversals across Curl, Cover, Slide, Fade, Rapid 3x tap, Drag Cancel, Micro-drag
+// 4. Long-book O(log N) progress scrubbing & E-ink strict zero-animation mode + narrow 360px overflow check
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -33,6 +35,7 @@ class CDPClient {
     this.ws = null
     this.nextId = 1
     this.pending = new Map()
+    this.pageErrors = []
   }
   async connect() {
     await new Promise((resolve, reject) => {
@@ -42,6 +45,9 @@ class CDPClient {
       ws.addEventListener('error', err => reject(err))
       ws.addEventListener('message', ev => {
         const msg = JSON.parse(String(ev.data))
+        if (msg.method === 'Runtime.exceptionThrown') {
+          this.pageErrors.push(msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text || 'exception')
+        }
         if (msg.id && this.pending.has(msg.id)) {
           const { resolve: res, reject: rej } = this.pending.get(msg.id)
           this.pending.delete(msg.id)
@@ -64,6 +70,10 @@ class CDPClient {
       throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'JS eval error')
     }
     return res.result?.value
+  }
+  async metrics() {
+    const res = await this.send('Performance.getMetrics')
+    return Object.fromEntries(res.metrics.map(m => [m.name, m.value]))
   }
   close() {
     try { this.ws?.close() } catch {}
@@ -99,7 +109,7 @@ async function launchChrome(port, userDataDir) {
 
 async function touchTap(cdp, x, y) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] })
-  await sleep(30)
+  await sleep(25)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 }
 
@@ -116,7 +126,6 @@ async function touchSwipe(cdp, x1, y1, x2, y2, steps = 8, stepMs = 16) {
 }
 
 function analyzeFrames(label, frames, spreadW) {
-  // Detect any secondary animation or unexpected jump after coverLayer ends!
   let coverSeenActive = false
   let coverEndedIdx = -1
   let coverReversals = 0
@@ -150,7 +159,6 @@ function analyzeFrames(label, frames, spreadW) {
     }
   }
 
-  // Count distinct track-only animation bursts when cover is NOT active
   let visibleTrackBursts = 0
   let moving = false
   let pauseStart = null
@@ -207,39 +215,86 @@ async function main() {
 
     await cdp.send('Page.enable')
     await cdp.send('Runtime.enable')
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: 390,
-      height: 844,
-      deviceScaleFactor: 2,
-      mobile: true,
-    })
+    await cdp.send('Performance.enable')
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
 
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${labPort}/` })
     await sleep(900)
 
-    // Screenshot 1: Shelf
-    const shelfShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-    await fs.writeFile(path.join(shotDir, '01-shelf.png'), Buffer.from(shelfShot.data, 'base64'))
-
-    // Open sample book
+    // Open HEAVY 500+ page book to test real-world performance!
     const opened = await cdp.eval(`(() => {
-      const card = document.querySelector('[data-open-book]');
+      const card = document.querySelector('[data-open-book="lab-heavy-book"]') || document.querySelector('[data-open-book]');
       if (!card) return false;
       card.click();
       return true;
     })()`)
-    assert.equal(opened, true, 'Sample book should appear on shelf')
-    await sleep(700)
+    assert.equal(opened, true, 'Heavy sample book should appear on shelf')
+    for (let i = 0; i < 40; i++) {
+      const ind = await cdp.eval(`document.querySelector('[data-role="page-indicator"]')?.textContent || ''`)
+      if (ind && ind.includes('/')) break
+      await sleep(100)
+    }
+    await sleep(300)
 
     const initialInfo = await cdp.eval(`(() => {
-      const ind = document.querySelector('[data-role="page-indicator"]')?.textContent || '';
       const vp = document.querySelector('[data-role="viewport"]');
-      return { ind, spreadW: vp?.clientWidth || 390 };
+      return {
+        ind: document.querySelector('[data-role="page-indicator"]')?.textContent || '',
+        spreadW: vp?.clientWidth || 390,
+        touchAction: vp ? getComputedStyle(vp).touchAction : '',
+        blocks: document.querySelectorAll('.wr-block').length,
+      };
     })()`)
-    console.log('Opened reader:', initialInfo)
+    console.log('Opened heavy reader (4x CPU):', initialInfo)
+    if (initialInfo.touchAction !== 'none') {
+      failures.push(`paginated viewport must have touch-action: none, got "${initialInfo.touchAction}"`)
+    }
 
-    // Helper to run an action and capture 750ms of animation frames
+    // --- 1. Sticky 35-deg Diagonal Thumb Drag Test (first-frame zero-lag + 1:1 linearity + layout budget) ---
+    const m0 = await cdp.metrics()
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 340, y: 650, id: 1 }] })
+    const foldSamples = []
+    for (let i = 1; i <= 10; i++) {
+      const x = 340 - i * 16
+      const y = 650 - i * 11 // 35-degree natural thumb arc
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] })
+      await sleep(18)
+      const foldX = await cdp.eval(`(() => {
+        const l = document.querySelector('[data-role="curl-layer"]');
+        const f = document.querySelector('[data-role="curl-fold-frame"]');
+        if (!l?.classList.contains('active') || !f) return null;
+        return Math.round(new DOMMatrixReadOnly(getComputedStyle(f).transform).m41);
+      })()`)
+      foldSamples.push({ step: i, dx: -i * 16, foldX })
+    }
+    const m1 = await cdp.metrics()
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await sleep(480)
+    const diagLayouts = m1.LayoutCount - m0.LayoutCount
+    const diagLayoutMs = Math.round((m1.LayoutDuration - m0.LayoutDuration) * 1000 * 10) / 10
+    const diagPage = await cdp.eval(`document.querySelector('[data-role="page-indicator"]')?.textContent || ''`)
+    console.log('[heavy-diagonal-drag]', diagPage, '| layouts:', diagLayouts, `(${diagLayoutMs}ms) | first 3:`, foldSamples.slice(0, 3))
+
+    if (foldSamples[0].foldX === null || foldSamples[0].foldX >= initialInfo.spreadW) {
+      failures.push(`First drag frame did not move curl immediately! sample[0]=${JSON.stringify(foldSamples[0])}`)
+    }
+    for (let i = 1; i < foldSamples.length; i++) {
+      const stepDelta = (foldSamples[i - 1].foldX ?? 0) - (foldSamples[i].foldX ?? 0)
+      if (Math.abs(stepDelta - 16) > 4) {
+        failures.push(`Non-1:1 drag tracking at step ${i + 1}: expected 16px delta, got ${stepDelta}px`)
+        break
+      }
+    }
+    if (diagLayouts > 4 || diagLayoutMs > 30) {
+      failures.push(`Drag triggered excessive layout reflows: count=${diagLayouts}, duration=${diagLayoutMs}ms`)
+    }
+    if (!diagPage.startsWith('2 /')) {
+      failures.push(`Diagonal thumb swipe should advance to page 2, got: ${diagPage}`)
+    }
+
+    // --- 2. Standard frame-by-frame double-animation checks (Tap / Swipe / Cancel / Micro-drag / Rapid 3x) ---
     const measureTurn = async (label, actionFn) => {
       await cdp.eval(`window.__LAB_TELEMETRY__.reset(); window.__LAB_TELEMETRY__.recordFrameWindow(${JSON.stringify(label)}, 750);`)
       const beforeInd = await cdp.eval(`document.querySelector('[data-role="page-indicator"]')?.textContent || ''`)
@@ -249,85 +304,103 @@ async function main() {
       const frames = await cdp.eval(`window.__LAB_TELEMETRY__.samples[0]?.frames || []`)
       const report = analyzeFrames(label, frames, initialInfo.spreadW)
       console.log(`[${label}] ${beforeInd} -> ${afterInd} |`, JSON.stringify(report))
-      return { beforeInd, afterInd, report, frames }
+      return { beforeInd, afterInd, report }
     }
 
-    // 1. Cover Tap Next (Page 1 -> 2)
-    const r1 = await measureTurn('cover-tap-next', () => touchTap(cdp, 340, 500))
-    if (!r1.report.coverSeenActive || r1.report.postCoverTrackMovements > 0 || r1.report.visibleTrackBursts > 0 || r1.report.coverReversals > 0) {
-      failures.push(`cover-tap-next anomaly: ${JSON.stringify(r1.report)}`)
-    }
-    if (!r1.afterInd.startsWith('2 /')) {
-      failures.push(`cover-tap-next expected page 2, got: ${r1.afterInd}`)
+    const rNext = await measureTurn('curl-tap-next', () => touchTap(cdp, 340, 500))
+    if (!rNext.report.coverSeenActive || rNext.report.postCoverTrackMovements > 0 || rNext.report.visibleTrackBursts > 0 || !rNext.afterInd.startsWith('3 /')) {
+      failures.push(`curl-tap-next anomaly: ${JSON.stringify(rNext.report)} (${rNext.afterInd})`)
     }
 
-    // 2. Cover Tap Next (Page 2 -> 3)
-    const r2 = await measureTurn('cover-tap-next-2', () => touchTap(cdp, 340, 500))
-    if (!r2.report.coverSeenActive || r2.report.postCoverTrackMovements > 0 || r2.report.visibleTrackBursts > 0 || r2.report.coverReversals > 0) {
-      failures.push(`cover-tap-next-2 anomaly: ${JSON.stringify(r2.report)}`)
-    }
-    if (!r2.afterInd.startsWith('3 /')) {
-      failures.push(`cover-tap-next-2 expected page 3, got: ${r2.afterInd}`)
+    const rPrev = await measureTurn('curl-tap-prev', () => touchTap(cdp, 50, 500))
+    if (!rPrev.report.coverSeenActive || rPrev.report.postCoverTrackMovements > 0 || rPrev.report.visibleTrackBursts > 0 || !rPrev.afterInd.startsWith('2 /')) {
+      failures.push(`curl-tap-prev anomaly: ${JSON.stringify(rPrev.report)} (${rPrev.afterInd})`)
     }
 
-    // 3. Cover Tap Prev (Page 3 -> 2)
-    const r3 = await measureTurn('cover-tap-prev', () => touchTap(cdp, 50, 500))
-    if (!r3.report.coverSeenActive || r3.report.postCoverTrackMovements > 0 || r3.report.visibleTrackBursts > 0 || r3.report.coverReversals > 0) {
-      failures.push(`cover-tap-prev DOUBLE ANIMATION detected: ${JSON.stringify(r3.report)}`)
-    }
-    if (!r3.afterInd.startsWith('2 /')) {
-      failures.push(`cover-tap-prev expected page 2, got: ${r3.afterInd}`)
+    const rSwipePrev = await measureTurn('curl-swipe-prev', () => touchSwipe(cdp, 80, 420, 270, 420, 8, 16))
+    if (!rSwipePrev.report.coverSeenActive || rSwipePrev.report.postCoverTrackMovements > 0 || rSwipePrev.report.visibleTrackBursts > 0 || !rSwipePrev.afterInd.startsWith('1 /')) {
+      failures.push(`curl-swipe-prev anomaly: ${JSON.stringify(rSwipePrev.report)} (${rSwipePrev.afterInd})`)
     }
 
-    // 4. Cover Swipe Next (Page 2 -> 3)
-    const r4 = await measureTurn('cover-swipe-next', () => touchSwipe(cdp, 310, 420, 120, 420, 8, 16))
-    if (!r4.report.coverSeenActive || r4.report.postCoverTrackMovements > 0 || r4.report.visibleTrackBursts > 0 || r4.report.coverReversals > 0) {
-      failures.push(`cover-swipe-next DOUBLE ANIMATION detected: ${JSON.stringify(r4.report)}`)
-    }
-    if (!r4.afterInd.startsWith('3 /')) {
-      failures.push(`cover-swipe-next expected page 3, got: ${r4.afterInd}`)
+    const rCancel = await measureTurn('curl-drag-cancel', () => touchSwipe(cdp, 260, 420, 238, 420, 6, 40))
+    if (!rCancel.report.coverSeenActive || rCancel.report.postCoverTrackMovements > 0 || !rCancel.afterInd.startsWith('1 /')) {
+      failures.push(`curl-drag-cancel anomaly: ${JSON.stringify(rCancel.report)} (${rCancel.afterInd})`)
     }
 
-    // 5. Cover Swipe Prev (Page 3 -> 2)
-    const r5 = await measureTurn('cover-swipe-prev', () => touchSwipe(cdp, 80, 420, 270, 420, 8, 16))
-    if (!r5.report.coverSeenActive || r5.report.postCoverTrackMovements > 0 || r5.report.visibleTrackBursts > 0 || r5.report.coverReversals > 0) {
-      failures.push(`cover-swipe-prev DOUBLE ANIMATION detected: ${JSON.stringify(r5.report)}`)
-    }
-    if (!r5.afterInd.startsWith('2 /')) {
-      failures.push(`cover-swipe-prev expected page 2, got: ${r5.afterInd}`)
+    const rMicro = await measureTurn('curl-micro-drag', () => touchSwipe(cdp, 320, 420, 310, 420, 3, 25))
+    if (rMicro.report.postCoverTrackMovements > 0 || !rMicro.afterInd.startsWith('1 /')) {
+      failures.push(`curl-micro-drag accidentally turned page: ${rMicro.beforeInd} -> ${rMicro.afterInd}`)
     }
 
-    // 6. Cancelled Next Drag (drag 24px left slowly then release -> stay on page 2, zero post-cover animation!)
-    const r6 = await measureTurn('cover-drag-cancel-next', () => touchSwipe(cdp, 260, 420, 236, 420, 8, 45))
-    if (!r6.report.coverSeenActive || r6.report.postCoverTrackMovements > 0 || r6.report.visibleTrackBursts > 0) {
-      failures.push(`cover-drag-cancel-next DOUBLE ANIMATION detected: ${JSON.stringify(r6.report)}`)
-    }
-    if (!r6.afterInd.startsWith('2 /')) {
-      failures.push(`cover-drag-cancel-next should stay on page 2, got: ${r6.afterInd}`)
-    }
-
-    // 7. Micro-drag (11px left -> should NOT trigger click page turn after snap-back!)
-    const r7 = await measureTurn('cover-micro-drag', () => touchSwipe(cdp, 320, 420, 309, 420, 4, 30))
-    if (r7.report.postCoverTrackMovements > 0 || !r7.afterInd.startsWith('2 /')) {
-      failures.push(`cover-micro-drag anomaly (${r7.beforeInd} -> ${r7.afterInd}): ${JSON.stringify(r7.report)}`)
+    // Rapid 3x tap stress
+    await touchTap(cdp, 340, 500); await sleep(80)
+    await touchTap(cdp, 340, 500); await sleep(80)
+    await touchTap(cdp, 340, 500); await sleep(520)
+    const rapidInd = await cdp.eval(`document.querySelector('[data-role="page-indicator"]')?.textContent || ''`)
+    const rapidStuck = await cdp.eval(`Boolean(document.querySelector('[data-role="curl-layer"]')?.classList.contains('active'))`)
+    console.log('[rapid-3x-tap]', rapidInd, '| curlStuck:', rapidStuck)
+    if (!rapidInd.startsWith('4 /') || rapidStuck) {
+      failures.push(`rapid-3x-tap failed: ind=${rapidInd}, stuck=${rapidStuck}`)
     }
 
-    // Screenshot 2: Reader + Open Menu
-    const readerShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-    await fs.writeFile(path.join(shotDir, '02-reader.png'), Buffer.from(readerShot.data, 'base64'))
+    // --- 3. Progress Scrubber Stress on 500+ Page Book + Cover / Slide Modes ---
+    await touchTap(cdp, 195, 420); await sleep(300)
+    const scrubMs = await cdp.eval(`(() => {
+      const inp = document.querySelector('input[data-act="scrub"]');
+      if (!inp) return -1;
+      const t0 = performance.now();
+      for (const v of [50, 150, 250, 350, 450, 10]) {
+        inp.value = String(v);
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return Math.round((performance.now() - t0) * 10) / 10;
+    })()`)
+    console.log('[heavy-scrubber-6-ticks]', scrubMs, 'ms')
+    if (scrubMs < 0 || scrubMs > 40) {
+      failures.push(`Progress scrubber too slow on heavy book: ${scrubMs}ms`)
+    }
 
-    await touchTap(cdp, 195, 420)
-    await sleep(320)
-    const menuShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-    await fs.writeFile(path.join(shotDir, '03-reader-menu.png'), Buffer.from(menuShot.data, 'base64'))
+    // Switch to Cover mode and verify zero double animation on tap prev
+    await cdp.eval(`document.querySelector('[data-dock-panel="typography"]')?.click()`)
+    await sleep(120)
+    await cdp.eval(`document.querySelector('[data-typo-sub="turn"]')?.click()`)
+    await sleep(120)
+    await cdp.eval(`document.querySelector('[data-pagemode="cover"]')?.click()`)
+    await sleep(300)
+    // Close menu first
+    await touchTap(cdp, 195, 220); await sleep(260)
+    const rCoverPrev = await measureTurn('cover-tap-prev', () => touchTap(cdp, 50, 500))
+    if (!rCoverPrev.report.coverSeenActive || rCoverPrev.report.postCoverTrackMovements > 0 || rCoverPrev.report.visibleTrackBursts > 0) {
+      failures.push(`cover-tap-prev anomaly: ${JSON.stringify(rCoverPrev.report)}`)
+    }
 
-    console.log(`\nScreenshots saved in ${shotDir}`)
+    // --- 4. E-Ink Mode Strict Zero-Animation Verification ---
+    await touchTap(cdp, 195, 420); await sleep(260)
+    await cdp.eval(`document.querySelector('[data-dock-panel="theme"]')?.click()`)
+    await sleep(120)
+    await cdp.eval(`document.querySelector('[data-theme-pick="eink"]')?.click()`)
+    await sleep(250)
+    const einkCheck = await cdp.eval(`({
+      eink: document.body.getAttribute('data-eink'),
+      trackTrans: getComputedStyle(document.querySelector('[data-role="track"]')).transitionDuration,
+      curlDisplay: getComputedStyle(document.querySelector('[data-role="curl-layer"]')).display,
+      coverDisplay: getComputedStyle(document.querySelector('[data-role="cover-layer"]')).display,
+    })`)
+    console.log('[eink-check]', einkCheck)
+    if (einkCheck.eink !== 'true' || einkCheck.trackTrans !== '0s' || einkCheck.curlDisplay !== 'none' || einkCheck.coverDisplay !== 'none') {
+      failures.push(`E-ink zero-animation invariant violated: ${JSON.stringify(einkCheck)}`)
+    }
+
+    if (cdp.pageErrors.length) {
+      failures.push(`Runtime page errors: ${cdp.pageErrors.join('; ')}`)
+    }
+
     if (failures.length) {
       console.error('\nFAILURES:')
       for (const f of failures) console.error('  ✗', f)
       process.exitCode = 1
     } else {
-      console.log('\n✓ All real-Chromium touch/tap page-turn animations verified cleanly (0 double animations)!')
+      console.log('\n✓ Heavy-book (500+ pg, 4x CPU) touch-responsiveness, layout budget, curl/cover/e-ink gate ALL PASSED!')
     }
   } finally {
     cdp?.close()

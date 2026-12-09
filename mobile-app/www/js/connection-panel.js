@@ -58,12 +58,7 @@ export function renderConnectionCardHtml(s, { syncing, syncAbortActive, syncStat
           <button type="button" class="wr-btnGhost" data-act="save-conn">保存</button>
         </div>
       </details>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-        <button type="button" class="wr-btnGhost" data-act="dl-all-md" ${syncing ? 'disabled' : ''}>下载全部 MD</button>
-        <button type="button" class="wr-btnGhost" data-act="dl-all-files" ${syncing ? 'disabled' : ''}>下载含 PDF</button>
-        ${syncing && syncAbortActive ? '<button type="button" class="wr-btnGhost" data-act="cancel-sync">取消</button>' : ''}
-      </div>
-      <div class="wr-field" style="margin-top:10px;margin-bottom:0;">默认同步范围
+      <div class="wr-field" style="margin-top:8px;margin-bottom:0;">默认同步范围
         <div class="wr-segGroup" style="width:100%;display:flex;">
           <button type="button" class="wr-segBtn ${!s.syncIncludePdfs ? 'active' : ''}" style="flex:1;" data-sync-scope="md">仅 MD</button>
           <button type="button" class="wr-segBtn ${s.syncIncludePdfs ? 'active' : ''}" style="flex:1;" data-sync-scope="all">含 PDF</button>
