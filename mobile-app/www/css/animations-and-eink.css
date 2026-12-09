@@ -583,3 +583,34 @@ body[data-theme="eink"] .wr-chromeIconBtn {
   height: 40px;
   border: 1px solid #000000;
 }
+
+body[data-eink="true"] .wr-syncDot,
+body[data-theme="eink"] .wr-syncDot {
+  background: #000000;
+}
+
+body[data-eink="true"] .wr-syncDot.idle,
+body[data-theme="eink"] .wr-syncDot.idle {
+  background: #ffffff;
+  border: 1.5px solid #000000;
+}
+
+/* --- Non-colliding Top Toast & Hidden Horizontal Scrollbars --- */
+.wr-toast {
+  top: calc(58px + var(--safe-top));
+  bottom: auto;
+  pointer-events: none;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+}
+
+.wr-swatchScroll,
+.wr-pillRow {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.wr-swatchScroll::-webkit-scrollbar,
+.wr-pillRow::-webkit-scrollbar {
+  display: none;
+}
+

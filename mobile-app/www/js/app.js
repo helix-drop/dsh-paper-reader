@@ -413,7 +413,7 @@ function renderShelfBody() {
   state.shelfPage = Math.max(0, Math.min(state.shelfTotalPages - 1, state.shelfPage))
   const visibleDocs = isEink ? docs.slice(state.shelfPage * pageSize, (state.shelfPage + 1) * pageSize) : docs
 
-  const recentDoc = !state.searchQuery.trim() && state.selectedFolder === 'all' && state.shelfPage === 0
+  const recentDoc = !state.searchQuery.trim() && state.selectedFolder === 'all' && state.shelfPage === 0 && docs.length >= 2
     ? docs.find(d => (progressForDoc(d)?.percent || 0) > 0)
     : null
   const recentProg = recentDoc ? progressForDoc(recentDoc) : null

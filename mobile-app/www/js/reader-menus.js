@@ -323,9 +323,9 @@ export function renderReaderChrome(ctrl, host) {
           <div class="wr-subHead">
             <button type="button" class="wr-btnGhost wr-subBackBtn" data-typo-sub="main">${svgIcon('back', 15)}<span>返回</span></button>
             <strong style="font-size:13px;">版式</strong>
-            <div class="wr-segGroup">
-              <button type="button" class="wr-segBtn ${s.textIndent ? 'active' : ''}" data-act="toggle-indent">缩进</button>
-              <button type="button" class="wr-segBtn ${(s.textAlign || 'justify') === 'justify' ? 'active' : ''}" data-act="toggle-align">${(s.textAlign || 'justify') === 'justify' ? '两端' : '左齐'}</button>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="wr-actionChip ${s.textIndent ? 'active' : ''}" data-act="toggle-indent">缩进</button>
+              <button type="button" class="wr-actionChip ${(s.textAlign || 'justify') === 'justify' ? 'active' : ''}" data-act="toggle-align">${(s.textAlign || 'justify') === 'justify' ? '两端' : '左齐'}</button>
             </div>
           </div>
           <div class="wr-barRow" style="gap:8px;">
@@ -334,16 +334,20 @@ export function renderReaderChrome(ctrl, host) {
               ${WEREAD_SPACING_PRESETS.map(p => `<button type="button" class="wr-segBtn ${activePreset === p.id ? 'active' : ''}" data-spacing-preset="${p.id}" style="flex:1;padding:5px 4px;">${p.label}</button>`).join('')}
             </div>
           </div>
-          <div class="wr-barRow" style="gap:8px;flex-wrap:wrap;">
+          <div class="wr-barRow" style="gap:8px;">
             <span class="wr-rowLabel">分栏</span>
-            <div class="wr-segGroup">
-              <button type="button" class="wr-segBtn ${colMode === 'auto' ? 'active' : ''}" data-col-layout="auto">自动</button>
-              <button type="button" class="wr-segBtn ${colMode === 'single' ? 'active' : ''}" data-col-layout="single">单栏</button>
-              <button type="button" class="wr-segBtn ${colMode === 'double' ? 'active' : ''}" data-col-layout="double">双栏</button>
+            <div class="wr-segGroup" style="flex:1;display:flex;">
+              <button type="button" class="wr-segBtn ${colMode === 'auto' ? 'active' : ''}" style="flex:1;" data-col-layout="auto">自动</button>
+              <button type="button" class="wr-segBtn ${colMode === 'single' ? 'active' : ''}" style="flex:1;" data-col-layout="single">单栏</button>
+              <button type="button" class="wr-segBtn ${colMode === 'double' ? 'active' : ''}" style="flex:1;" data-col-layout="double">双栏</button>
             </div>
-            <div class="wr-segGroup">
-              <button type="button" class="wr-segBtn ${biMode === 'stacked' ? 'active' : ''}" data-bi-layout="stacked">叠排</button>
-              <button type="button" class="wr-segBtn ${biMode === 'parallel' ? 'active' : ''}" data-bi-layout="parallel">并排</button>
+          </div>
+          <div class="wr-barRow" style="gap:8px;">
+            <span class="wr-rowLabel">双语</span>
+            <div class="wr-segGroup" style="flex:1;display:flex;">
+              <button type="button" class="wr-segBtn ${biMode === 'auto' ? 'active' : ''}" style="flex:1;" data-bi-layout="auto">自动</button>
+              <button type="button" class="wr-segBtn ${biMode === 'stacked' ? 'active' : ''}" style="flex:1;" data-bi-layout="stacked">叠排</button>
+              <button type="button" class="wr-segBtn ${biMode === 'parallel' ? 'active' : ''}" style="flex:1;" data-bi-layout="parallel">并排</button>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
@@ -445,6 +449,9 @@ export function renderReaderChrome(ctrl, host) {
     requestAnimationFrame(() => {
       host.querySelector('.wr-chromeLayer')?.classList.add('is-open')
     })
+  }
+  if (panel === 'theme') {
+    host.querySelector('.wr-swatchItem.active')?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   }
 
   bindBanner(ctrl, host)

@@ -49,6 +49,7 @@ export class PageTurnEngine {
     this.mirrorDirty = true
     this.animTimer = null
     this.bounceTimer = null
+    this.cleanupTransition = null
     this.activeAnim = null
     this.dragState = null
   }
@@ -72,6 +73,29 @@ export class PageTurnEngine {
     clearTimeout(this.bounceTimer)
     this.animTimer = null
     this.bounceTimer = null
+    if (this.cleanupTransition) {
+      this.cleanupTransition()
+      this.cleanupTransition = null
+    }
+  }
+
+  awaitCoverEnd(fallbackMs, onDone) {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      this.cancelTimers()
+      onDone()
+    }
+    const sheet = this.coverSheetEl
+    if (sheet) {
+      const handler = e => {
+        if (e.target === sheet && e.propertyName === 'transform') finish()
+      }
+      sheet.addEventListener('transitionend', handler)
+      this.cleanupTransition = () => sheet.removeEventListener('transitionend', handler)
+    }
+    this.animTimer = setTimeout(finish, fallbackMs)
   }
 
   isEink() {
@@ -121,12 +145,17 @@ export class PageTurnEngine {
     this.coverLayerEl.classList.remove('active')
     if (this.coverSheetEl) {
       this.coverSheetEl.style.transition = 'none'
-      this.coverSheetEl.style.transform = ''
     }
     if (this.coverDimEl) {
       this.coverDimEl.style.transition = 'none'
       this.coverDimEl.style.opacity = '0'
     }
+  }
+
+  commitTrackAndHideCover(targetPage, spreadW) {
+    this.setTrackImmediate(-targetPage * spreadW)
+    void this.ctrl.trackEl?.offsetWidth
+    this.hideCoverLayer()
   }
 
   setTrackImmediate(xPx) {
@@ -148,9 +177,8 @@ export class PageTurnEngine {
     this.cancelTimers()
     const anim = this.activeAnim
     this.activeAnim = null
-    this.hideCoverLayer()
     const spreadW = this.ctrl.layoutInfo?.spreadWidth || this.ctrl.viewportEl?.clientWidth || 360
-    this.setTrackImmediate(-this.ctrl.currentPage * spreadW)
+    this.commitTrackAndHideCover(this.ctrl.currentPage, spreadW)
     if (anim.fadeReset && this.ctrl.trackEl) {
       this.ctrl.trackEl.style.opacity = ''
     }
@@ -170,7 +198,7 @@ export class PageTurnEngine {
       track.style.transition = `transform 210ms ${EASE_OUT}`
       track.style.transform = `translate3d(${base}px, 0, 0)`
       this.bounceTimer = setTimeout(() => {
-        track.style.transition = ''
+        track.style.transition = 'none'
       }, 220)
     }, 115)
   }
@@ -201,7 +229,7 @@ export class PageTurnEngine {
       this.activeAnim = { type: 'slide' }
       this.animTimer = setTimeout(() => {
         this.activeAnim = null
-        if (ctrl.trackEl) ctrl.trackEl.style.transition = ''
+        if (ctrl.trackEl) ctrl.trackEl.style.transition = 'none'
       }, 270)
       return
     }
@@ -223,7 +251,7 @@ export class PageTurnEngine {
     this.activeAnim = { type: 'fade', fadeReset: true }
     this.animTimer = setTimeout(() => {
       this.activeAnim = null
-      track.style.transition = ''
+      track.style.transition = 'none'
       track.style.opacity = ''
     }, 240)
   }
@@ -269,12 +297,10 @@ export class PageTurnEngine {
     }
 
     this.activeAnim = { type: 'cover' }
-    this.animTimer = setTimeout(() => {
+    this.awaitCoverEnd(dur + 80, () => {
       this.activeAnim = null
-      this.hideCoverLayer()
-      this.setTrackImmediate(-targetPage * spreadW)
-      if (this.ctrl.trackEl) this.ctrl.trackEl.style.transition = ''
-    }, dur + 24)
+      this.commitTrackAndHideCover(targetPage, spreadW)
+    })
   }
 
   // --- Interactive drag lifecycle ---
@@ -428,7 +454,7 @@ export class PageTurnEngine {
       this.activeAnim = { type: 'slide' }
       this.animTimer = setTimeout(() => {
         this.activeAnim = null
-        if (ctrl.trackEl) ctrl.trackEl.style.transition = ''
+        if (ctrl.trackEl) ctrl.trackEl.style.transition = 'none'
       }, dur + 20)
       return { decision: finalDecision, hitEdge: decision !== 'stay' && finalDecision === 'stay' ? decision : '' }
     }
@@ -470,12 +496,10 @@ export class PageTurnEngine {
     }
 
     this.activeAnim = { type: 'cover' }
-    this.animTimer = setTimeout(() => {
+    this.awaitCoverEnd(dur + 80, () => {
       this.activeAnim = null
-      this.hideCoverLayer()
-      this.setTrackImmediate(-ctrl.currentPage * spreadW)
-      if (ctrl.trackEl) ctrl.trackEl.style.transition = ''
-    }, dur + 24)
+      this.commitTrackAndHideCover(ctrl.currentPage, spreadW)
+    })
 
     return { decision: finalDecision, hitEdge: '' }
   }
@@ -544,11 +568,13 @@ export function bindViewportInteractions(ctrl) {
       return
     }
     if (g.mode === 'swipe') {
-      if (Math.abs(dx) >= 16) ctrl.lastSwipeAt = Date.now()
+      ctrl.lastSwipeAt = Date.now()
       const { decision, hitEdge } = ctrl.turnEngine.endDrag({ dx, dy, dt, cancelled: false })
       if (decision !== 'stay') ctrl.scheduleSaveProgress()
       else if (hitEdge === 'prev') ctrl.onToast('第一页')
       else if (hitEdge === 'next') ctrl.onToast('最后一页')
+    } else if (Math.hypot(dx, dy) >= 8) {
+      ctrl.lastSwipeAt = Date.now()
     }
   }
 
@@ -584,7 +610,7 @@ export function bindViewportInteractions(ctrl) {
     if (edgeEl) edgeEl.onclick = () => { if (ctrl.selectionInfo) ctrl.clearSelection(); else { ctrl.barsVisible = !ctrl.barsVisible; ctrl.renderChrome() } }
   }
   vp.addEventListener('click', e => {
-    if (Date.now() - ctrl.lastSwipeAt < 280) return
+    if (Date.now() - ctrl.lastSwipeAt < 380) return
     const fnBtn = e.target.closest?.('[data-fn-id]')
     if (fnBtn) {
       e.stopPropagation()

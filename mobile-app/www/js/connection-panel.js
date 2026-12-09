@@ -64,9 +64,9 @@ export function renderConnectionCardHtml(s, { syncing, syncAbortActive, syncStat
         ${syncing && syncAbortActive ? '<button type="button" class="wr-btnGhost" data-act="cancel-sync">取消</button>' : ''}
       </div>
       <div class="wr-field" style="margin-top:10px;margin-bottom:0;">默认同步范围
-        <div class="wr-segGroup">
-          <button type="button" class="wr-segBtn ${!s.syncIncludePdfs ? 'active' : ''}" data-sync-scope="md">仅 MD</button>
-          <button type="button" class="wr-segBtn ${s.syncIncludePdfs ? 'active' : ''}" data-sync-scope="all">含 PDF</button>
+        <div class="wr-segGroup" style="width:100%;display:flex;">
+          <button type="button" class="wr-segBtn ${!s.syncIncludePdfs ? 'active' : ''}" style="flex:1;" data-sync-scope="md">仅 MD</button>
+          <button type="button" class="wr-segBtn ${s.syncIncludePdfs ? 'active' : ''}" style="flex:1;" data-sync-scope="all">含 PDF</button>
         </div>
       </div>
       <div data-role="sync-card-host" style="margin-top:10px;">${syncStatusCardHtml || ''}</div>

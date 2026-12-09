@@ -8,7 +8,9 @@
     "test": "node --test scripts/*.test.mjs",
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
-    "preview": "node dev-server/server.mjs"
+    "preview": "node dev-server/server.mjs",
+    "mobile:lab": "node scripts/mobile-dev-lab.mjs",
+    "mobile:verify": "node scripts/verify-mobile-e2e.mjs"
   },
   "icon": "./icon.svg",
   "exports": {
