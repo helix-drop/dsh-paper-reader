@@ -163,6 +163,7 @@ function bindBanner(ctrl, host) {
 }
 
 const TURN_LABELS = {
+  curl: '仿真',
   cover: '覆盖',
   slide: '平移',
   fade: '淡入',
@@ -222,7 +223,7 @@ export function renderReaderChrome(ctrl, host) {
   const colMode = s.columnLayout || 'auto'
   const biMode = s.bilingualLayout || 'auto'
   const tapMode = s.tapZoneMode || 'ergonomic'
-  const activeTurn = s.pageMode === 'scroll' ? 'scroll' : (isEink ? 'none' : (s.pageTransition || 'cover'))
+  const activeTurn = s.pageMode === 'scroll' ? 'scroll' : (isEink ? 'none' : (s.pageTransition || 'curl'))
 
   let panelHtml = ''
   if (panel === 'progress') {
@@ -366,16 +367,17 @@ export function renderReaderChrome(ctrl, host) {
           <div class="wr-subHead">
             <button type="button" class="wr-btnGhost wr-subBackBtn" data-typo-sub="main">${svgIcon('back', 15)}<span>返回</span></button>
             <strong style="font-size:13px;">翻页</strong>
-            <span style="font-size:12px;color:var(--fg-muted);">${TURN_LABELS[activeTurn] || '覆盖'}</span>
+            <span style="font-size:12px;color:var(--fg-muted);">${TURN_LABELS[activeTurn] || '仿真'}</span>
           </div>
           <div class="wr-barRow" style="gap:8px;">
             <span class="wr-rowLabel">动效</span>
             <div class="wr-segGroup" style="flex:1;display:flex;">
-              ${isEink ? '' : `<button type="button" class="wr-segBtn ${activeTurn === 'cover' ? 'active' : ''}" data-pagemode="cover" style="flex:1;">覆盖</button>`}
-              ${isEink ? '' : `<button type="button" class="wr-segBtn ${activeTurn === 'slide' ? 'active' : ''}" data-pagemode="slide" style="flex:1;">平移</button>`}
-              ${isEink ? '' : `<button type="button" class="wr-segBtn ${activeTurn === 'fade' ? 'active' : ''}" data-pagemode="fade" style="flex:1;">淡入</button>`}
-              <button type="button" class="wr-segBtn ${activeTurn === 'none' ? 'active' : ''}" data-pagemode="none" style="flex:1;">瞬切</button>
-              <button type="button" class="wr-segBtn ${activeTurn === 'scroll' ? 'active' : ''}" data-pagemode="scroll" style="flex:1;">滚动</button>
+              ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'curl' ? 'active' : ''}" data-pagemode="curl" style="flex:1;">仿真</button>`}
+              ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'cover' ? 'active' : ''}" data-pagemode="cover" style="flex:1;">覆盖</button>`}
+              ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'slide' ? 'active' : ''}" data-pagemode="slide" style="flex:1;">平移</button>`}
+              ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'fade' ? 'active' : ''}" data-pagemode="fade" style="flex:1;">淡入</button>`}
+              <button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'none' ? 'active' : ''}" data-pagemode="none" style="flex:1;">瞬切</button>
+              <button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'scroll' ? 'active' : ''}" data-pagemode="scroll" style="flex:1;">滚动</button>
             </div>
           </div>
           <div class="wr-barRow" style="gap:8px;">
@@ -401,7 +403,7 @@ export function renderReaderChrome(ctrl, host) {
           <div class="wr-pillActionRow">
             <button type="button" class="wr-actionPill" data-typo-sub="fonts" style="font-family:${escapeHtml(fontObj.stack)};"><span>${escapeHtml(fontObj.label)}</span><span class="wr-chev">›</span></button>
             <button type="button" class="wr-actionPill ${s.textIndent ? 'active-soft' : ''}" data-typo-sub="layout"><span>版式</span><span class="wr-chev">›</span></button>
-            <button type="button" class="wr-actionPill" data-typo-sub="turn"><span>${TURN_LABELS[activeTurn] || '覆盖'}</span><span class="wr-chev">›</span></button>
+            <button type="button" class="wr-actionPill" data-typo-sub="turn"><span>${TURN_LABELS[activeTurn] || '仿真'}</span><span class="wr-chev">›</span></button>
           </div>
         </div>
       `

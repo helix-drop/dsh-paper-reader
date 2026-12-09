@@ -726,7 +726,7 @@ function render() {
         const presets = {
           'eink-stylus': [{ deviceMode: 'eink', theme: 'eink', fontWeight: 500, tapZoneMode: 'keysOnly', showPageTurnBar: true }, 'N10 笔控'],
           eink: [{ deviceMode: 'eink', theme: 'eink', fontWeight: 500, tapZoneMode: 'classic', showPageTurnBar: false }, '墨水屏'],
-          phone: [{ deviceMode: 'phone', theme: 'paper', pageTransition: 'cover', tapZoneMode: 'ergonomic', showPageTurnBar: false }, '手机'],
+          phone: [{ deviceMode: 'phone', theme: 'paper', pageTransition: 'curl', tapZoneMode: 'ergonomic', showPageTurnBar: false }, '手机'],
         }
         const [patch, msg] = presets[btn.dataset.devmode] || presets.phone
         await updateSettings({ ...patch, columnLayout: 'auto', bilingualLayout: 'auto' })

@@ -1271,18 +1271,32 @@ test('vault binding, SQLite root recovery key, 6-digit pairing, rate limit, and 
 
 
 
-test('mobile v0.3.0 page-turn physics, cover default migration, and e-ink shell pagination', async () => {
+test('mobile v0.3.0 page-turn physics, curl default migration, and e-ink shell pagination', async () => {
   const { normalizePageTransition, computeSnapDuration, resolveGestureSwipe } = await import('../mobile-app/www/js/page-turn-engine.js')
+  const { computeCurlGeometry } = await import('../mobile-app/www/js/page-curl.js')
   const { offlineDb, DEFAULT_SETTINGS } = await import('../mobile-app/www/js/offline-db.js')
   const { renderNotesView, renderSettingsView, renderSyncSheetHtml } = await import('../mobile-app/www/js/shell-views.js')
   const { svgIcon } = await import('../mobile-app/www/js/ui-icons.js')
 
-  assert.equal(DEFAULT_SETTINGS.pageTransition, 'cover')
+  assert.equal(DEFAULT_SETTINGS.pageTransition, 'curl')
+  assert.equal(normalizePageTransition('curl', false), 'curl')
   assert.equal(normalizePageTransition('cover', false), 'cover')
   assert.equal(normalizePageTransition('slide', false), 'slide')
   assert.equal(normalizePageTransition('fade', false), 'fade')
-  assert.equal(normalizePageTransition('cover', true), 'none')
-  assert.equal(normalizePageTransition('unknown', false), 'cover')
+  assert.equal(normalizePageTransition('curl', true), 'none')
+  assert.equal(normalizePageTransition('unknown', false), 'curl')
+
+  const g0 = computeCurlGeometry({ progress: 0, width: 390, height: 800, maxTiltDeg: -6 })
+  const gHalf = computeCurlGeometry({ progress: 0.5, width: 390, height: 800, maxTiltDeg: -6 })
+  const g1 = computeCurlGeometry({ progress: 1, width: 390, height: 800, maxTiltDeg: -6 })
+  assert.equal(g0.foldX, 390)
+  assert.equal(g0.flapW, 0)
+  assert.equal(Math.abs(g0.tiltDeg) < 0.001, true)
+  assert.equal(gHalf.foldX, 195)
+  assert.equal(gHalf.flapW, 195)
+  assert.ok(gHalf.tiltDeg < -5.9 && gHalf.shadowOpacity > 0.9)
+  assert.equal(g1.foldX, 0)
+  assert.equal(Math.abs(g1.tiltDeg) < 0.001, true)
 
   const fastMs = computeSnapDuration({ remainPx: 260, spreadWidth: 390, velocityPxPerMs: 1.4 })
   const slowMs = computeSnapDuration({ remainPx: 260, spreadWidth: 390, velocityPxPerMs: 0.05 })
@@ -1297,10 +1311,10 @@ test('mobile v0.3.0 page-turn physics, cover default migration, and e-ink shell 
   const prevWin = globalThis.window
   globalThis.window = { innerWidth: 768 }
   try {
-    await offlineDb.saveSettings({ pageTransition: 'slide', uiVersion: 0, deviceMode: 'phone', theme: 'paper' })
+    await offlineDb.saveSettings({ pageTransition: 'cover', uiVersion: 3, deviceMode: 'phone', theme: 'paper' })
     const migrated = await offlineDb.getSettings()
-    assert.equal(migrated.pageTransition, 'cover')
-    assert.equal(migrated.uiVersion, 3)
+    assert.equal(migrated.pageTransition, 'curl')
+    assert.equal(migrated.uiVersion, 4)
 
     await offlineDb.saveSettings({ pageTransition: 'slide' })
     const preserved = await offlineDb.getSettings()

@@ -14,8 +14,8 @@ export const DEFAULT_SETTINGS = {
   theme: 'paper', // white | paper | kraft | green | cyan | rose | gray | dark | night | eink
   deviceMode: 'phone', // phone | eink
   pageMode: 'paginated', // paginated | scroll
-  pageTransition: 'cover', // cover | slide | fade | none
-  uiVersion: 3,
+  pageTransition: 'curl', // curl | cover | slide | fade | none
+  uiVersion: 4,
   columnLayout: 'auto', // auto (1 col on phone, 2 cols on wide >=860px) | single | double
   bilingualLayout: 'auto', // auto (stacked on phone <640px, side-by-side on wide >=640px) | stacked | parallel
   tapZoneMode: 'ergonomic', // ergonomic (thumb-friendly bottom-center next) | classic | bottomNext | keysOnly (stylus/Hanwang anti-mistouch)
@@ -94,11 +94,11 @@ export const offlineDb = {
       merged.deviceId = randomId()
       dirty = true
     }
-    if ((saved?.uiVersion || 0) < 3) {
-      if (merged.deviceMode !== 'eink' && merged.theme !== 'eink' && merged.pageTransition === 'slide') {
-        merged.pageTransition = 'cover'
+    if ((saved?.uiVersion || 0) < 4) {
+      if (merged.deviceMode !== 'eink' && merged.theme !== 'eink' && (merged.pageTransition === 'slide' || merged.pageTransition === 'cover')) {
+        merged.pageTransition = 'curl'
       }
-      merged.uiVersion = 3
+      merged.uiVersion = 4
       dirty = true
     }
     if (dirty) {

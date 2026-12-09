@@ -3,12 +3,13 @@
 // 'slide' (velocity-adaptive smooth slide), 'fade' (soft crossfade), 'none' (instant / e-ink).
 
 import { resolveTapZoneAction } from './reading-core.js'
+import { PageCurlRenderer } from './page-curl.js'
 
-export const PAGE_TRANSITION_MODES = ['cover', 'slide', 'fade', 'none']
+export const PAGE_TRANSITION_MODES = ['curl', 'cover', 'slide', 'fade', 'none']
 
 export function normalizePageTransition(mode, isEink = false) {
   if (isEink) return 'none'
-  return PAGE_TRANSITION_MODES.includes(mode) ? mode : 'cover'
+  return PAGE_TRANSITION_MODES.includes(mode) ? mode : 'curl'
 }
 
 export function computeSnapDuration({ remainPx = 0, spreadWidth = 360, velocityPxPerMs = 0, baseMs = 250 } = {}) {
@@ -52,6 +53,7 @@ export class PageTurnEngine {
     this.cleanupTransition = null
     this.activeAnim = null
     this.dragState = null
+    this.curl = new PageCurlRenderer(this)
   }
 
   attach(viewportEl) {
@@ -59,11 +61,13 @@ export class PageTurnEngine {
     this.coverDimEl = viewportEl?.querySelector('[data-role="cover-dim"]') || null
     this.coverSheetEl = viewportEl?.querySelector('[data-role="cover-sheet"]') || null
     this.coverColsEl = viewportEl?.querySelector('[data-role="cover-columns"]') || null
+    this.curl.attach(viewportEl)
     this.mirrorDirty = true
   }
 
   destroy() {
     this.cancelTimers()
+    this.curl.destroy()
     this.activeAnim = null
     this.dragState = null
   }
@@ -109,16 +113,21 @@ export class PageTurnEngine {
 
   markMirrorDirty() {
     this.mirrorDirty = true
+    this.curl.markDirty()
   }
 
   syncMirrorImage(ref, url) {
-    if (!this.coverColsEl || !ref || !url) return
-    this.coverColsEl.querySelectorAll(`img[data-asset-ref="${CSS.escape(ref)}"]`).forEach(img => {
-      img.src = url
-    })
+    if (!ref || !url) return
+    if (this.coverColsEl) {
+      this.coverColsEl.querySelectorAll(`img[data-asset-ref="${CSS.escape(ref)}"]`).forEach(img => {
+        img.src = url
+      })
+    }
+    this.curl.syncImage(ref, url)
   }
 
   syncMirrorGeometry() {
+    this.curl.syncGeometry()
     const { columnsEl, layoutInfo } = this.ctrl
     if (!this.coverColsEl || !this.coverSheetEl || !columnsEl || !layoutInfo) return
     const spreadW = layoutInfo.spreadWidth
@@ -156,6 +165,7 @@ export class PageTurnEngine {
     this.setTrackImmediate(-targetPage * spreadW)
     void this.ctrl.trackEl?.offsetWidth
     this.hideCoverLayer()
+    this.curl.hide()
   }
 
   setTrackImmediate(xPx) {
@@ -175,6 +185,7 @@ export class PageTurnEngine {
   finishPending() {
     if (!this.activeAnim) return
     this.cancelTimers()
+    this.curl.cancelAnim()
     const anim = this.activeAnim
     this.activeAnim = null
     const spreadW = this.ctrl.layoutInfo?.spreadWidth || this.ctrl.viewportEl?.clientWidth || 360
@@ -233,8 +244,32 @@ export class PageTurnEngine {
       }, 270)
       return
     }
-    // Default: WeRead 'cover'
+    if (m === 'curl') {
+      this.runCurlTapTurn(prevPage, targetPage, direction, spreadW)
+      return
+    }
+    // WeRead 'cover'
     this.runCoverTapTurn(prevPage, targetPage, direction, spreadW)
+  }
+
+  runCurlTapTurn(prevPage, targetPage, direction, spreadW) {
+    const isNext = direction === 'next'
+    const topPage = isNext ? prevPage : targetPage
+    const underPage = isNext ? targetPage : prevPage
+    if (!this.curl.prepareTurn({ topPage, underPage, spreadW, maxTiltDeg: isNext ? -5.8 : -4.2 })) {
+      this.runCoverTapTurn(prevPage, targetPage, direction, spreadW)
+      return
+    }
+    this.activeAnim = { type: 'curl' }
+    this.curl.animate({
+      fromP: isNext ? 0 : 1,
+      toP: isNext ? 1 : 0,
+      durationMs: 360,
+      onComplete: () => {
+        this.activeAnim = null
+        this.commitTrackAndHideCover(targetPage, spreadW)
+      },
+    })
   }
 
   runFadeTurn(targetPage, direction, spreadW) {
@@ -305,12 +340,13 @@ export class PageTurnEngine {
 
   // --- Interactive drag lifecycle ---
 
-  beginDrag(spreadW) {
+  beginDrag(spreadW, startY = null) {
     this.finishPending()
     const m = this.mode()
     this.dragState = {
       mode: m,
       spreadW,
+      startY,
       coverDir: null,
       edgeBlocked: false,
       lastDx: 0,
@@ -349,10 +385,11 @@ export class PageTurnEngine {
       return
     }
 
-    // Cover interactive drag
+    // Cover / Curl interactive drag
     if (atStart || atEnd) {
       if (st.coverDir) {
         this.hideCoverLayer()
+        this.curl.hide()
         st.coverDir = null
       }
       st.edgeBlocked = true
@@ -363,6 +400,25 @@ export class PageTurnEngine {
     st.edgeBlocked = false
     const wantDir = dx < 0 ? 'next' : dx > 0 ? 'prev' : st.coverDir
     if (!wantDir) return
+
+    if (st.mode === 'curl') {
+      if (st.coverDir !== wantDir) {
+        const topPage = wantDir === 'next' ? ctrl.currentPage : ctrl.currentPage - 1
+        const underPage = wantDir === 'next' ? ctrl.currentPage + 1 : ctrl.currentPage
+        const tilt = this.curl.tiltFromTouchY(st.startY)
+        if (!this.curl.prepareTurn({ topPage, underPage, spreadW, maxTiltDeg: tilt })) {
+          st.mode = 'slide'
+          this.setTrackImmediate(-ctrl.currentPage * spreadW + dx)
+          return
+        }
+        st.coverDir = wantDir
+      }
+      const prog = wantDir === 'next'
+        ? Math.max(0, Math.min(1, -dx / (spreadW * 0.92)))
+        : Math.max(0, Math.min(1, 1 - dx / (spreadW * 0.92)))
+      this.curl.applyFrame(prog)
+      return
+    }
 
     if (st.coverDir !== wantDir) {
       if (!this.ensureMirrorReady() || !this.coverLayerEl || !this.coverSheetEl || !this.coverColsEl || !this.coverDimEl) {
@@ -459,6 +515,31 @@ export class PageTurnEngine {
       return { decision: finalDecision, hitEdge: decision !== 'stay' && finalDecision === 'stay' ? decision : '' }
     }
 
+    // Curl drag completion
+    if (st.mode === 'curl') {
+      const dir = st.coverDir
+      const commit = (dir === 'next' && finalDecision === 'next') || (dir === 'prev' && finalDecision === 'prev')
+      const curP = this.curl.currentState?.p ?? (dir === 'next' ? 0 : 1)
+      const targetP = dir === 'next' ? (commit ? 1 : 0) : (commit ? 0 : 1)
+      const remainPx = Math.abs(targetP - curP) * spreadW
+      const dur = computeSnapDuration({ remainPx, spreadWidth: spreadW, velocityPxPerMs: st.vx, baseMs: 310 })
+      if (commit) {
+        ctrl.currentPage += dir === 'next' ? 1 : -1
+        ctrl.updatePageIndicator()
+      }
+      this.activeAnim = { type: 'curl' }
+      this.curl.animate({
+        fromP: curP,
+        toP: targetP,
+        durationMs: dur,
+        onComplete: () => {
+          this.activeAnim = null
+          this.commitTrackAndHideCover(ctrl.currentPage, spreadW)
+        },
+      })
+      return { decision: finalDecision, hitEdge: '' }
+    }
+
     // Cover drag completion
     const dir = st.coverDir
     const commit = (dir === 'next' && finalDecision === 'next') || (dir === 'prev' && finalDecision === 'prev')
@@ -548,7 +629,7 @@ export function bindViewportInteractions(ctrl) {
         gesture.mode = 'swipe'
         if (ctrl.barsVisible) { ctrl.barsVisible = false; ctrl.renderChrome() }
         if (ctrl.trackEl) ctrl.trackEl.classList.add('dragging')
-        ctrl.turnEngine.beginDrag(gesture.spreadW)
+        ctrl.turnEngine.beginDrag(gesture.spreadW, gesture.y)
       } else { gesture.mode = 'other'; return }
     }
     if (gesture.mode === 'swipe') {

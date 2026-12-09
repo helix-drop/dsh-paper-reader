@@ -148,11 +148,14 @@ const DEBUG_INJECT_SCRIPT = `
         const track = document.querySelector('[data-role="track"]');
         const coverLayer = document.querySelector('[data-role="cover-layer"]');
         const coverSheet = document.querySelector('[data-role="cover-sheet"]');
+        const curlLayer = document.querySelector('[data-role="curl-layer"]');
+        const curlFlap = document.querySelector('[data-role="curl-flap-mask"]');
         const trackX = track ? new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 : null;
         const sheetX = coverSheet ? new DOMMatrixReadOnly(getComputedStyle(coverSheet).transform).m41 : null;
-        const coverActive = Boolean(coverLayer && coverLayer.classList.contains('active'));
+        const coverActive = Boolean((coverLayer && coverLayer.classList.contains('active')) || (curlLayer && curlLayer.classList.contains('active')));
+        const curlFlapW = curlFlap ? Math.round(parseFloat(curlFlap.style.width || '0') * 10) / 10 : 0;
         const trackTrans = track ? getComputedStyle(track).transitionDuration : '';
-        rec.frames.push({ t: Math.round(now), trackX: trackX == null ? null : Math.round(trackX * 10) / 10, sheetX: sheetX == null ? null : Math.round(sheetX * 10) / 10, coverActive, trackTrans });
+        rec.frames.push({ t: Math.round(now), trackX: trackX == null ? null : Math.round(trackX * 10) / 10, sheetX: sheetX == null ? null : Math.round(sheetX * 10) / 10, coverActive, curlFlapW, trackTrans });
         if (now < durationMs) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);

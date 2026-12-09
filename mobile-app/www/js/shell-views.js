@@ -62,7 +62,7 @@ export function renderSettingsView(state, { appVersion, currentSyncCardHtml, isE
   const tapMode = s.tapZoneMode || 'ergonomic'
   const curTheme = s.theme || 'paper'
   const curFont = s.fontFamily || 'serif'
-  const activeTurn = s.pageMode === 'scroll' ? 'scroll' : (isEink ? 'none' : (s.pageTransition || 'cover'))
+  const activeTurn = s.pageMode === 'scroll' ? 'scroll' : (isEink ? 'none' : (s.pageTransition || 'curl'))
   const sec = state.settingsSection || 'conn'
 
   const connHtml = renderConnectionCardHtml(s, {
@@ -108,11 +108,12 @@ export function renderSettingsView(state, { appVersion, currentSyncCardHtml, isE
       </div>
       <div class="wr-field">翻页动效
         <div class="wr-segGroup" style="width:100%;display:flex;">
-          ${isEink ? '' : `<button type="button" class="wr-segBtn ${activeTurn === 'cover' ? 'active' : ''}" style="flex:1;" data-set-turn="cover">覆盖</button>`}
-          ${isEink ? '' : `<button type="button" class="wr-segBtn ${activeTurn === 'slide' ? 'active' : ''}" style="flex:1;" data-set-turn="slide">平移</button>`}
-          ${isEink ? '' : `<button type="button" class="wr-segBtn ${activeTurn === 'fade' ? 'active' : ''}" style="flex:1;" data-set-turn="fade">淡入</button>`}
-          <button type="button" class="wr-segBtn ${activeTurn === 'none' ? 'active' : ''}" style="flex:1;" data-set-turn="none">瞬切</button>
-          <button type="button" class="wr-segBtn ${activeTurn === 'scroll' ? 'active' : ''}" style="flex:1;" data-set-turn="scroll">滚动</button>
+          ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'curl' ? 'active' : ''}" style="flex:1;" data-set-turn="curl">仿真</button>`}
+          ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'cover' ? 'active' : ''}" style="flex:1;" data-set-turn="cover">覆盖</button>`}
+          ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'slide' ? 'active' : ''}" style="flex:1;" data-set-turn="slide">平移</button>`}
+          ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'fade' ? 'active' : ''}" style="flex:1;" data-set-turn="fade">淡入</button>`}
+          <button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'none' ? 'active' : ''}" style="flex:1;" data-set-turn="none">瞬切</button>
+          <button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'scroll' ? 'active' : ''}" style="flex:1;" data-set-turn="scroll">滚动</button>
         </div>
       </div>
       <div class="wr-field">分栏

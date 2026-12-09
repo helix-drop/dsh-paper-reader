@@ -286,6 +286,28 @@ export class ReaderController {
                 <div class="wr-coverShadow"></div>
               </div>
             </div>
+            <div class="wr-curlLayer" data-role="curl-layer" aria-hidden="true">
+              <div class="wr-curlUnderShadow" data-role="curl-under-shadow"></div>
+              <div class="wr-curlFrontMask" data-role="curl-front-mask">
+                <div class="wr-curlFrontInner" data-role="curl-front-inner">
+                  <div class="wr-coverViewport">
+                    <div class="wr-columns wr-coverColumns" data-role="curl-front-columns"></div>
+                  </div>
+                </div>
+                <div class="wr-curlFrontCrease" data-role="curl-front-crease"></div>
+              </div>
+              <div class="wr-curlFlapMask" data-role="curl-flap-mask">
+                <div class="wr-curlFlapEdgeShadow" data-role="curl-flap-edge-shadow"></div>
+                <div class="wr-curlFlapClip">
+                  <div class="wr-curlBackInner" data-role="curl-back-inner">
+                    <div class="wr-coverViewport">
+                      <div class="wr-columns wr-coverColumns wr-curlBackColumns" data-role="curl-back-columns"></div>
+                    </div>
+                  </div>
+                  <div class="wr-curlFlapShade" data-role="curl-flap-shade"></div>
+                </div>
+              </div>
+            </div>
           `}
         </div>
         <div data-role="page-turn-bar"></div>
