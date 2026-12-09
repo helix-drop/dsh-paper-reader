@@ -1,0 +1,585 @@
+/* --- WeRead Cover Page-Turn Layer --- */
+.wr-coverLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.wr-coverLayer.active {
+  visibility: visible;
+  opacity: 1;
+}
+
+.wr-coverDim {
+  position: absolute;
+  inset: 0;
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.wr-coverSheet {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  overflow: visible;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+.wr-coverViewport {
+  width: 100%;
+  height: 100%;
+  padding: 12px 0 14px;
+  overflow: hidden;
+}
+
+.wr-coverSheet.two-col-spread::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 50%;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.wr-coverColumns {
+  height: 100%;
+  will-change: transform;
+}
+
+.wr-coverShadow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -24px;
+  width: 24px;
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.22) 0%,
+    rgba(0, 0, 0, 0.10) 35%,
+    rgba(0, 0, 0, 0.03) 70%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+body[data-theme="dark"] .wr-coverShadow,
+body[data-theme="night"] .wr-coverShadow {
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.52) 0%,
+    rgba(0, 0, 0, 0.24) 40%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* --- Smooth Reader Chrome & Sheet Transitions --- */
+.wr-chromeLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.wr-chromeLayer .wr-overlayTop,
+.wr-chromeLayer .wr-overlayBottom {
+  pointer-events: auto;
+  transition: transform 0.21s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
+.wr-chromeLayer:not(.is-open) .wr-overlayTop {
+  transform: translate3d(0, -100%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wr-chromeLayer:not(.is-open) .wr-overlayBottom {
+  transform: translate3d(0, 100%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wr-chromeLayer.is-open .wr-overlayTop,
+.wr-chromeLayer.is-open .wr-overlayBottom {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.wr-sheetBackdrop {
+  transition: background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.wr-sheetBackdrop:not(.is-open) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wr-sheetBackdrop .wr-sheet {
+  transition: transform 0.23s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.wr-sheetBackdrop:not(.is-open) .wr-sheet {
+  transform: translate3d(0, 100%, 0);
+}
+
+.wr-sheetBackdrop.dock-side:not(.is-open) .wr-sheet {
+  transform: translate3d(100%, 0, 0);
+}
+
+.wr-sheetBackdrop.is-open .wr-sheet {
+  transform: translate3d(0, 0, 0);
+}
+
+/* --- Unified Icon Buttons & Shell Navigation --- */
+.wr-chromeIconBtn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.wr-chromeIconBtn:active {
+  background: var(--surface-alt);
+}
+
+.wr-topDot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 1.5px solid var(--surface);
+}
+
+.wr-topDot.error {
+  background: #dc2626;
+}
+
+@keyframes wr-spin {
+  to { transform: rotate(360deg); }
+}
+
+.wr-syncIconBtn.is-spinning svg {
+  animation: wr-spin 1.1s linear infinite;
+}
+
+.wr-tabBtn {
+  padding: 7px 4px 6px;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.wr-tabIconWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wr-tabIconWrap .wr-cloudNavDot {
+  position: absolute;
+  top: -2px;
+  right: -5px;
+  margin: 0;
+}
+
+/* --- Sleek Search Box & Streamlined Shelf --- */
+.wr-searchBox {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.wr-searchLead {
+  position: absolute;
+  left: 12px;
+  color: var(--fg-muted);
+  display: inline-flex;
+  pointer-events: none;
+}
+
+.wr-searchInput {
+  padding-left: 36px !important;
+  border-radius: 999px !important;
+  background: var(--surface) !important;
+}
+
+.wr-heroCompact {
+  padding: 10px 12px;
+  gap: 12px;
+}
+
+.wr-heroCompact .wr-bookCover {
+  width: 54px;
+  height: 76px;
+}
+
+.wr-heroCompact .wr-bookCover.is-generated {
+  width: 54px;
+  height: 76px;
+  padding: 5px 5px 4px 7px;
+}
+
+.wr-heroArrow {
+  color: var(--fg-muted);
+  display: inline-flex;
+}
+
+.wr-cardCacheBtn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-muted);
+  border-radius: 999px;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wr-cardCacheBtn.is-cached {
+  border-color: transparent;
+  background: var(--surface-alt);
+  color: var(--accent);
+}
+
+.wr-cardFoot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.wr-cardPct {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wr-empty {
+  text-align: center;
+  color: var(--fg-muted);
+  font-size: 13px;
+  padding: 36px 16px;
+}
+
+.wr-noteDocTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  margin-bottom: 6px;
+}
+
+/* --- Sync & Offline Sheet --- */
+.wr-syncSheetStats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wr-statBox {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.wr-statVal {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.wr-statLbl {
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+
+/* --- Reader Top Bar & Dock Refinements --- */
+.wr-overlayTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-overlayActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.wr-segPill {
+  border-radius: 999px;
+}
+
+.wr-segPill .wr-segBtn {
+  padding: 5px 11px;
+}
+
+.wr-scrubHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.wr-scrubChap {
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.wr-scrubMeta {
+  color: var(--fg-muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.wr-chapStepBtn {
+  padding: 6px 11px;
+  font-size: 12px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.wr-cleanRange {
+  accent-color: var(--accent);
+}
+
+.wr-mutedIcon {
+  color: var(--fg-muted);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.wr-actionChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wr-actionChip.active {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+
+.wr-subBackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 10px 4px 6px;
+  font-size: 12px;
+  border-radius: 999px;
+}
+
+.wr-rowLabel {
+  font-size: 12px;
+  color: var(--fg-muted);
+  flex-shrink: 0;
+  min-width: 28px;
+}
+
+.wr-keyChipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.wr-keyChip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* --- Dual-Column Spread Header & Hanwang N10 Ergonomic Turn Bar --- */
+.wr-miniLeft {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 58%;
+}
+
+.wr-miniRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 48%;
+}
+
+.wr-spreadChapter {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-pageTurnBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+}
+
+.wr-pageTurnBtn.wr-ptMajor {
+  flex: 2.2;
+}
+
+.wr-pageTurnBtn.wr-ptTool {
+  flex: 0 0 44px;
+  padding: 0;
+}
+
+/* --- E-Ink Anti-Ghosting Full-Refresh Overlay --- */
+.wr-einkFlashOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 99;
+  pointer-events: none;
+}
+
+.wr-einkFlashOverlay.is-black {
+  background: #000000;
+}
+
+.wr-einkFlashOverlay.is-white {
+  background: #ffffff;
+}
+
+/* --- E-Ink Dedicated High-Contrast & Large Hit Targets --- */
+body[data-eink="true"] .wr-coverLayer,
+body[data-theme="eink"] .wr-coverLayer {
+  display: none !important;
+}
+
+body[data-eink="true"] .wr-chromeLayer:not(.is-open) .wr-overlayTop,
+body[data-theme="eink"] .wr-chromeLayer:not(.is-open) .wr-overlayTop,
+body[data-eink="true"] .wr-chromeLayer:not(.is-open) .wr-overlayBottom,
+body[data-theme="eink"] .wr-chromeLayer:not(.is-open) .wr-overlayBottom {
+  display: none;
+}
+
+body[data-eink="true"] .wr-card,
+body[data-theme="eink"] .wr-card,
+body[data-eink="true"] .wr-bookCardWithCover,
+body[data-theme="eink"] .wr-bookCardWithCover,
+body[data-eink="true"] .wr-heroContinue,
+body[data-theme="eink"] .wr-heroContinue,
+body[data-eink="true"] .wr-input,
+body[data-theme="eink"] .wr-input,
+body[data-eink="true"] .wr-btnGhost,
+body[data-theme="eink"] .wr-btnGhost,
+body[data-eink="true"] .wr-segGroup,
+body[data-theme="eink"] .wr-segGroup,
+body[data-eink="true"] .wr-pill,
+body[data-theme="eink"] .wr-pill,
+body[data-eink="true"] .wr-fontCard,
+body[data-theme="eink"] .wr-fontCard,
+body[data-eink="true"] .wr-statBox,
+body[data-theme="eink"] .wr-statBox,
+body[data-eink="true"] .wr-pageTurnBtn,
+body[data-theme="eink"] .wr-pageTurnBtn {
+  border-width: 1.5px;
+  border-color: #000000;
+}
+
+body[data-eink="true"] .wr-btnPrimary,
+body[data-theme="eink"] .wr-btnPrimary,
+body[data-eink="true"] .wr-btnGhost,
+body[data-theme="eink"] .wr-btnGhost,
+body[data-eink="true"] .wr-segBtn,
+body[data-theme="eink"] .wr-segBtn,
+body[data-eink="true"] .wr-pageTurnBtn,
+body[data-theme="eink"] .wr-pageTurnBtn {
+  min-height: 40px;
+}
+
+body[data-eink="true"] .wr-einkPager button,
+body[data-theme="eink"] .wr-einkPager button {
+  min-height: 44px;
+  padding: 8px 18px;
+  font-weight: 700;
+}
+
+body[data-eink="true"] .wr-tabBtn.active,
+body[data-theme="eink"] .wr-tabBtn.active,
+body[data-eink="true"] .wr-dockBtn.active,
+body[data-theme="eink"] .wr-dockBtn.active {
+  background: #000000;
+  color: #ffffff;
+  border-radius: 0;
+}
+
+body[data-eink="true"] .wr-fontCard.active,
+body[data-theme="eink"] .wr-fontCard.active,
+body[data-eink="true"] .wr-tocItem.active,
+body[data-theme="eink"] .wr-tocItem.active,
+body[data-eink="true"] .wr-cardCacheBtn.is-cached,
+body[data-theme="eink"] .wr-cardCacheBtn.is-cached {
+  background: #000000;
+  color: #ffffff;
+  border-color: #000000;
+}
+
+body[data-eink="true"] .wr-chromeIconBtn,
+body[data-theme="eink"] .wr-chromeIconBtn {
+  width: 40px;
+  height: 40px;
+  border: 1px solid #000000;
+}

@@ -1,4 +1,5 @@
 @import './themes-and-shelf.css';
+@import './animations-and-eink.css';
 
 /* --- Reader Workspace (WeRead style) --- */
 .wr-reader {

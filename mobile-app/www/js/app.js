@@ -1,17 +1,19 @@
-import { escapeHtml, WEREAD_THEMES, WEREAD_FONTS, resolveFontStack, renderBookCoverHtml as renderEditorialCoverHtml, renderLibrarySearchSectionHtml, renderSyncStatusCardHtml } from './reading-core.js'
+import { escapeHtml, WEREAD_THEMES, renderBookCoverHtml as renderEditorialCoverHtml, renderLibrarySearchSectionHtml, renderSyncStatusCardHtml } from './reading-core.js'
 import { offlineDb } from './offline-db.js'
 import { readerApi } from './api.js'
 import { nativeBridge } from './native-bridge.js'
 import { startPipelineNoticeWatch } from './pipeline-notices.js'
 import { ReaderController } from './reader-controller.js'
-import { renderConnectionCardHtml, bindConnectionCard } from './connection-panel.js'
+import { bindConnectionCard } from './connection-panel.js'
 import { CloudSessionsPanel } from './cloud-sessions.js'
+import { renderNotesView, renderSettingsView, renderSyncSheetHtml } from './shell-views.js'
+import { svgIcon } from './ui-icons.js'
 
 const appEl = document.getElementById('app')
 
-const APP_VERSION = '0.2.0'
+const APP_VERSION = '0.3.0'
 const state = {
-  tab: 'shelf', // shelf | notes | settings
+  tab: 'shelf', // shelf | notes | cloud | settings
   settings: null,
   library: { documents: [], folders: [], meta: {} },
   progress: {},
@@ -24,6 +26,10 @@ const state = {
   selectedFolder: 'all',
   noteSearch: '',
   noteDocFilter: '',
+  notesPage: 0,
+  notesTotalPages: 1,
+  settingsSection: 'conn',
+  syncSheetOpen: false,
   syncing: false,
   syncProgressText: '',
   syncProgress: null,
@@ -40,6 +46,10 @@ const state = {
   shelfTotalPages: 1,
   toastMsg: '',
   toastTimer: null,
+}
+
+function isEinkMode() {
+  return state.settings?.deviceMode === 'eink' || state.settings?.theme === 'eink'
 }
 
 function abortCovers() {
@@ -65,22 +75,22 @@ function currentSyncCardHtml(showActions = true) {
 function bindSyncCardActions(root = appEl) {
   root?.querySelectorAll('[data-act="cancel-sync"]').forEach(b => { b.onclick = () => state.syncAbortController?.abort() })
   root?.querySelectorAll('[data-act="sync-now"]').forEach(b => { b.onclick = () => performSync(false) })
-  root?.querySelectorAll('[data-act="goto-settings"]').forEach(b => { b.onclick = () => { state.tab = 'settings'; render() } })
+  root?.querySelectorAll('[data-act="goto-settings"]').forEach(b => { b.onclick = () => { state.syncSheetOpen = false; state.tab = 'settings'; render() } })
 }
 
 function renderStatusBanners() {
   let syncEl = document.getElementById('wr-sync-bar')
-  if (!state.syncing || !state.syncProgressText || state.reader) {
+  if (!state.syncing || !state.syncProgressText || state.reader || state.syncSheetOpen) {
     syncEl?.remove()
   } else {
     if (!syncEl) {
       syncEl = document.createElement('div'); syncEl.id = 'wr-sync-bar'; syncEl.className = 'wr-syncFloatBar'; document.body.appendChild(syncEl)
     }
-    syncEl.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">↻ ${escapeHtml(state.syncProgressText)}</span><button type="button" class="wr-btnGhost" data-act="cancel-sync" style="padding:4px 10px;font-size:12px;flex-shrink:0;">取消</button>`
+    syncEl.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(state.syncProgressText)}</span><button type="button" class="wr-btnGhost" data-act="cancel-sync" style="padding:4px 10px;font-size:12px;flex-shrink:0;">取消</button>`
     syncEl.querySelector('[data-act="cancel-sync"]').onclick = () => state.syncAbortController?.abort()
   }
   appEl.querySelectorAll('[data-role="sync-card-host"]').forEach(host => {
-    host.innerHTML = currentSyncCardHtml(state.tab !== 'settings'); bindSyncCardActions(host)
+    host.innerHTML = currentSyncCardHtml(false); bindSyncCardActions(host)
   })
 
   let openEl = document.getElementById('wr-opening-banner')
@@ -93,7 +103,7 @@ function renderStatusBanners() {
       openEl.className = 'wr-syncFloatBar'
       document.body.appendChild(openEl)
     }
-    openEl.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">正在下载正文：${escapeHtml(state.openingTitle)}...</span><button type="button" class="wr-btnGhost" data-act="cancel-open" style="padding:4px 10px;font-size:12px;flex-shrink:0;">取消</button>`
+    openEl.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">正在加载：${escapeHtml(state.openingTitle)}</span><button type="button" class="wr-btnGhost" data-act="cancel-open" style="padding:4px 10px;font-size:12px;flex-shrink:0;">取消</button>`
     openEl.querySelector('[data-act="cancel-open"]').onclick = () => {
       state.openAbortController?.abort()
     }
@@ -107,7 +117,7 @@ function showToast(msg) {
   state.toastTimer = setTimeout(() => {
     state.toastMsg = ''
     renderToast()
-  }, 2600)
+  }, 2400)
 }
 
 function renderToast() {
@@ -173,7 +183,7 @@ async function performSync(silent = false, options = {}) {
   const includePdfs = options.includePdfs !== undefined ? Boolean(options.includePdfs) : Boolean(state.settings?.syncIncludePdfs)
   const ctrl = new AbortController()
   state.syncAbortController = ctrl; state.syncing = true
-  state.syncProgress = { phase: 'start', phaseLabel: includePdfs ? '准备下载所有 MD 与原 PDF' : '正在连接云端同步书目与正文', pct: 3 }
+  state.syncProgress = { phase: 'start', phaseLabel: includePdfs ? '下载 MD 与 PDF' : '同步书库', pct: 3 }
   state.syncProgressText = state.syncProgress.phaseLabel
   render()
   try {
@@ -183,7 +193,7 @@ async function performSync(silent = false, options = {}) {
       onProgress: p => {
         state.syncProgress = p
         const frac = p.total > 0 ? ` ${p.done}/${p.total}` : ''
-        state.syncProgressText = `${p.phaseLabel || '同步中'}${frac}${p.title ? `：${p.title}` : ''}`
+        state.syncProgressText = `${p.phaseLabel || '同步中'}${frac}${p.title ? ` · ${p.title}` : ''}`
         if (p.phase === 'books' && p.done - lastCountRefresh >= 4) {
           lastCountRefresh = p.done
           void offlineDb.listCachedBookIds().then(ids => { state.cachedIds = ids })
@@ -203,19 +213,19 @@ async function performSync(silent = false, options = {}) {
     }
     state.syncStatus = summary; await offlineDb.saveSyncStatus(summary)
     if (ctrl.signal.aborted) {
-      showToast('已取消剩余下载（已完成部分已离线保存）')
+      showToast('已取消')
     } else if (!silent) {
       const notes = [
-        res.addedBooks ? `新增 ${res.addedBooks}` : '',
+        res.addedBooks ? `+${res.addedBooks}` : '',
         res.renamedBooks ? `改名 ${res.renamedBooks}` : '',
         res.syncedBooks ? `更新 ${res.syncedBooks}` : '',
         includePdfs && res.syncedPdfs ? `PDF +${res.syncedPdfs}` : '',
         res.failedBooks || res.failedPdfs ? `失败 ${(res.failedBooks || 0) + (res.failedPdfs || 0)}` : '',
       ].filter(Boolean)
-      showToast(notes.length ? `同步完成（${notes.join('，')}）` : `已同步全部 ${summary.totalDocs} 篇正文（均已是最新）`)
+      showToast(notes.length ? `同步完成（${notes.join('，')}）` : '已是最新')
     }
   } catch (err) {
-    const msg = ctrl.signal.aborted ? '已手动取消同步' : (err.message || '同步失败，当前显示离线缓存')
+    const msg = ctrl.signal.aborted ? '已取消' : (err.message || '同步失败')
     const errSummary = { ...(state.syncStatus || {}), at: Date.now(), ok: false, aborted: ctrl.signal.aborted, error: msg }
     state.syncStatus = errSummary; await offlineDb.saveSyncStatus(errSummary).catch(() => {})
     if (!ctrl.signal.aborted && !silent) showToast(msg)
@@ -228,6 +238,7 @@ async function performSync(silent = false, options = {}) {
 
 async function openBook(taskId, blockId = '', view = '', searchQuery = '') {
   if (!taskId || state.openingId === taskId) return
+  state.syncSheetOpen = false
   state.openAbortController?.abort()
   abortCovers()
 
@@ -239,7 +250,7 @@ async function openBook(taskId, blockId = '', view = '', searchQuery = '') {
 
   const waitTimer = setTimeout(() => {
     if (state.openingId === taskId && !ctrl.signal.aborted) {
-      state.openingTitle = doc?.name || '文献正文'
+      state.openingTitle = doc?.name || '文献'
       renderStatusBanners()
     }
   }, 150)
@@ -275,10 +286,10 @@ async function openBook(taskId, blockId = '', view = '', searchQuery = '') {
       },
     })
     await state.reader.mount()
-    if (res.offlineFallback) showToast('离线模式打开')
+    if (res.offlineFallback) showToast('离线打开')
   } catch (err) {
     if (!err?.cancelled && !ctrl.signal.aborted) {
-      showToast(err.message || '无法打开该文献')
+      showToast(err.message || '打开失败')
     }
   } finally {
     clearTimeout(waitTimer)
@@ -359,7 +370,10 @@ async function hydrateShelfCovers() {
 function renderShelf() {
   return `
     <div class="wr-searchRow">
-      <input type="search" class="wr-input" placeholder="全库搜索书名、作者或正文（原文/译文）..." value="${escapeHtml(state.searchQuery)}" data-act="search-shelf" />
+      <div class="wr-searchBox">
+        <span class="wr-searchLead">${svgIcon('search', 16)}</span>
+        <input type="search" class="wr-input wr-searchInput" placeholder="搜索书名、作者或正文" value="${escapeHtml(state.searchQuery)}" data-act="search-shelf" />
+      </div>
     </div>
     <div id="wr-shelf-results">${renderShelfBody()}</div>
   `
@@ -390,7 +404,7 @@ function renderShelfBody() {
 
   const folders = state.library.folders ?? []
   const kindLabel = { book: '整书', paper: '论文', chapter: '章节', collection: '合集' }
-  const isEink = state.settings?.deviceMode === 'eink' || state.settings?.theme === 'eink'
+  const isEink = isEinkMode()
   const shelfLayout = state.settings?.shelfLayout || 'list'
   const pageSize = shelfLayout === 'grid'
     ? (window.innerWidth >= 980 ? 12 : 9)
@@ -399,50 +413,36 @@ function renderShelfBody() {
   state.shelfPage = Math.max(0, Math.min(state.shelfTotalPages - 1, state.shelfPage))
   const visibleDocs = isEink ? docs.slice(state.shelfPage * pageSize, (state.shelfPage + 1) * pageSize) : docs
 
-  // Find most recently read book for the top "Continue Reading" hero banner
   const recentDoc = !state.searchQuery.trim() && state.selectedFolder === 'all' && state.shelfPage === 0
     ? docs.find(d => (progressForDoc(d)?.percent || 0) > 0)
     : null
   const recentProg = recentDoc ? progressForDoc(recentDoc) : null
-
   const allDocs = state.library.documents ?? []
-  const mdMissing = allDocs.filter(d => !state.cachedIds.has(d.id)).length
-  const pdfDocsCount = allDocs.filter(d => d.hasPdf !== false).length
-  const pdfCachedCount = allDocs.filter(d => d.hasPdf !== false && state.cachedPdfIds.has(d.id)).length
-
   const searching = Boolean(state.searchQuery.trim())
+
   return `
-    ${recentDoc ? `
-      <div class="wr-heroContinue" data-open-book="${escapeHtml(recentDoc.id)}">
-        ${renderBookCoverHtml(recentDoc, isEink)}
-        <div class="wr-heroBody">
-          <span class="wr-heroTag">最近阅读 · 读至 ${recentProg?.percent || 0}%${recentProg?.pageIndex ? `（第 ${recentProg.pageIndex} 页）` : ''}</span>
-          <h3 class="wr-heroTitle">${escapeHtml(recentDoc.name)}</h3>
-          <div class="wr-heroMeta">${escapeHtml([recentDoc.author, recentDoc.titleSource].filter(Boolean).join(' · ') || '双语精读文献')}</div>
-          <div>
-            <button type="button" class="wr-btnPrimary" data-read-book="${escapeHtml(recentDoc.id)}" style="padding:5px 14px;font-size:12px;">继续阅读 ›</button>
-          </div>
-        </div>
-      </div>
-    ` : ''}
     ${!searching ? `<div class="wr-pillRow">
       <button type="button" class="wr-pill ${state.selectedFolder === 'all' ? 'active' : ''}" data-folder="all">全部 (${allDocs.length})</button>
       <button type="button" class="wr-pill ${state.selectedFolder === 'uncategorized' ? 'active' : ''}" data-folder="uncategorized">未归类</button>
       ${folders.map(f => `<button type="button" class="wr-pill ${state.selectedFolder === f.id ? 'active' : ''}" data-folder="${escapeHtml(f.id)}">${escapeHtml(f.name)}</button>`).join('')}
-    </div>
-    ${allDocs.length ? `
-      <div class="wr-bulkDownloadRow">
-        <button type="button" class="wr-btnGhost wr-bulkBtn" data-act="dl-all-md" ${state.syncing ? 'disabled' : ''}>↓ 下载所有 MD 文件${mdMissing > 0 ? `（缺 ${mdMissing}）` : '（已全）'}</button>
-        <button type="button" class="wr-btnGhost wr-bulkBtn" data-act="dl-all-files" ${state.syncing ? 'disabled' : ''}>↓ 下载所有文件${pdfDocsCount > 0 ? `（含 PDF ${pdfCachedCount}/${pdfDocsCount}）` : ''}</button>
-        ${state.syncing && state.syncAbortController ? '<button type="button" class="wr-btnGhost wr-bulkBtn" data-act="cancel-sync">取消下载</button>' : ''}
+    </div>` : ''}
+    ${recentDoc ? `
+      <div class="wr-heroContinue wr-heroCompact" data-open-book="${escapeHtml(recentDoc.id)}">
+        ${renderBookCoverHtml(recentDoc, isEink)}
+        <div class="wr-heroBody">
+          <div class="wr-barRow" style="gap:6px;">
+            <span class="wr-heroTag">最近 · ${recentProg?.percent || 0}%</span>
+            <span class="wr-heroArrow">${svgIcon('next', 16)}</span>
+          </div>
+          <h3 class="wr-heroTitle">${escapeHtml(recentDoc.name)}</h3>
+          ${recentDoc.author || recentDoc.titleSource ? `<div class="wr-heroMeta">${escapeHtml([recentDoc.author, recentDoc.titleSource].filter(Boolean).join(' · '))}</div>` : ''}
+          <div class="wr-progressTrack"><div class="wr-progressFill" style="width:${recentProg?.percent || 0}%"></div></div>
+        </div>
       </div>
     ` : ''}
-    <div data-role="sync-card-host">${currentSyncCardHtml(true)}</div>` : ''}
     <div id="wr-lib-search-host">${renderLibrarySearchSectionHtml(state.libSearch, state.searchQuery, docs)}</div>
     ${searching ? '' : !visibleDocs.length ? `
-      <div class="wr-card" style="text-align:center;color:var(--fg-muted);">
-        <p style="margin:12px 0;">${state.library.documents?.length ? '没有匹配的文献' : '书架为空，请先在「设置」配置轻量云服务器并点击同步。'}</p>
-      </div>
+      <div class="wr-empty">暂无文献</div>
     ` : shelfLayout === 'grid' ? `
       <div class="wr-bookGrid">
         ${visibleDocs.map(d => {
@@ -453,7 +453,7 @@ function renderShelfBody() {
             <div class="wr-gridBookItem" data-open-book="${escapeHtml(d.id)}">
               ${renderBookCoverHtml(d, isEink, isCached ? '离线' : '')}
               <h4 class="wr-gridBookName">${escapeHtml(d.name)}</h4>
-              <span class="wr-gridBookProg">${pct > 0 ? `已读 ${pct}%` : '未读'}</span>
+              <span class="wr-gridBookProg">${pct > 0 ? `${pct}%` : '未读'}</span>
             </div>
           `
         }).join('')}
@@ -471,19 +471,17 @@ function renderShelfBody() {
               ${renderBookCoverHtml(d, isEink)}
               <div class="wr-bookCardMain">
                 <div class="wr-bookTop">
-                  <div style="min-width:0;">
+                  <div style="min-width:0;flex:1;">
                     <h3 class="wr-bookTitle">${escapeHtml(d.name)}</h3>
                     <div class="wr-bookMeta">${escapeHtml([d.author, d.titleSource, kindLabel[d.kind] || d.kind].filter(Boolean).join(' · '))}</div>
                   </div>
-                  <span class="wr-badge ${isCached ? 'offline' : ''}" style="flex-shrink:0;">${isCached ? (hasPdfCached ? 'MD+PDF' : '已离线') : '云端'}</span>
+                  <button type="button" class="wr-cardCacheBtn ${isCached ? 'is-cached' : ''}" data-dl-book="${escapeHtml(d.id)}" title="${isCached ? '更新离线' : '缓存离线'}">
+                    ${busy ? '...' : isCached ? (hasPdfCached ? 'MD+PDF' : '离线') : svgIcon('download', 15)}
+                  </button>
                 </div>
-                <div class="wr-progressTrack"><div class="wr-progressFill" style="width:${pct}%"></div></div>
-                <div class="wr-bookActions">
-                  <span style="font-size:12px;color:var(--fg-muted);">${pct > 0 ? `已读 ${pct}%${prog?.pageIndex ? ` · 第 ${prog.pageIndex} 页` : ''}` : '未读'}</span>
-                  <div style="display:flex;gap:6px;">
-                    <button type="button" class="wr-btnGhost" data-dl-book="${escapeHtml(d.id)}" style="padding:5px 10px;font-size:12px;">${busy ? '下载中...' : isCached ? '更新离线' : '缓存离线'}</button>
-                    <button type="button" class="wr-btnPrimary" data-read-book="${escapeHtml(d.id)}" style="padding:5px 12px;font-size:12px;">${pct > 0 ? '继续阅读' : '开始阅读'}</button>
-                  </div>
+                <div class="wr-cardFoot">
+                  <div class="wr-progressTrack" style="flex:1;"><div class="wr-progressFill" style="width:${pct}%"></div></div>
+                  <span class="wr-cardPct">${pct > 0 ? `${pct}%` : '未读'}</span>
                 </div>
               </div>
             </div>
@@ -493,179 +491,61 @@ function renderShelfBody() {
     `}
     ${searching || !isEink || state.shelfTotalPages <= 1 ? '' : `
       <div class="wr-einkPager" style="margin-top:12px;">
-        <button type="button" class="wr-btnGhost" data-shelf-page="prev" ${state.shelfPage <= 0 ? 'disabled' : ''}>‹ 上一页</button>
-        <span style="font-size:12px;color:var(--fg-muted);">书架 第 ${state.shelfPage + 1} / ${state.shelfTotalPages} 页</span>
-        <button type="button" class="wr-btnGhost" data-shelf-page="next" ${state.shelfPage >= state.shelfTotalPages - 1 ? 'disabled' : ''}>下一页 ›</button>
+        <button type="button" class="wr-btnGhost" data-shelf-page="prev" ${state.shelfPage <= 0 ? 'disabled' : ''}>上一页</button>
+        <span style="font-size:12px;color:var(--fg-muted);">${state.shelfPage + 1} / ${state.shelfTotalPages}</span>
+        <button type="button" class="wr-btnGhost" data-shelf-page="next" ${state.shelfPage >= state.shelfTotalPages - 1 ? 'disabled' : ''}>下一页</button>
       </div>
     `}
-  `
-}
-
-function renderNotes() {
-  const docsMap = new Map()
-  for (const b of state.bookmarks) {
-    if (b.documentId && !docsMap.has(b.documentId)) {
-      docsMap.set(b.documentId, b.document?.title || b.documentId)
-    }
-  }
-  const shown = state.bookmarks.filter(b => {
-    if (state.noteDocFilter && b.documentId !== state.noteDocFilter) return false
-    if (!state.noteSearch.trim()) return true
-    const hay = [b.quote, b.comment, ...(b.tags ?? []), b.document?.title].join(' ').toLowerCase()
-    return hay.includes(state.noteSearch.trim().toLowerCase())
-  })
-
-  return `
-    <div class="wr-searchRow">
-      <input type="search" class="wr-input" placeholder="搜索划线摘录、想法或标签..." value="${escapeHtml(state.noteSearch)}" data-act="search-notes" />
-    </div>
-    <div style="margin-bottom:10px;">
-      <select class="wr-input" data-act="filter-note-doc">
-        <option value="">全部书籍（${state.bookmarks.length}）</option>
-        ${[...docsMap.entries()].map(([id, title]) => `<option value="${escapeHtml(id)}" ${state.noteDocFilter === id ? 'selected' : ''}>${escapeHtml(title)}</option>`).join('')}
-      </select>
-    </div>
-    ${!shown.length ? '<div class="wr-card" style="text-align:center;color:var(--fg-muted);">暂无书签或想法</div>' : shown.map(b => `
-      <div class="wr-card">
-        <div style="font-size:12px;color:var(--fg-muted);margin-bottom:6px;">${escapeHtml(b.document?.title || '')}</div>
-        <blockquote class="wr-quoteBox" style="margin-bottom:8px;">${escapeHtml(b.quote)}</blockquote>
-        ${b.comment ? `<p style="margin:0 0 8px;font-size:14px;line-height:1.55;">${escapeHtml(b.comment)}</p>` : ''}
-        <div class="wr-barRow">
-          <span style="font-size:11px;color:var(--fg-muted);">${escapeHtml((b.tags ?? []).join(' · '))}</span>
-          <div style="display:flex;gap:6px;">
-            <button type="button" class="wr-btnGhost" data-jump-note="${escapeHtml(b.id)}" style="padding:4px 10px;font-size:12px;">回看原文</button>
-            <button type="button" class="wr-btnGhost" data-del-note="${escapeHtml(b.id)}" style="padding:4px 10px;font-size:12px;">删除</button>
-          </div>
-        </div>
-      </div>
-    `).join('')}
-  `
-}
-
-function renderSettings() {
-  const s = state.settings
-  const colMode = s.columnLayout || 'auto'
-  const biMode = s.bilingualLayout || 'auto'
-  const tapMode = s.tapZoneMode || 'ergonomic'
-  const curTheme = s.theme || 'paper'
-  const curFont = s.fontFamily || 'serif'
-  return `
-    ${renderConnectionCardHtml(s, {
-      syncing: state.syncing,
-      syncAbortActive: Boolean(state.syncAbortController),
-      syncStatusCardHtml: currentSyncCardHtml(false),
-    })}
-
-    <div class="wr-card">
-      <h3 class="wr-cardTitle">阅读主题背景与字体预览</h3>
-      <div class="wr-field">背景主题（阅读页底部「背景」菜单可随时切换）
-        <div class="wr-swatchScroll" style="margin-top:6px;">
-          ${WEREAD_THEMES.map(t => `
-            <button type="button" class="wr-swatchItem ${curTheme === t.id ? 'active' : ''}" data-set-theme="${t.id}">
-              <span class="wr-swatchCircle" style="background:${t.swatch};color:${t.fg};border-color:${curTheme === t.id ? 'var(--accent)' : t.border};">${curTheme === t.id ? '✓' : (t.id === 'eink' ? '墨' : '')}</span>
-              <span>${escapeHtml(t.label)}</span>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-      <div class="wr-field" style="margin-bottom:0;">默认阅读字体（阅读页底部「Aa」菜单可精细调节字重/间距）
-        <div class="wr-fontGrid" style="margin-top:6px;">
-          ${WEREAD_FONTS.map(f => `
-            <button type="button" class="wr-fontCard ${curFont === f.id ? 'active' : ''}" data-set-font="${f.id}">
-              <span class="wr-fontCardTitle" style="font-family:${escapeHtml(f.stack)};">${escapeHtml(f.label)}</span>
-              <span class="wr-fontCardSub">${escapeHtml(f.sub)}</span>
-            </button>
-          `).join('')}
-        </div>
-      </div>
-    </div>
-
-    <div class="wr-card">
-      <h3 class="wr-cardTitle">终端形态与屏幕优化预设</h3>
-      <div class="wr-segGroup" style="width:100%;margin-bottom:8px;flex-wrap:wrap;">
-        <button type="button" class="wr-segBtn ${s.deviceMode === 'phone' ? 'active' : ''}" style="flex:1;" data-devmode="phone">安卓手机竖屏</button>
-        <button type="button" class="wr-segBtn ${s.deviceMode === 'eink' && tapMode !== 'keysOnly' ? 'active' : ''}" style="flex:1;" data-devmode="eink">汉王墨水屏 (触控+按键)</button>
-        <button type="button" class="wr-segBtn ${s.deviceMode === 'eink' && tapMode === 'keysOnly' ? 'active' : ''}" style="flex:1;" data-devmode="eink-stylus">汉王 N10 (电磁笔+侧键)</button>
-      </div>
-      <p style="margin:0 0 10px;font-size:12px;color:var(--fg-muted);line-height:1.5;">
-        • <b>安卓手机竖屏</b>：20:9 单栏沉浸、上下叠排双语、屏幕下半中区单手拇指下翻、底部抽屉交互。<br/>
-        • <b>汉王墨水屏宽屏</b>：纯黑白零动画防残影、宽屏自动双栏对开/左右并排双语对照、右侧无闪烁停靠栏、书架与目录零滚动分页。<br/>
-        • <b>汉王 N10 电磁笔专享</b>：开启手写笔防误触翻页（仅侧键与底部显式翻页栏翻页，防止电磁笔悬停划线时误翻页）。
-      </p>
-      <div class="wr-field">分栏版式
-        <div class="wr-segGroup">
-          <button type="button" class="wr-segBtn ${colMode === 'auto' ? 'active' : ''}" data-set-col="auto">自动(宽屏双栏)</button>
-          <button type="button" class="wr-segBtn ${colMode === 'single' ? 'active' : ''}" data-set-col="single">单栏适宽</button>
-          <button type="button" class="wr-segBtn ${colMode === 'double' ? 'active' : ''}" data-set-col="double">双栏对开</button>
-        </div>
-      </div>
-      <div class="wr-field">双语对照排版
-        <div class="wr-segGroup">
-          <button type="button" class="wr-segBtn ${biMode === 'auto' ? 'active' : ''}" data-set-bi="auto">自动(手机上下/宽屏左右)</button>
-          <button type="button" class="wr-segBtn ${biMode === 'stacked' ? 'active' : ''}" data-set-bi="stacked">上下叠排</button>
-          <button type="button" class="wr-segBtn ${biMode === 'parallel' ? 'active' : ''}" data-set-bi="parallel">左右并排</button>
-        </div>
-      </div>
-      <div class="wr-field" style="margin-bottom:0;">点击翻页热区
-        <div class="wr-segGroup" style="flex-wrap:wrap;">
-          <button type="button" class="wr-segBtn ${tapMode === 'ergonomic' ? 'active' : ''}" data-set-tap="ergonomic">单手拇指</button>
-          <button type="button" class="wr-segBtn ${tapMode === 'classic' ? 'active' : ''}" data-set-tap="classic">经典三区</button>
-          <button type="button" class="wr-segBtn ${tapMode === 'bottomNext' ? 'active' : ''}" data-set-tap="bottomNext">下半屏下翻</button>
-          <button type="button" class="wr-segBtn ${tapMode === 'keysOnly' ? 'active' : ''}" data-set-tap="keysOnly">笔防误触(按键翻页)</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="wr-card">
-      <h3 class="wr-cardTitle">物理翻页键 / 汉王 9 键侧键适配</h3>
-      <p style="margin:0 0 8px;font-size:12px;color:var(--fg-muted);">
-        已内置音量键、PageUp/PageDown 及汉王方向键 (DPAD 19/20/21/22)。<br/>
-        当前上一页按键：${escapeHtml(s.prevKeys.join(', '))}<br/>
-        当前下一页按键：${escapeHtml(s.nextKeys.join(', '))}
-      </p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="wr-btnGhost" data-capture="prev">${state.keyCaptureTarget === 'prev' ? '请按下实体上一页键...' : '录制上一页按键'}</button>
-        <button type="button" class="wr-btnGhost" data-capture="next">${state.keyCaptureTarget === 'next' ? '请按下实体下一页键...' : '录制下一页按键'}</button>
-      </div>
-    </div>
-
-    <p style="margin:8px 0 16px;text-align:center;font-size:12px;color:var(--fg-muted);">
-      DSH 双语精读 客户端 v${escapeHtml(APP_VERSION)}
-    </p>
   `
 }
 
 function render() {
   renderStatusBanners()
   if (state.reader) return
+  const isEink = isEinkMode()
   const bodyHtml = state.tab === 'notes'
-    ? renderNotes()
+    ? renderNotesView(state, isEink)
     : state.tab === 'cloud'
       ? cloudPanel.renderHtml()
       : state.tab === 'settings'
-        ? renderSettings()
+        ? renderSettingsView(state, { appVersion: APP_VERSION, currentSyncCardHtml, isEink })
         : renderShelf()
   const shelfLayout = state.settings?.shelfLayout || 'list'
+  const syncAlert = state.syncing || state.outboxCount > 0 || (state.syncStatus && state.syncStatus.ok === false)
+  const syncDotCls = state.syncing ? 'running' : state.syncStatus?.ok === false ? 'error' : state.outboxCount > 0 ? 'running' : ''
 
   appEl.innerHTML = `
     <div class="wr-shell">
       <header class="wr-topbar">
-        <span class="wr-brand">DSH 双语精读</span>
-        <div style="display:flex;align-items:center;gap:8px;">
-          ${state.outboxCount > 0 ? `<span class="wr-badge">待传 ${state.outboxCount}</span>` : ''}
+        <span class="wr-brand">DSH</span>
+        <div style="display:flex;align-items:center;gap:6px;">
           ${state.tab === 'shelf' ? `
-            <button type="button" class="wr-iconBtn" data-act="toggle-shelf-layout">${shelfLayout === 'grid' ? '☰ 列表' : '⊞ 宫格'}</button>
+            <button type="button" class="wr-chromeIconBtn" data-act="toggle-shelf-layout" title="${shelfLayout === 'grid' ? '列表' : '宫格'}">
+              ${svgIcon(shelfLayout === 'grid' ? 'list' : 'grid', 19)}
+            </button>
           ` : ''}
-          <button type="button" class="wr-iconBtn" data-act="top-sync">${state.syncing ? '同步中...' : '↻ 同步'}</button>
+          <button type="button" class="wr-chromeIconBtn wr-syncIconBtn ${state.syncing ? 'is-spinning' : ''}" data-act="open-sync-sheet" title="同步与离线">
+            ${svgIcon('sync', 19)}
+            ${syncAlert ? `<span class="wr-topDot ${syncDotCls}"></span>` : ''}
+          </button>
         </div>
       </header>
       <main class="wr-main">${bodyHtml}</main>
       <nav class="wr-tabbar">
-        <button type="button" class="wr-tabBtn ${state.tab === 'shelf' ? 'active' : ''}" data-tab="shelf">书架</button>
-        <button type="button" class="wr-tabBtn ${state.tab === 'notes' ? 'active' : ''}" data-tab="notes">笔记</button>
-        <button type="button" class="wr-tabBtn ${state.tab === 'cloud' ? 'active' : ''}" data-tab="cloud">云端${cloudPanel.activeCount > 0 ? '<span class="wr-cloudNavDot"></span>' : ''}</button>
-        <button type="button" class="wr-tabBtn ${state.tab === 'settings' ? 'active' : ''}" data-tab="settings">设置</button>
+        <button type="button" class="wr-tabBtn ${state.tab === 'shelf' ? 'active' : ''}" data-tab="shelf">
+          ${svgIcon('shelf', 20)}<span>书架</span>
+        </button>
+        <button type="button" class="wr-tabBtn ${state.tab === 'notes' ? 'active' : ''}" data-tab="notes">
+          ${svgIcon('notes', 20)}<span>笔记</span>
+        </button>
+        <button type="button" class="wr-tabBtn ${state.tab === 'cloud' ? 'active' : ''}" data-tab="cloud">
+          <span class="wr-tabIconWrap">${svgIcon('cloud', 20)}${cloudPanel.activeCount > 0 ? '<span class="wr-cloudNavDot"></span>' : ''}</span><span>云端</span>
+        </button>
+        <button type="button" class="wr-tabBtn ${state.tab === 'settings' ? 'active' : ''}" data-tab="settings">
+          ${svgIcon('settings', 20)}<span>设置</span>
+        </button>
       </nav>
+      ${renderSyncSheetHtml(state, { currentSyncCardHtml, isEink })}
     </div>
   `
 
@@ -679,7 +559,21 @@ function render() {
     }
   })
 
-  appEl.querySelector('[data-act="top-sync"]').onclick = () => performSync(false)
+  appEl.querySelector('[data-act="open-sync-sheet"]')?.addEventListener('click', () => {
+    state.syncSheetOpen = true
+    render()
+  })
+  appEl.querySelector('[data-act="close-sync-sheet"]')?.addEventListener('click', () => {
+    state.syncSheetOpen = false
+    render()
+  })
+  appEl.querySelector('[data-sync-backdrop="1"]')?.addEventListener('click', e => {
+    if (e.target === e.currentTarget) {
+      state.syncSheetOpen = false
+      render()
+    }
+  })
+
   const layoutBtn = appEl.querySelector('[data-act="toggle-shelf-layout"]')
   if (layoutBtn) {
     layoutBtn.onclick = async () => {
@@ -699,6 +593,7 @@ function render() {
     })
     bindSyncCardActions(appEl)
   }
+  bindDownloadActions()
 
   if (state.tab === 'shelf') {
     const bindSearchHits = root => {
@@ -738,19 +633,17 @@ function render() {
       }, 140)
     }
     const bindShelfBody = () => {
-      bindDownloadActions()
       const root = document.getElementById('wr-shelf-results') || appEl
       root.querySelectorAll('[data-folder]').forEach(btn => { btn.onclick = () => { state.selectedFolder = btn.dataset.folder; state.shelfPage = 0; render() } })
       root.querySelector('[data-shelf-page="prev"]')?.addEventListener('click', () => { if (state.shelfPage > 0) { state.shelfPage--; render() } })
       root.querySelector('[data-shelf-page="next"]')?.addEventListener('click', () => { if (state.shelfPage < state.shelfTotalPages - 1) { state.shelfPage++; render() } })
-      root.querySelectorAll('[data-read-book]').forEach(btn => { btn.onclick = e => { e.stopPropagation(); openBook(btn.dataset.readBook) } })
       root.querySelectorAll('[data-dl-book]').forEach(btn => {
         btn.onclick = async e => {
           e.stopPropagation(); const id = btn.dataset.dlBook; state.downloadingId = id; render()
           try {
             const res = await readerApi.downloadBookOffline(state.settings, id); state.cachedIds.add(id)
-            showToast(`已缓存离线（含 ${res.assetsCount} 张插图）`)
-          } catch (err) { showToast(err.message || '离线下载失败') } finally { state.downloadingId = ''; render() }
+            showToast(`已离线（${res.assetsCount} 图）`)
+          } catch (err) { showToast(err.message || '下载失败') } finally { state.downloadingId = ''; render() }
         }
       })
       bindSearchHits(root); hydrateShelfCovers()
@@ -765,15 +658,17 @@ function render() {
     }
   } else if (state.tab === 'notes') {
     const ns = appEl.querySelector('[data-act="search-notes"]')
-    if (ns) ns.oninput = () => { state.noteSearch = ns.value; render() }
+    if (ns) ns.oninput = () => { state.noteSearch = ns.value; state.notesPage = 0; render() }
     const nd = appEl.querySelector('[data-act="filter-note-doc"]')
-    if (nd) nd.onchange = () => { state.noteDocFilter = nd.value; render() }
+    if (nd) nd.onchange = () => { state.noteDocFilter = nd.value; state.notesPage = 0; render() }
+    appEl.querySelector('[data-notes-page="prev"]')?.addEventListener('click', () => { if (state.notesPage > 0) { state.notesPage--; render() } })
+    appEl.querySelector('[data-notes-page="next"]')?.addEventListener('click', () => { if (state.notesPage < state.notesTotalPages - 1) { state.notesPage++; render() } })
     appEl.querySelectorAll('[data-jump-note]').forEach(btn => {
       btn.onclick = () => {
         const mark = state.bookmarks.find(b => b.id === btn.dataset.jumpNote)
         if (!mark) return
         const taskId = mark.source?.id || state.library.documents?.find(d => d.documentId === mark.documentId)?.id
-        if (!taskId) return showToast('未找到对应书籍')
+        if (!taskId) return showToast('未找到书籍')
         openBook(taskId, mark.selector?.startBlockId || '', mark.selector?.view || 'translation')
       }
     })
@@ -783,7 +678,7 @@ function render() {
         await readerApi.postBookmarkAction(state.settings, { remove: id })
         state.bookmarks = state.bookmarks.filter(b => b.id !== id)
         await offlineDb.saveBookmarks(state.bookmarks)
-        showToast('已删除书签')
+        showToast('已删除')
         render()
       }
     })
@@ -798,6 +693,9 @@ function render() {
       showToast,
       render,
       bindDownloadActions,
+    })
+    appEl.querySelectorAll('[data-settings-sec]').forEach(btn => {
+      btn.onclick = () => { state.settingsSection = btn.dataset.settingsSec; render() }
     })
     appEl.querySelectorAll('[data-set-theme]').forEach(btn => {
       btn.onclick = async () => {
@@ -815,12 +713,20 @@ function render() {
         render()
       }
     })
+    appEl.querySelectorAll('[data-set-turn]').forEach(btn => {
+      btn.onclick = async () => {
+        const m = btn.dataset.setTurn
+        if (m === 'scroll') await updateSettings({ pageMode: 'scroll' })
+        else await updateSettings({ pageMode: 'paginated', pageTransition: m })
+        render()
+      }
+    })
     appEl.querySelectorAll('[data-devmode]').forEach(btn => {
       btn.onclick = async () => {
         const presets = {
-          'eink-stylus': [{ deviceMode: 'eink', theme: 'eink', fontWeight: 500, tapZoneMode: 'keysOnly', showPageTurnBar: true }, '已启用汉王 N10 电磁笔+侧键专享模式'],
-          eink: [{ deviceMode: 'eink', theme: 'eink', fontWeight: 500, tapZoneMode: 'classic', showPageTurnBar: false }, '已启用汉王墨水屏模式'],
-          phone: [{ deviceMode: 'phone', theme: 'paper', tapZoneMode: 'ergonomic', showPageTurnBar: false }, '已切换为安卓手机竖屏模式'],
+          'eink-stylus': [{ deviceMode: 'eink', theme: 'eink', fontWeight: 500, tapZoneMode: 'keysOnly', showPageTurnBar: true }, 'N10 笔控'],
+          eink: [{ deviceMode: 'eink', theme: 'eink', fontWeight: 500, tapZoneMode: 'classic', showPageTurnBar: false }, '墨水屏'],
+          phone: [{ deviceMode: 'phone', theme: 'paper', pageTransition: 'cover', tapZoneMode: 'ergonomic', showPageTurnBar: false }, '手机'],
         }
         const [patch, msg] = presets[btn.dataset.devmode] || presets.phone
         await updateSettings({ ...patch, columnLayout: 'auto', bilingualLayout: 'auto' })
@@ -860,8 +766,20 @@ async function handleCapturedKey(codeOrName) {
   }
   state.keyCaptureTarget = null
   await nativeBridge.stopKeyCapture()
-  showToast(`已绑定按键: ${codeOrName}`)
+  showToast(`已绑定 ${codeOrName}`)
   render()
+}
+
+function stepShellPage(dir) {
+  if (state.reader) return false
+  if (state.tab === 'shelf') {
+    if (dir === 'prev' && state.shelfPage > 0) { state.shelfPage--; render(); return true }
+    if (dir === 'next' && state.shelfPage < state.shelfTotalPages - 1) { state.shelfPage++; render(); return true }
+  } else if (state.tab === 'notes') {
+    if (dir === 'prev' && state.notesPage > 0) { state.notesPage--; render(); return true }
+    if (dir === 'next' && state.notesPage < state.notesTotalPages - 1) { state.notesPage++; render(); return true }
+  }
+  return false
 }
 
 window.addEventListener('keydown', e => {
@@ -870,18 +788,11 @@ window.addEventListener('keydown', e => {
     void handleCapturedKey(e.key || e.keyCode)
     return
   }
-  if (!state.reader && state.tab === 'shelf' && state.settings) {
+  if (!state.reader && state.settings) {
     const isPrev = state.settings.prevKeys?.includes(e.key) || state.settings.prevKeys?.includes(e.keyCode)
     const isNext = state.settings.nextKeys?.includes(e.key) || state.settings.nextKeys?.includes(e.keyCode)
-    if (isPrev && state.shelfPage > 0) {
-      e.preventDefault()
-      state.shelfPage--
-      render()
-    } else if (isNext && state.shelfPage < state.shelfTotalPages - 1) {
-      e.preventDefault()
-      state.shelfPage++
-      render()
-    }
+    if (isPrev && stepShellPage('prev')) e.preventDefault()
+    else if (isNext && stepShellPage('next')) e.preventDefault()
   }
 })
 
@@ -892,13 +803,9 @@ window.addEventListener('reader:key-captured', e => {
 })
 
 window.addEventListener('reader:physical-key', e => {
-  if (state.reader || state.tab !== 'shelf') return
-  if (e.detail?.direction === 'prev' && state.shelfPage > 0) {
-    state.shelfPage--
-    render()
-  } else if (e.detail?.direction === 'next' && state.shelfPage < state.shelfTotalPages - 1) {
-    state.shelfPage++
-    render()
+  if (state.reader) return
+  if (e.detail?.direction === 'prev' || e.detail?.direction === 'next') {
+    stepShellPage(e.detail.direction)
   }
 })
 
@@ -909,6 +816,7 @@ window.addEventListener('online', () => {
 let lastBackExitAt = 0
 nativeBridge.setBackHandler(() => {
   if (state.reader) return state.reader.handleBack()
+  if (state.syncSheetOpen) { state.syncSheetOpen = false; render(); return true }
   if (state.openingId) { state.openAbortController?.abort(); return true }
   if (state.tab === 'cloud' && cloudPanel.hasOpenDetail()) { cloudPanel.closeDetail(); render(); return true }
   if (state.tab !== 'shelf') { if (state.tab === 'cloud') cloudPanel.stopStream(); state.tab = 'shelf'; render(); return true }
@@ -923,7 +831,7 @@ nativeBridge.setBackHandler(() => {
   const now = Date.now()
   if (now - lastBackExitAt < 1800) return false
   lastBackExitAt = now
-  showToast('再按一次退出应用')
+  showToast('再按一次退出')
   return true
 })
 
@@ -936,11 +844,10 @@ async function bootstrap() {
     notify: payload => nativeBridge.notify(payload),
     ensurePermission: () => nativeBridge.requestNotifications(),
     isNative: () => nativeBridge.isNative(),
-    onUnavailable: () => showToast('通知权限未开启，转写和翻译结果无法推送到这台手机'),
+    onUnavailable: () => {},
   })
   await refreshLocalState()
   render()
-  // Silent background sync if configured or served from sync-server
   if (state.settings.serverUrl || !nativeBridge.isNative()) {
     void performSync(true)
     void cloudPanel.refreshTasks({ silent: true })

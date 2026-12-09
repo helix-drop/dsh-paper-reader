@@ -1270,3 +1270,66 @@ test('vault binding, SQLite root recovery key, 6-digit pairing, rate limit, and 
 
 
 
+
+test('mobile v0.3.0 page-turn physics, cover default migration, and e-ink shell pagination', async () => {
+  const { normalizePageTransition, computeSnapDuration, resolveGestureSwipe } = await import('../mobile-app/www/js/page-turn-engine.js')
+  const { offlineDb, DEFAULT_SETTINGS } = await import('../mobile-app/www/js/offline-db.js')
+  const { renderNotesView, renderSettingsView, renderSyncSheetHtml } = await import('../mobile-app/www/js/shell-views.js')
+  const { svgIcon } = await import('../mobile-app/www/js/ui-icons.js')
+
+  assert.equal(DEFAULT_SETTINGS.pageTransition, 'cover')
+  assert.equal(normalizePageTransition('cover', false), 'cover')
+  assert.equal(normalizePageTransition('slide', false), 'slide')
+  assert.equal(normalizePageTransition('fade', false), 'fade')
+  assert.equal(normalizePageTransition('cover', true), 'none')
+  assert.equal(normalizePageTransition('unknown', false), 'cover')
+
+  const fastMs = computeSnapDuration({ remainPx: 260, spreadWidth: 390, velocityPxPerMs: 1.4 })
+  const slowMs = computeSnapDuration({ remainPx: 260, spreadWidth: 390, velocityPxPerMs: 0.05 })
+  assert.ok(fastMs < slowMs && fastMs >= 135 && slowMs <= 290)
+
+  assert.equal(resolveGestureSwipe({ dx: -30, dy: 4, dt: 120, vx: -0.6, spreadWidth: 390 }), 'next')
+  assert.equal(resolveGestureSwipe({ dx: 95, dy: 6, dt: 500, vx: 0.1, spreadWidth: 390 }), 'prev')
+  assert.equal(resolveGestureSwipe({ dx: -20, dy: 40, dt: 150, vx: -0.2, spreadWidth: 390 }), 'stay')
+  assert.equal(resolveGestureSwipe({ dx: -12, dy: 2, dt: 400, vx: -0.05, spreadWidth: 390 }), 'stay')
+
+  const restoreDb = installMemoryIndexedDb()
+  const prevWin = globalThis.window
+  globalThis.window = { innerWidth: 768 }
+  try {
+    await offlineDb.saveSettings({ pageTransition: 'slide', uiVersion: 0, deviceMode: 'phone', theme: 'paper' })
+    const migrated = await offlineDb.getSettings()
+    assert.equal(migrated.pageTransition, 'cover')
+    assert.equal(migrated.uiVersion, 3)
+
+    await offlineDb.saveSettings({ pageTransition: 'slide' })
+    const preserved = await offlineDb.getSettings()
+    assert.equal(preserved.pageTransition, 'slide')
+
+    const bookmarks = Array.from({ length: 14 }, (_, i) => ({
+      id: `b-${i}`,
+      documentId: 'doc-1',
+      quote: `摘录 ${i}`,
+      document: { title: '测试书' },
+    }))
+    const noteState = { bookmarks, noteSearch: '', noteDocFilter: '', notesPage: 0, notesTotalPages: 1 }
+    const notesEinkHtml = renderNotesView(noteState, true)
+    assert.equal(noteState.notesTotalPages, 3)
+    assert.ok(notesEinkHtml.includes('data-notes-page="next"') && notesEinkHtml.includes('1 / 3'))
+
+    const settingsState = { settings: migrated, settingsSection: 'device', syncing: false, syncAbortController: null, keyCaptureTarget: null }
+    const settingsEinkHtml = renderSettingsView(settingsState, { appVersion: '0.3.0', currentSyncCardHtml: () => '', isEink: true })
+    assert.ok(settingsEinkHtml.includes('data-settings-sec="device"') && settingsEinkHtml.includes('DSH v0.3.0'))
+    assert.ok(!settingsEinkHtml.includes('。'))
+
+    const syncHtml = renderSyncSheetHtml(
+      { syncSheetOpen: true, library: { documents: [{ id: '1', hasPdf: true }] }, cachedIds: new Set(['1']), cachedPdfIds: new Set(), outboxCount: 0, syncing: false },
+      { currentSyncCardHtml: () => '<div>ok</div>', isEink: false }
+    )
+    assert.ok(syncHtml.includes('同步与离线') && syncHtml.includes('data-act="dl-all-md"'))
+    assert.ok(svgIcon('shelf', 20).includes('<svg'))
+  } finally {
+    globalThis.window = prevWin
+    restoreDb()
+  }
+})

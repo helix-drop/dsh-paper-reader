@@ -389,10 +389,10 @@ export function resolveTapZoneAction({ xRatio, yRatio, tapZoneMode = 'ergonomic'
 
 export function renderTapZonePreviewHtml(tapZoneMode = 'ergonomic') {
   const map = {
-    ergonomic: ['左/上中 34% · 上一页', '中央 · 呼出菜单', '右/下中 34% · 下一页'],
-    classic: ['左 1/3 · 上一页', '中 1/3 · 呼出菜单', '右 1/3 · 下一页'],
-    bottomNext: ['顶部/左上 · 上一页', '中上 · 呼出菜单', '右/下半屏 · 下一页'],
-    keysOnly: ['侧栏禁用防误触', '正中 · 呼出菜单', '侧栏禁用防误触'],
+    ergonomic: ['上一页', '菜单', '下一页'],
+    classic: ['上一页', '菜单', '下一页'],
+    bottomNext: ['上一页', '菜单', '下一页'],
+    keysOnly: ['禁用', '菜单', '禁用'],
   }
   const [l, m, r] = map[tapZoneMode] || map.ergonomic
   return `
@@ -860,9 +860,9 @@ export function renderSyncStatusCardHtml({
       <div class="wr-barRow" style="gap:8px;">
         <span class="wr-syncDot idle"></span>
         <span style="font-size:12px;color:var(--fg-muted);flex:1;">
-          ${serverConfigured ? '尚未同步（点击右上角「↻ 同步」或下方按钮获取云端书库）' : '尚未连接云服务器（点击进入「设置」填地址与密钥）'}
+          ${serverConfigured ? '未同步' : '未连接'}
         </span>
-        ${showActions ? `<button type="button" class="wr-btnGhost" data-act="${serverConfigured ? 'sync-now' : 'goto-settings'}" style="padding:4px 10px;font-size:12px;flex-shrink:0;">${serverConfigured ? '立即同步' : '去设置'}</button>` : ''}
+        ${showActions ? `<button type="button" class="wr-btnGhost" data-act="${serverConfigured ? 'sync-now' : 'goto-settings'}" style="padding:4px 10px;font-size:12px;flex-shrink:0;">${serverConfigured ? '同步' : '去设置'}</button>` : ''}
       </div>
     </div>
   `

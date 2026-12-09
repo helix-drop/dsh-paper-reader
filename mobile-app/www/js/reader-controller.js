@@ -1,13 +1,14 @@
 import {
   buildFootnoteIndex, computeViewportLayout, escapeHtml, footnoteDisplayNumbers,
   renderBlockBodyHtml, renderBlockCommentsBubbleHtml, resolveFontStack, resolveFootnote,
-  resolveSwipeDecision, resolveTapZoneAction,
 } from './reading-core.js'
 import { readerApi } from './api.js'
 import { offlineDb } from './offline-db.js'
 import { nativeBridge } from './native-bridge.js'
 import { renderReaderChrome, renderSelectionCapsule } from './reader-menus.js'
 import { renderReaderSheet } from './reader-sheets.js'
+import { PageTurnEngine, bindViewportInteractions } from './page-turn-engine.js'
+import { svgIcon } from './ui-icons.js'
 
 function nowClock() {
   const d = new Date()
@@ -64,6 +65,7 @@ export class ReaderController {
     this.lastSwipeAt = 0
     this.lastSelectionDismissAt = 0
     this.lastChapterJump = null
+    this.turnEngine = new PageTurnEngine(this)
   }
 
   async mount() {
@@ -95,6 +97,7 @@ export class ReaderController {
 
   destroy() {
     this.destroyed = true
+    this.turnEngine?.destroy()
     clearTimeout(this.saveTimer)
     clearTimeout(this.selectionTimer)
     clearTimeout(this.resizeTimer)
@@ -242,19 +245,48 @@ export class ReaderController {
     if (this.trackEl) this.trackEl.classList.toggle('no-anim', s.pageTransition === 'none' || s.theme === 'eink' || s.deviceMode === 'eink')
   }
 
+  triggerEinkRefresh() {
+    const readerEl = this.root.querySelector('[data-role="reader"]')
+    if (!readerEl) return
+    readerEl.querySelector('.wr-einkFlashOverlay')?.remove()
+    const el = document.createElement('div')
+    el.className = 'wr-einkFlashOverlay is-black'
+    readerEl.appendChild(el)
+    setTimeout(() => {
+      el.classList.remove('is-black')
+      el.classList.add('is-white')
+      setTimeout(() => el.remove(), 70)
+    }, 65)
+  }
+
   render() {
     this.applyTypographyVars()
+    const isScroll = this.settings.pageMode === 'scroll'
     this.root.innerHTML = `
       <div class="wr-reader" data-role="reader">
         <div class="wr-brightnessDimmer"></div>
         <div class="wr-readerMiniTop" data-role="mini-top">
-          <span data-role="chapter-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:75%">${escapeHtml(this.reading.title || '')}</span>
-          <span data-role="view-badge">${this.viewMode === 'bilingual' ? '双语' : this.viewMode === 'original' ? '原文' : '译文'}</span>
+          <span class="wr-miniLeft" data-role="mini-top-left">${escapeHtml(this.reading.title || '')}</span>
+          <span class="wr-miniRight" data-role="mini-top-right">
+            <span data-role="spread-chapter" class="wr-spreadChapter"></span>
+            <span data-role="view-badge">${this.viewMode === 'bilingual' ? '双语' : this.viewMode === 'original' ? '原文' : '译文'}</span>
+          </span>
         </div>
-        <div class="wr-readerViewport ${this.settings.pageMode === 'scroll' ? 'scroll-mode' : ''}" data-role="viewport">
+        <div class="wr-readerViewport ${isScroll ? 'scroll-mode' : ''}" data-role="viewport">
           <div class="wr-pagesTrack ${this.settings.pageTransition === 'none' ? 'no-anim' : ''}" data-role="track">
-            <div class="${this.settings.pageMode === 'scroll' ? 'wr-scrollFlow' : 'wr-columns'}" data-role="columns"></div>
+            <div class="${isScroll ? 'wr-scrollFlow' : 'wr-columns'}" data-role="columns"></div>
           </div>
+          ${isScroll ? '' : `
+            <div class="wr-coverLayer" data-role="cover-layer" aria-hidden="true">
+              <div class="wr-coverDim" data-role="cover-dim"></div>
+              <div class="wr-coverSheet" data-role="cover-sheet">
+                <div class="wr-coverViewport">
+                  <div class="wr-columns wr-coverColumns" data-role="cover-columns"></div>
+                </div>
+                <div class="wr-coverShadow"></div>
+              </div>
+            </div>
+          `}
         </div>
         <div data-role="page-turn-bar"></div>
         <div class="wr-readerMiniBottom" data-role="mini-bottom">
@@ -270,6 +302,7 @@ export class ReaderController {
     this.viewportEl = this.root.querySelector('[data-role="viewport"]')
     this.trackEl = this.root.querySelector('[data-role="track"]')
     this.columnsEl = this.root.querySelector('[data-role="columns"]')
+    this.turnEngine.attach(this.viewportEl)
 
     this.bindReaderInteractions()
     this.renderPageTurnBar()
@@ -285,13 +318,15 @@ export class ReaderController {
       host.innerHTML = ''
       return
     }
+    const isEink = this.settings.theme === 'eink' || this.settings.deviceMode === 'eink'
     host.innerHTML = `
       <div class="wr-pageTurnBar">
-        <button type="button" class="wr-pageTurnBtn" data-pt="prev">‹ 上一页</button>
-        <button type="button" class="wr-pageTurnBtn" data-pt="toc">目录</button>
-        <button type="button" class="wr-pageTurnBtn" data-pt="drawer">本段对照</button>
-        <button type="button" class="wr-pageTurnBtn" data-pt="menu">菜单设置</button>
-        <button type="button" class="wr-pageTurnBtn" data-pt="next">下一页 ›</button>
+        <button type="button" class="wr-pageTurnBtn wr-ptMajor" data-pt="prev">${svgIcon('back', 16)}<span>上一页</span></button>
+        <button type="button" class="wr-pageTurnBtn wr-ptTool" data-pt="toc" title="目录">${svgIcon('toc', 16)}</button>
+        <button type="button" class="wr-pageTurnBtn wr-ptTool" data-pt="drawer" title="对照">${svgIcon('compare', 16)}</button>
+        ${isEink ? `<button type="button" class="wr-pageTurnBtn wr-ptTool" data-pt="refresh" title="清残影">${svgIcon('einkRefresh', 16)}</button>` : ''}
+        <button type="button" class="wr-pageTurnBtn wr-ptTool" data-pt="menu" title="菜单">${svgIcon('menu', 16)}</button>
+        <button type="button" class="wr-pageTurnBtn wr-ptMajor" data-pt="next"><span>下一页</span>${svgIcon('next', 16)}</button>
       </div>
     `
     host.querySelector('[data-pt="prev"]').onclick = () => this.prevPage()
@@ -306,6 +341,7 @@ export class ReaderController {
       const id = this.currentTopBlockId() || this.visibleBlocks()[0]?.id
       if (id) this.openBilingualDrawer(id)
     }
+    host.querySelector('[data-pt="refresh"]')?.addEventListener('click', () => this.triggerEinkRefresh())
     host.querySelector('[data-pt="menu"]').onclick = () => {
       this.barsVisible = !this.barsVisible
       this.renderChrome()
@@ -387,6 +423,7 @@ export class ReaderController {
       .join('')
 
     this.columnsEl.innerHTML = html
+    this.turnEngine.markMirrorDirty()
     this.hydrateImages()
     requestAnimationFrame(() => this.recomputeLayout(false))
   }
@@ -400,6 +437,7 @@ export class ReaderController {
         .then(url => {
           if (this.destroyed) return
           img.src = url
+          this.turnEngine.syncMirrorImage(ref, url)
           img.onload = () => this.recomputeLayout(true)
         })
         .catch(() => {
@@ -464,16 +502,23 @@ export class ReaderController {
       this.currentPage = Math.max(0, Math.min(this.totalPages - 1, this.currentPage))
     }
 
-    this.applyPageTransform(spreadW)
+    this.turnEngine.finishPending()
+    this.turnEngine.syncMirrorGeometry()
+    this.applyPageTransform(spreadW, true)
   }
 
-  applyPageTransform(spreadW = this.layoutInfo?.spreadWidth || this.viewportEl?.clientWidth || 360) {
+  applyPageTransform(spreadW = this.layoutInfo?.spreadWidth || this.viewportEl?.clientWidth || 360, instant = false) {
     if (!this.trackEl) return
     if (this.viewportEl && this.settings.pageMode !== 'scroll') {
       this.viewportEl.scrollLeft = 0
       this.viewportEl.scrollTop = 0
     }
-    this.trackEl.style.transform = `translate3d(${-this.currentPage * spreadW}px, 0, 0)`
+    if (instant) {
+      this.turnEngine.setTrackImmediate(-this.currentPage * spreadW)
+    } else {
+      this.trackEl.style.transition = ''
+      this.trackEl.style.transform = `translate3d(${-this.currentPage * spreadW}px, 0, 0)`
+    }
     this.updatePageIndicator()
   }
 
@@ -516,22 +561,29 @@ export class ReaderController {
 
   updatePageIndicator() {
     const ind = this.root.querySelector('[data-role="page-indicator"]')
-    const chEl = this.root.querySelector('[data-role="chapter-title"]')
+    const leftEl = this.root.querySelector('[data-role="mini-top-left"]')
+    const spreadChEl = this.root.querySelector('[data-role="spread-chapter"]')
     const badgeEl = this.root.querySelector('[data-role="view-badge"]')
-    if (chEl) chEl.textContent = this.currentChapterLabel()
+    const isTwoCol = this.settings.pageMode === 'paginated' && this.layoutInfo?.colsPerSpread === 2
+    const chapter = this.currentChapterLabel()
+    if (leftEl) leftEl.textContent = isTwoCol ? (this.reading.title || chapter) : chapter
+    if (spreadChEl) {
+      spreadChEl.textContent = isTwoCol && chapter && chapter !== this.reading.title ? chapter : ''
+    }
     if (badgeEl) {
       const viewName = this.viewMode === 'bilingual' ? '双语' : this.viewMode === 'original' ? '原文' : '译文'
-      const spreadSuffix = this.settings.pageMode === 'paginated' && this.layoutInfo?.colsPerSpread === 2 ? ' · 双栏' : ''
-      badgeEl.textContent = `${viewName}${spreadSuffix}`
+      badgeEl.textContent = isTwoCol ? `${viewName} · 双栏` : viewName
     }
     if (!ind) return
     if (this.settings.pageMode === 'scroll') {
       const maxScroll = Math.max(1, (this.viewportEl?.scrollHeight ?? 1) - (this.viewportEl?.clientHeight ?? 0))
       const pct = Math.min(100, Math.max(1, Math.round(((this.viewportEl?.scrollTop ?? 0) / maxScroll) * 100)))
-      ind.textContent = `滚动 · ${pct}%`
+      ind.textContent = `${pct}%`
     } else {
       const pct = Math.min(100, Math.max(1, Math.round(((this.currentPage + 1) / this.totalPages) * 100)))
-      ind.textContent = `第 ${this.currentPage + 1} / ${this.totalPages} 页 · ${pct}%`
+      ind.textContent = isTwoCol
+        ? `第 ${this.currentPage * 2 + 1}–${Math.min(this.totalPages * 2, this.currentPage * 2 + 2)} 面 · ${pct}%`
+        : `${this.currentPage + 1} / ${this.totalPages} · ${pct}%`
     }
   }
 
@@ -543,11 +595,11 @@ export class ReaderController {
       return
     }
     if (this.currentPage > 0) {
-      this.currentPage--
-      this.applyPageTransform()
+      this.turnEngine.turnToPage(this.currentPage - 1, 'prev')
       this.scheduleSaveProgress()
     } else {
-      this.onToast('已是第一页')
+      this.turnEngine.edgeBounce('prev')
+      this.onToast('第一页')
     }
   }
 
@@ -559,11 +611,11 @@ export class ReaderController {
       return
     }
     if (this.currentPage < this.totalPages - 1) {
-      this.currentPage++
-      this.applyPageTransform()
+      this.turnEngine.turnToPage(this.currentPage + 1, 'next')
       this.scheduleSaveProgress()
     } else {
-      this.onToast('已是最后一页')
+      this.turnEngine.edgeBounce('next')
+      this.onToast('最后一页')
     }
   }
 
@@ -654,156 +706,7 @@ export class ReaderController {
   }
 
   bindReaderInteractions() {
-    const vp = this.viewportEl
-    if (!vp) return
-
-    vp.addEventListener(
-      'scroll',
-      () => {
-        if (this.settings.pageMode === 'scroll') {
-          this.updatePageIndicator()
-          this.scheduleSaveProgress()
-        }
-      },
-      { passive: true }
-    )
-
-    let gesture = null
-    const isInteractive = t => Boolean(t?.closest?.('[data-fn-id],[data-drawer-block],button,a,input,textarea,select'))
-    const resetDrag = () => {
-      if (this.trackEl) {
-        this.trackEl.classList.remove('dragging')
-        if (this.settings.pageMode === 'paginated') this.applyPageTransform()
-      }
-    }
-    const startGesture = (x, y, isTouch, pointerType, target) => {
-      if (this.activeSheet || this.selectionInfo || isInteractive(target)) return
-      const sel = window.getSelection()
-      if (sel && !sel.isCollapsed) return
-      if (this.settings.tapZoneMode === 'keysOnly' && pointerType === 'pen') return
-      const spreadW = this.layoutInfo?.spreadWidth || Math.max(240, vp.clientWidth)
-      const noAnim = this.settings.pageTransition === 'none' || this.settings.theme === 'eink' || this.settings.deviceMode === 'eink'
-      gesture = { mode: 'pending', x, y, dx: 0, dy: 0, time: Date.now(), isTouch, spreadW, noAnim }
-    }
-    const moveGesture = (x, y, ev) => {
-      if (!gesture) return
-      const sel = window.getSelection()
-      if (sel && !sel.isCollapsed) { gesture = null; resetDrag(); return }
-      const dx = x - gesture.x, dy = y - gesture.y
-      gesture.dx = dx; gesture.dy = dy
-      if (gesture.mode === 'pending') {
-        if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return
-        if (this.settings.pageMode === 'paginated' && this.settings.tapZoneMode !== 'keysOnly' && Math.abs(dx) > Math.abs(dy) * 1.25) {
-          gesture.mode = 'swipe'
-          if (this.barsVisible) { this.barsVisible = false; this.renderChrome() }
-          if (!gesture.noAnim && this.trackEl) this.trackEl.classList.add('dragging')
-        } else { gesture.mode = 'other'; return }
-      }
-      if (gesture.mode === 'swipe') {
-        if (ev?.cancelable) ev.preventDefault()
-        if (!gesture.noAnim && this.trackEl) {
-          const damp = (this.currentPage === 0 && dx > 0) || (this.currentPage >= this.totalPages - 1 && dx < 0) ? 0.28 : 1
-          this.trackEl.style.transform = `translate3d(${-this.currentPage * gesture.spreadW + dx * damp}px, 0, 0)`
-        }
-      }
-    }
-    const endGesture = (x, y, cancelled) => {
-      const g = gesture; gesture = null
-      if (!g) return
-      const sel = window.getSelection()
-      if (sel && !sel.isCollapsed) { resetDrag(); setTimeout(() => this.inspectSelection(), 60); return }
-      const dx = (x ?? g.x + g.dx) - g.x, dy = (y ?? g.y + g.dy) - g.y, dt = Date.now() - g.time
-      if (this.trackEl) this.trackEl.classList.remove('dragging')
-      if (cancelled || this.settings.pageMode !== 'paginated' || this.settings.tapZoneMode === 'keysOnly') {
-        if (g.mode === 'swipe') this.applyPageTransform(g.spreadW)
-        return
-      }
-      if (g.mode === 'swipe' || (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.2)) {
-        const decision = resolveSwipeDecision({ dx, dy, dt, spreadWidth: g.spreadW })
-        if (decision !== 'stay' || Math.abs(dx) >= 24) this.lastSwipeAt = Date.now()
-        if (decision === 'next') this.nextPage()
-        else if (decision === 'prev') this.prevPage()
-        else this.applyPageTransform(g.spreadW)
-      }
-    }
-
-    vp.addEventListener('touchstart', e => {
-      if (e.touches.length !== 1) { gesture = null; resetDrag(); return }
-      startGesture(e.touches[0].clientX, e.touches[0].clientY, true, 'touch', e.target)
-    }, { passive: true })
-    vp.addEventListener('touchmove', e => {
-      if (gesture?.isTouch && e.touches.length === 1) moveGesture(e.touches[0].clientX, e.touches[0].clientY, e)
-    }, { passive: false })
-    vp.addEventListener('touchend', e => {
-      if (gesture?.isTouch) { const t = e.changedTouches[0]; endGesture(t?.clientX, t?.clientY, false) }
-    }, { passive: true })
-    vp.addEventListener('touchcancel', () => {
-      if (gesture?.isTouch) endGesture(null, null, true)
-    }, { passive: true })
-
-    vp.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'touch' || (e.button && e.button !== 0)) return
-      startGesture(e.clientX, e.clientY, false, e.pointerType, e.target)
-    }, { passive: true })
-    vp.addEventListener('pointermove', e => {
-      if (gesture && !gesture.isTouch && e.pointerType !== 'touch') moveGesture(e.clientX, e.clientY, e)
-    })
-    vp.addEventListener('pointerup', e => {
-      if (gesture && !gesture.isTouch && e.pointerType !== 'touch') endGesture(e.clientX, e.clientY, false)
-    }, { passive: true })
-    vp.addEventListener('pointercancel', e => {
-      if (gesture && !gesture.isTouch && e.pointerType !== 'touch') endGesture(null, null, true)
-    }, { passive: true })
-
-    for (const edgeEl of [this.root.querySelector('[data-role="mini-top"]'), this.root.querySelector('[data-role="mini-bottom"]')]) {
-      if (edgeEl) edgeEl.onclick = () => { if (this.selectionInfo) this.clearSelection(); else { this.barsVisible = !this.barsVisible; this.renderChrome() } }
-    }
-    vp.addEventListener('click', e => {
-      if (Date.now() - this.lastSwipeAt < 280) return
-      const fnBtn = e.target.closest?.('[data-fn-id]')
-      if (fnBtn) {
-        e.stopPropagation()
-        this.openFootnoteSheet(fnBtn.dataset.fnId, fnBtn.dataset.fnView, fnBtn.dataset.fnBlock)
-        return
-      }
-      const drawerBtn = e.target.closest?.('[data-drawer-block]')
-      if (drawerBtn) {
-        e.stopPropagation()
-        this.openBilingualDrawer(drawerBtn.dataset.drawerBlock)
-        return
-      }
-      const noteBtn = e.target.closest?.('[data-note-bubble]')
-      if (noteBtn) { e.stopPropagation(); this.openMarkDetail(noteBtn.dataset.noteBubble); return }
-      const markEl = e.target.closest?.('mark[data-mark-ids]')
-      if (markEl && (!window.getSelection() || window.getSelection().isCollapsed)) { e.stopPropagation(); this.openMarkDetail(markEl.dataset.markIds); return }
-      const sel = window.getSelection()
-      if (sel && !sel.isCollapsed) return
-      if (this.selectionInfo) {
-        this.clearSelection()
-        return
-      }
-      if (Date.now() - this.lastSelectionDismissAt < 320) return
-      if (this.barsVisible) {
-        this.barsVisible = false
-        this.renderChrome()
-        return
-      }
-      const rect = vp.getBoundingClientRect()
-      const xRatio = (e.clientX - rect.left) / Math.max(1, rect.width)
-      const yRatio = (e.clientY - rect.top) / Math.max(1, rect.height)
-      const action = resolveTapZoneAction({
-        xRatio,
-        yRatio,
-        tapZoneMode: this.settings.tapZoneMode || 'ergonomic',
-        isPortraitPhone: Boolean(this.layoutInfo?.isPortraitPhone),
-      })
-      if (action === 'prev') this.prevPage()
-      else if (action === 'next') this.nextPage()
-      else if (action === 'menu') {
-        this.barsVisible = true
-        this.renderChrome()
-      }
-    })
+    bindViewportInteractions(this)
   }
 
   flashTapZoneHint() {
@@ -814,9 +717,9 @@ export class ReaderController {
     const el = document.createElement('div')
     el.className = 'wr-tapHintOverlay'
     const isKeys = mode === 'keysOnly'
-    el.innerHTML = `<div class="wr-tapHintCol">${isKeys ? '防误触禁用' : '‹ 上一页'}</div><div class="wr-tapHintCol mid">中央 · 菜单</div><div class="wr-tapHintCol">${isKeys ? '防误触禁用' : '下一页 ›'}</div>`
+    el.innerHTML = `<div class="wr-tapHintCol">${isKeys ? '禁用' : '上一页'}</div><div class="wr-tapHintCol mid">菜单</div><div class="wr-tapHintCol">${isKeys ? '禁用' : '下一页'}</div>`
     readerEl.appendChild(el)
-    setTimeout(() => el.remove(), 950)
+    setTimeout(() => el.remove(), 900)
   }
 
   inspectSelection() {
@@ -914,8 +817,10 @@ export class ReaderController {
     const altIdx = buildFootnoteIndex(altBlocks, !isTrans && !this.reading.standaloneView)
     const altEntry = this.hasTranslation ? resolveFootnote(altIdx, fnId) : null
 
+    const allIds = [...idx.entries.keys()]
+    const fnPos = allIds.indexOf(entry?.id || fnId)
     this.activeSheet = 'footnote'
-    this.sheetData = { fnId, entry, altEntry, showAlt: false, view, originBlockId }
+    this.sheetData = { fnId, entry, altEntry, showAlt: false, view, originBlockId, allIds, fnPos }
     this.renderSheet()
   }
 

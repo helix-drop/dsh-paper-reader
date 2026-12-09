@@ -1,0 +1,632 @@
+// Hardware-accelerated WeRead-style page-turn animation & physics engine.
+// Supports: 'cover' (WeRead overlay sheet + shadow + subtle under-page parallax),
+// 'slide' (velocity-adaptive smooth slide), 'fade' (soft crossfade), 'none' (instant / e-ink).
+
+import { resolveTapZoneAction } from './reading-core.js'
+
+export const PAGE_TRANSITION_MODES = ['cover', 'slide', 'fade', 'none']
+
+export function normalizePageTransition(mode, isEink = false) {
+  if (isEink) return 'none'
+  return PAGE_TRANSITION_MODES.includes(mode) ? mode : 'cover'
+}
+
+export function computeSnapDuration({ remainPx = 0, spreadWidth = 360, velocityPxPerMs = 0, baseMs = 250 } = {}) {
+  const w = Math.max(240, Number(spreadWidth) || 360)
+  const ratio = Math.max(0.08, Math.min(1, Math.abs(Number(remainPx) || 0) / w))
+  const v = Math.abs(Number(velocityPxPerMs) || 0)
+  if (v > 0.35) {
+    const physicsMs = Math.abs(remainPx) / Math.min(2.6, v * 1.15)
+    return Math.round(Math.max(135, Math.min(240, physicsMs)))
+  }
+  return Math.round(Math.max(150, Math.min(290, baseMs * (0.45 + 0.55 * ratio))))
+}
+
+export function resolveGestureSwipe({ dx = 0, dy = 0, dt = 0, vx = 0, spreadWidth = 360 } = {}) {
+  const absX = Math.abs(Number(dx) || 0)
+  const absY = Math.abs(Number(dy) || 0)
+  const elapsed = Math.max(1, Number(dt) || 1)
+  const width = Math.max(240, Number(spreadWidth) || 360)
+  const speed = Math.abs(Number(vx) || (dx / elapsed))
+  if (absX <= absY * 1.12) return 'stay'
+  const distThreshold = Math.max(38, Math.min(96, Math.round(width * 0.22)))
+  if (absX >= distThreshold) return dx < 0 ? 'next' : 'prev'
+  if (absX >= 18 && (speed >= 0.32 || elapsed <= 280)) return dx < 0 ? 'next' : 'prev'
+  return 'stay'
+}
+
+const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const PARALLAX_PX = 20
+const MAX_DIM = 0.14
+
+export class PageTurnEngine {
+  constructor(ctrl) {
+    this.ctrl = ctrl
+    this.coverLayerEl = null
+    this.coverDimEl = null
+    this.coverSheetEl = null
+    this.coverColsEl = null
+    this.mirrorDirty = true
+    this.animTimer = null
+    this.bounceTimer = null
+    this.activeAnim = null
+    this.dragState = null
+  }
+
+  attach(viewportEl) {
+    this.coverLayerEl = viewportEl?.querySelector('[data-role="cover-layer"]') || null
+    this.coverDimEl = viewportEl?.querySelector('[data-role="cover-dim"]') || null
+    this.coverSheetEl = viewportEl?.querySelector('[data-role="cover-sheet"]') || null
+    this.coverColsEl = viewportEl?.querySelector('[data-role="cover-columns"]') || null
+    this.mirrorDirty = true
+  }
+
+  destroy() {
+    this.cancelTimers()
+    this.activeAnim = null
+    this.dragState = null
+  }
+
+  cancelTimers() {
+    clearTimeout(this.animTimer)
+    clearTimeout(this.bounceTimer)
+    this.animTimer = null
+    this.bounceTimer = null
+  }
+
+  isEink() {
+    const s = this.ctrl.settings || {}
+    return s.theme === 'eink' || s.deviceMode === 'eink'
+  }
+
+  mode() {
+    return normalizePageTransition(this.ctrl.settings?.pageTransition, this.isEink())
+  }
+
+  markMirrorDirty() {
+    this.mirrorDirty = true
+  }
+
+  syncMirrorImage(ref, url) {
+    if (!this.coverColsEl || !ref || !url) return
+    this.coverColsEl.querySelectorAll(`img[data-asset-ref="${CSS.escape(ref)}"]`).forEach(img => {
+      img.src = url
+    })
+  }
+
+  syncMirrorGeometry() {
+    const { columnsEl, layoutInfo } = this.ctrl
+    if (!this.coverColsEl || !this.coverSheetEl || !columnsEl || !layoutInfo) return
+    const spreadW = layoutInfo.spreadWidth
+    const H = layoutInfo.height
+    this.coverSheetEl.classList.toggle('two-col-spread', layoutInfo.colsPerSpread === 2)
+    this.coverColsEl.style.width = `${spreadW}px`
+    this.coverColsEl.style.height = `${H}px`
+    this.coverColsEl.style.columnWidth = `${layoutInfo.colWidth}px`
+  }
+
+  ensureMirrorReady() {
+    const { columnsEl } = this.ctrl
+    if (!this.coverColsEl || !columnsEl) return false
+    if (this.mirrorDirty) {
+      this.coverColsEl.innerHTML = columnsEl.innerHTML
+      this.mirrorDirty = false
+    }
+    this.syncMirrorGeometry()
+    return true
+  }
+
+  hideCoverLayer() {
+    if (!this.coverLayerEl) return
+    this.coverLayerEl.classList.remove('active')
+    if (this.coverSheetEl) {
+      this.coverSheetEl.style.transition = 'none'
+      this.coverSheetEl.style.transform = ''
+    }
+    if (this.coverDimEl) {
+      this.coverDimEl.style.transition = 'none'
+      this.coverDimEl.style.opacity = '0'
+    }
+  }
+
+  setTrackImmediate(xPx) {
+    const track = this.ctrl.trackEl
+    if (!track) return
+    track.style.transition = 'none'
+    track.style.transform = `translate3d(${xPx}px, 0, 0)`
+  }
+
+  setTrackAnimated(xPx, durationMs = 240) {
+    const track = this.ctrl.trackEl
+    if (!track) return
+    track.style.transition = `transform ${durationMs}ms ${EASE_OUT}`
+    track.style.transform = `translate3d(${xPx}px, 0, 0)`
+  }
+
+  finishPending() {
+    if (!this.activeAnim) return
+    this.cancelTimers()
+    const anim = this.activeAnim
+    this.activeAnim = null
+    this.hideCoverLayer()
+    const spreadW = this.ctrl.layoutInfo?.spreadWidth || this.ctrl.viewportEl?.clientWidth || 360
+    this.setTrackImmediate(-this.ctrl.currentPage * spreadW)
+    if (anim.fadeReset && this.ctrl.trackEl) {
+      this.ctrl.trackEl.style.opacity = ''
+    }
+  }
+
+  edgeBounce(direction) {
+    if (this.mode() === 'none') return
+    const track = this.ctrl.trackEl
+    if (!track) return
+    this.finishPending()
+    const spreadW = this.ctrl.layoutInfo?.spreadWidth || this.ctrl.viewportEl?.clientWidth || 360
+    const base = -this.ctrl.currentPage * spreadW
+    const nudge = direction === 'prev' ? 24 : -24
+    track.style.transition = 'transform 115ms cubic-bezier(0.3, 0, 0.4, 1)'
+    track.style.transform = `translate3d(${base + nudge}px, 0, 0)`
+    this.bounceTimer = setTimeout(() => {
+      track.style.transition = `transform 210ms ${EASE_OUT}`
+      track.style.transform = `translate3d(${base}px, 0, 0)`
+      this.bounceTimer = setTimeout(() => {
+        track.style.transition = ''
+      }, 220)
+    }, 115)
+  }
+
+  // Called for discrete button / tap / physical key page turns
+  turnToPage(targetPage, direction) {
+    const ctrl = this.ctrl
+    const spreadW = ctrl.layoutInfo?.spreadWidth || ctrl.viewportEl?.clientWidth || 360
+    const prevPage = ctrl.currentPage
+    if (targetPage === prevPage) return
+    this.finishPending()
+    ctrl.currentPage = targetPage
+    ctrl.updatePageIndicator()
+
+    const m = this.mode()
+    if (m === 'none') {
+      this.setTrackImmediate(-targetPage * spreadW)
+      return
+    }
+    if (m === 'fade') {
+      this.runFadeTurn(targetPage, direction, spreadW)
+      return
+    }
+    if (m === 'slide') {
+      this.setTrackImmediate(-prevPage * spreadW)
+      void ctrl.trackEl?.offsetWidth
+      this.setTrackAnimated(-targetPage * spreadW, 250)
+      this.activeAnim = { type: 'slide' }
+      this.animTimer = setTimeout(() => {
+        this.activeAnim = null
+        if (ctrl.trackEl) ctrl.trackEl.style.transition = ''
+      }, 270)
+      return
+    }
+    // Default: WeRead 'cover'
+    this.runCoverTapTurn(prevPage, targetPage, direction, spreadW)
+  }
+
+  runFadeTurn(targetPage, direction, spreadW) {
+    const track = this.ctrl.trackEl
+    if (!track) return
+    const drift = direction === 'next' ? 10 : -10
+    track.style.transition = 'none'
+    track.style.opacity = '0.18'
+    track.style.transform = `translate3d(${-targetPage * spreadW + drift}px, 0, 0)`
+    void track.offsetWidth
+    track.style.transition = `opacity 200ms ease-out, transform 220ms ${EASE_OUT}`
+    track.style.opacity = '1'
+    track.style.transform = `translate3d(${-targetPage * spreadW}px, 0, 0)`
+    this.activeAnim = { type: 'fade', fadeReset: true }
+    this.animTimer = setTimeout(() => {
+      this.activeAnim = null
+      track.style.transition = ''
+      track.style.opacity = ''
+    }, 240)
+  }
+
+  runCoverTapTurn(prevPage, targetPage, direction, spreadW) {
+    if (!this.ensureMirrorReady() || !this.coverLayerEl || !this.coverSheetEl || !this.coverColsEl || !this.coverDimEl) {
+      this.setTrackAnimated(-targetPage * spreadW, 240)
+      return
+    }
+    const isNext = direction === 'next'
+    // Top sheet shows prevPage (sliding away left) for 'next', or targetPage (sliding in from left) for 'prev'.
+    const topPage = isNext ? prevPage : targetPage
+    const underPage = isNext ? targetPage : prevPage
+    this.coverColsEl.style.transform = `translate3d(${-topPage * spreadW}px, 0, 0)`
+
+    // Initial state (no transition)
+    this.coverSheetEl.style.transition = 'none'
+    this.coverDimEl.style.transition = 'none'
+    if (isNext) {
+      this.coverSheetEl.style.transform = 'translate3d(0px, 0, 0)'
+      this.coverDimEl.style.opacity = String(MAX_DIM)
+      this.setTrackImmediate(-underPage * spreadW + PARALLAX_PX)
+    } else {
+      this.coverSheetEl.style.transform = `translate3d(${-spreadW}px, 0, 0)`
+      this.coverDimEl.style.opacity = '0'
+      this.setTrackImmediate(-underPage * spreadW)
+    }
+
+    this.coverLayerEl.classList.add('active')
+    void this.coverSheetEl.offsetWidth
+
+    const dur = 265
+    this.coverSheetEl.style.transition = `transform ${dur}ms ${EASE_OUT}`
+    this.coverDimEl.style.transition = `opacity ${dur}ms ease-out`
+    if (isNext) {
+      this.coverSheetEl.style.transform = `translate3d(${-spreadW}px, 0, 0)`
+      this.coverDimEl.style.opacity = '0'
+      this.setTrackAnimated(-underPage * spreadW, dur)
+    } else {
+      this.coverSheetEl.style.transform = 'translate3d(0px, 0, 0)'
+      this.coverDimEl.style.opacity = String(MAX_DIM)
+      this.setTrackAnimated(-underPage * spreadW + PARALLAX_PX, dur)
+    }
+
+    this.activeAnim = { type: 'cover' }
+    this.animTimer = setTimeout(() => {
+      this.activeAnim = null
+      this.hideCoverLayer()
+      this.setTrackImmediate(-targetPage * spreadW)
+      if (this.ctrl.trackEl) this.ctrl.trackEl.style.transition = ''
+    }, dur + 24)
+  }
+
+  // --- Interactive drag lifecycle ---
+
+  beginDrag(spreadW) {
+    this.finishPending()
+    const m = this.mode()
+    this.dragState = {
+      mode: m,
+      spreadW,
+      coverDir: null,
+      edgeBlocked: false,
+      lastDx: 0,
+      lastTime: Date.now(),
+      vx: 0,
+    }
+    if (this.ctrl.trackEl) this.ctrl.trackEl.style.transition = 'none'
+  }
+
+  updateDrag(dx) {
+    const st = this.dragState
+    if (!st) return
+    const now = Date.now()
+    const dt = Math.max(1, now - st.lastTime)
+    if (dt >= 4) {
+      const instV = (dx - st.lastDx) / dt
+      st.vx = st.vx * 0.45 + instV * 0.55
+      st.lastDx = dx
+      st.lastTime = now
+    }
+
+    const ctrl = this.ctrl
+    const spreadW = st.spreadW
+    if (st.mode === 'none') return
+
+    const atStart = ctrl.currentPage === 0 && dx > 0
+    const atEnd = ctrl.currentPage >= ctrl.totalPages - 1 && dx < 0
+
+    if (st.mode === 'slide' || st.mode === 'fade') {
+      const damp = atStart || atEnd ? 0.3 : (st.mode === 'fade' ? 0.25 : 1)
+      this.setTrackImmediate(-ctrl.currentPage * spreadW + dx * damp)
+      if (st.mode === 'fade' && ctrl.trackEl && !atStart && !atEnd) {
+        const p = Math.min(1, Math.abs(dx) / spreadW)
+        ctrl.trackEl.style.opacity = String((1 - p * 0.45).toFixed(3))
+      }
+      return
+    }
+
+    // Cover interactive drag
+    if (atStart || atEnd) {
+      if (st.coverDir) {
+        this.hideCoverLayer()
+        st.coverDir = null
+      }
+      st.edgeBlocked = true
+      this.setTrackImmediate(-ctrl.currentPage * spreadW + dx * 0.28)
+      return
+    }
+
+    st.edgeBlocked = false
+    const wantDir = dx < 0 ? 'next' : dx > 0 ? 'prev' : st.coverDir
+    if (!wantDir) return
+
+    if (st.coverDir !== wantDir) {
+      if (!this.ensureMirrorReady() || !this.coverLayerEl || !this.coverSheetEl || !this.coverColsEl || !this.coverDimEl) {
+        st.mode = 'slide'
+        this.setTrackImmediate(-ctrl.currentPage * spreadW + dx)
+        return
+      }
+      st.coverDir = wantDir
+      const topPage = wantDir === 'next' ? ctrl.currentPage : ctrl.currentPage - 1
+      this.coverColsEl.style.transform = `translate3d(${-topPage * spreadW}px, 0, 0)`
+      this.coverSheetEl.style.transition = 'none'
+      this.coverDimEl.style.transition = 'none'
+      this.coverLayerEl.classList.add('active')
+    }
+
+    if (wantDir === 'next') {
+      const clampedDx = Math.max(-spreadW, Math.min(0, dx))
+      const prog = Math.min(1, Math.abs(clampedDx) / spreadW)
+      this.coverSheetEl.style.transform = `translate3d(${clampedDx}px, 0, 0)`
+      this.coverDimEl.style.opacity = String(((1 - prog) * MAX_DIM).toFixed(3))
+      this.setTrackImmediate(-(ctrl.currentPage + 1) * spreadW + (1 - prog) * PARALLAX_PX)
+    } else {
+      const clampedDx = Math.max(0, Math.min(spreadW, dx))
+      const prog = Math.min(1, clampedDx / spreadW)
+      this.coverSheetEl.style.transform = `translate3d(${-spreadW + clampedDx}px, 0, 0)`
+      this.coverDimEl.style.opacity = String((prog * MAX_DIM).toFixed(3))
+      this.setTrackImmediate(-ctrl.currentPage * spreadW + prog * PARALLAX_PX)
+    }
+  }
+
+  endDrag({ dx, dy, dt, cancelled }) {
+    const st = this.dragState
+    this.dragState = null
+    if (!st) return { decision: 'stay' }
+
+    const ctrl = this.ctrl
+    const spreadW = st.spreadW
+    const decision = cancelled
+      ? 'stay'
+      : resolveGestureSwipe({ dx, dy, dt, vx: st.vx, spreadWidth: spreadW })
+
+    const canNext = decision === 'next' && ctrl.currentPage < ctrl.totalPages - 1
+    const canPrev = decision === 'prev' && ctrl.currentPage > 0
+    const finalDecision = canNext ? 'next' : canPrev ? 'prev' : 'stay'
+
+    if (st.mode === 'none') {
+      if (finalDecision === 'next') {
+        ctrl.currentPage++
+        this.setTrackImmediate(-ctrl.currentPage * spreadW)
+        ctrl.updatePageIndicator()
+      } else if (finalDecision === 'prev') {
+        ctrl.currentPage--
+        this.setTrackImmediate(-ctrl.currentPage * spreadW)
+        ctrl.updatePageIndicator()
+      }
+      return { decision: finalDecision, hitEdge: decision !== 'stay' && finalDecision === 'stay' ? decision : '' }
+    }
+
+    if (st.mode === 'slide' || st.edgeBlocked || !st.coverDir) {
+      if (st.mode === 'fade') {
+        if (finalDecision === 'next') {
+          ctrl.currentPage++
+          ctrl.updatePageIndicator()
+          this.runFadeTurn(ctrl.currentPage, 'next', spreadW)
+          return { decision: 'next', hitEdge: '' }
+        }
+        if (finalDecision === 'prev') {
+          ctrl.currentPage--
+          ctrl.updatePageIndicator()
+          this.runFadeTurn(ctrl.currentPage, 'prev', spreadW)
+          return { decision: 'prev', hitEdge: '' }
+        }
+        if (ctrl.trackEl) {
+          ctrl.trackEl.style.transition = `opacity 160ms ease, transform 200ms ${EASE_OUT}`
+          ctrl.trackEl.style.opacity = '1'
+          ctrl.trackEl.style.transform = `translate3d(${-ctrl.currentPage * spreadW}px, 0, 0)`
+        }
+        return { decision: 'stay', hitEdge: decision !== 'stay' ? decision : '' }
+      }
+
+      if (finalDecision === 'next') ctrl.currentPage++
+      else if (finalDecision === 'prev') ctrl.currentPage--
+      if (finalDecision !== 'stay') ctrl.updatePageIndicator()
+
+      const curX = -((finalDecision === 'next' ? ctrl.currentPage - 1 : finalDecision === 'prev' ? ctrl.currentPage + 1 : ctrl.currentPage) * spreadW) + dx * (st.edgeBlocked ? 0.28 : 1)
+      const targetX = -ctrl.currentPage * spreadW
+      const dur = computeSnapDuration({ remainPx: targetX - curX, spreadWidth: spreadW, velocityPxPerMs: st.vx })
+      this.setTrackAnimated(targetX, dur)
+      this.activeAnim = { type: 'slide' }
+      this.animTimer = setTimeout(() => {
+        this.activeAnim = null
+        if (ctrl.trackEl) ctrl.trackEl.style.transition = ''
+      }, dur + 20)
+      return { decision: finalDecision, hitEdge: decision !== 'stay' && finalDecision === 'stay' ? decision : '' }
+    }
+
+    // Cover drag completion
+    const dir = st.coverDir
+    const commit = (dir === 'next' && finalDecision === 'next') || (dir === 'prev' && finalDecision === 'prev')
+    const clampedDx = dir === 'next' ? Math.max(-spreadW, Math.min(0, dx)) : Math.max(0, Math.min(spreadW, dx))
+    const remainPx = commit ? (spreadW - Math.abs(clampedDx)) : Math.abs(clampedDx)
+    const dur = computeSnapDuration({ remainPx, spreadWidth: spreadW, velocityPxPerMs: st.vx, baseMs: 245 })
+
+    if (commit) {
+      ctrl.currentPage += dir === 'next' ? 1 : -1
+      ctrl.updatePageIndicator()
+    }
+
+    this.coverSheetEl.style.transition = `transform ${dur}ms ${EASE_OUT}`
+    this.coverDimEl.style.transition = `opacity ${dur}ms ease-out`
+    if (dir === 'next') {
+      if (commit) {
+        this.coverSheetEl.style.transform = `translate3d(${-spreadW}px, 0, 0)`
+        this.coverDimEl.style.opacity = '0'
+        this.setTrackAnimated(-ctrl.currentPage * spreadW, dur)
+      } else {
+        this.coverSheetEl.style.transform = 'translate3d(0px, 0, 0)'
+        this.coverDimEl.style.opacity = String(MAX_DIM)
+        this.setTrackAnimated(-(ctrl.currentPage + 1) * spreadW + PARALLAX_PX, dur)
+      }
+    } else {
+      if (commit) {
+        this.coverSheetEl.style.transform = 'translate3d(0px, 0, 0)'
+        this.coverDimEl.style.opacity = String(MAX_DIM)
+        this.setTrackAnimated(-(ctrl.currentPage + 1) * spreadW + PARALLAX_PX, dur)
+      } else {
+        this.coverSheetEl.style.transform = `translate3d(${-spreadW}px, 0, 0)`
+        this.coverDimEl.style.opacity = '0'
+        this.setTrackAnimated(-ctrl.currentPage * spreadW, dur)
+      }
+    }
+
+    this.activeAnim = { type: 'cover' }
+    this.animTimer = setTimeout(() => {
+      this.activeAnim = null
+      this.hideCoverLayer()
+      this.setTrackImmediate(-ctrl.currentPage * spreadW)
+      if (ctrl.trackEl) ctrl.trackEl.style.transition = ''
+    }, dur + 24)
+
+    return { decision: finalDecision, hitEdge: '' }
+  }
+}
+
+export function bindViewportInteractions(ctrl) {
+  const vp = ctrl.viewportEl
+  if (!vp) return
+
+  vp.addEventListener(
+    'scroll',
+    () => {
+      if (ctrl.settings.pageMode === 'scroll') {
+        ctrl.updatePageIndicator()
+        ctrl.scheduleSaveProgress()
+      }
+    },
+    { passive: true }
+  )
+
+  let gesture = null
+  const isInteractive = t => Boolean(t?.closest?.('[data-fn-id],[data-drawer-block],button,a,input,textarea,select'))
+  const resetDrag = () => {
+    if (ctrl.turnEngine.dragState) {
+      ctrl.turnEngine.endDrag({ dx: 0, dy: 0, dt: 1, cancelled: true })
+    }
+    if (ctrl.trackEl) ctrl.trackEl.classList.remove('dragging')
+  }
+  const startGesture = (x, y, isTouch, pointerType, target) => {
+    if (ctrl.activeSheet || ctrl.selectionInfo || isInteractive(target)) return
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed) return
+    if (ctrl.settings.tapZoneMode === 'keysOnly' && pointerType === 'pen') return
+    const spreadW = ctrl.layoutInfo?.spreadWidth || Math.max(240, vp.clientWidth)
+    gesture = { mode: 'pending', x, y, dx: 0, dy: 0, time: Date.now(), isTouch, spreadW }
+  }
+  const moveGesture = (x, y, ev) => {
+    if (!gesture) return
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed) { gesture = null; resetDrag(); return }
+    const dx = x - gesture.x, dy = y - gesture.y
+    gesture.dx = dx; gesture.dy = dy
+    if (gesture.mode === 'pending') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+      if (ctrl.settings.pageMode === 'paginated' && ctrl.settings.tapZoneMode !== 'keysOnly' && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        gesture.mode = 'swipe'
+        if (ctrl.barsVisible) { ctrl.barsVisible = false; ctrl.renderChrome() }
+        if (ctrl.trackEl) ctrl.trackEl.classList.add('dragging')
+        ctrl.turnEngine.beginDrag(gesture.spreadW)
+      } else { gesture.mode = 'other'; return }
+    }
+    if (gesture.mode === 'swipe') {
+      if (ev?.cancelable) ev.preventDefault()
+      ctrl.turnEngine.updateDrag(dx)
+    }
+  }
+  const endGesture = (x, y, cancelled) => {
+    const g = gesture; gesture = null
+    if (!g) return
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed) { resetDrag(); setTimeout(() => ctrl.inspectSelection(), 60); return }
+    const dx = (x ?? g.x + g.dx) - g.x, dy = (y ?? g.y + g.dy) - g.y, dt = Date.now() - g.time
+    if (ctrl.trackEl) ctrl.trackEl.classList.remove('dragging')
+    if (cancelled || ctrl.settings.pageMode !== 'paginated' || ctrl.settings.tapZoneMode === 'keysOnly') {
+      if (g.mode === 'swipe') ctrl.turnEngine.endDrag({ dx, dy, dt, cancelled: true })
+      return
+    }
+    if (g.mode === 'swipe') {
+      if (Math.abs(dx) >= 16) ctrl.lastSwipeAt = Date.now()
+      const { decision, hitEdge } = ctrl.turnEngine.endDrag({ dx, dy, dt, cancelled: false })
+      if (decision !== 'stay') ctrl.scheduleSaveProgress()
+      else if (hitEdge === 'prev') ctrl.onToast('第一页')
+      else if (hitEdge === 'next') ctrl.onToast('最后一页')
+    }
+  }
+
+  vp.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { gesture = null; resetDrag(); return }
+    startGesture(e.touches[0].clientX, e.touches[0].clientY, true, 'touch', e.target)
+  }, { passive: true })
+  vp.addEventListener('touchmove', e => {
+    if (gesture?.isTouch && e.touches.length === 1) moveGesture(e.touches[0].clientX, e.touches[0].clientY, e)
+  }, { passive: false })
+  vp.addEventListener('touchend', e => {
+    if (gesture?.isTouch) { const t = e.changedTouches[0]; endGesture(t?.clientX, t?.clientY, false) }
+  }, { passive: true })
+  vp.addEventListener('touchcancel', () => {
+    if (gesture?.isTouch) endGesture(null, null, true)
+  }, { passive: true })
+
+  vp.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch' || (e.button && e.button !== 0)) return
+    startGesture(e.clientX, e.clientY, false, e.pointerType, e.target)
+  }, { passive: true })
+  vp.addEventListener('pointermove', e => {
+    if (gesture && !gesture.isTouch && e.pointerType !== 'touch') moveGesture(e.clientX, e.clientY, e)
+  })
+  vp.addEventListener('pointerup', e => {
+    if (gesture && !gesture.isTouch && e.pointerType !== 'touch') endGesture(e.clientX, e.clientY, false)
+  }, { passive: true })
+  vp.addEventListener('pointercancel', e => {
+    if (gesture && !gesture.isTouch && e.pointerType !== 'touch') endGesture(null, null, true)
+  }, { passive: true })
+
+  for (const edgeEl of [ctrl.root.querySelector('[data-role="mini-top"]'), ctrl.root.querySelector('[data-role="mini-bottom"]')]) {
+    if (edgeEl) edgeEl.onclick = () => { if (ctrl.selectionInfo) ctrl.clearSelection(); else { ctrl.barsVisible = !ctrl.barsVisible; ctrl.renderChrome() } }
+  }
+  vp.addEventListener('click', e => {
+    if (Date.now() - ctrl.lastSwipeAt < 280) return
+    const fnBtn = e.target.closest?.('[data-fn-id]')
+    if (fnBtn) {
+      e.stopPropagation()
+      ctrl.openFootnoteSheet(fnBtn.dataset.fnId, fnBtn.dataset.fnView, fnBtn.dataset.fnBlock)
+      return
+    }
+    const drawerBtn = e.target.closest?.('[data-drawer-block]')
+    if (drawerBtn) {
+      e.stopPropagation()
+      ctrl.openBilingualDrawer(drawerBtn.dataset.drawerBlock)
+      return
+    }
+    const noteBtn = e.target.closest?.('[data-note-bubble]')
+    if (noteBtn) { e.stopPropagation(); ctrl.openMarkDetail(noteBtn.dataset.noteBubble); return }
+    const markEl = e.target.closest?.('mark[data-mark-ids]')
+    if (markEl && (!window.getSelection() || window.getSelection().isCollapsed)) { e.stopPropagation(); ctrl.openMarkDetail(markEl.dataset.markIds); return }
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed) return
+    if (ctrl.selectionInfo) {
+      ctrl.clearSelection()
+      return
+    }
+    if (Date.now() - ctrl.lastSelectionDismissAt < 320) return
+    if (ctrl.barsVisible) {
+      ctrl.barsVisible = false
+      ctrl.renderChrome()
+      return
+    }
+    const rect = vp.getBoundingClientRect()
+    const xRatio = (e.clientX - rect.left) / Math.max(1, rect.width)
+    const yRatio = (e.clientY - rect.top) / Math.max(1, rect.height)
+    const action = resolveTapZoneAction({
+      xRatio,
+      yRatio,
+      tapZoneMode: ctrl.settings.tapZoneMode || 'ergonomic',
+      isPortraitPhone: Boolean(ctrl.layoutInfo?.isPortraitPhone),
+    })
+    if (action === 'prev') ctrl.prevPage()
+    else if (action === 'next') ctrl.nextPage()
+    else if (action === 'menu') {
+      ctrl.barsVisible = true
+      ctrl.renderChrome()
+    }
+  })
+}

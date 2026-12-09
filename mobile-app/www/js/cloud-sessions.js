@@ -307,21 +307,18 @@ export class CloudSessionsPanel {
               </div>
               ${t.message ? `<div class="wr-cloudCardMsg">${escapeHtml(t.message)}</div>` : ''}
               <div class="wr-cloudCardActions">
-                <button type="button" class="wr-btnPrimary" data-cloud-open="${escapeHtml(t.id)}">⚡ 查看实时会话</button>
-                ${t.publishedOnCloud ? `<button type="button" class="wr-btnGhost" data-cloud-read="${escapeHtml(t.id)}">立即阅读</button>` : ''}
+                <button type="button" class="wr-btnPrimary" data-cloud-open="${escapeHtml(t.id)}">实时会话</button>
+                ${t.publishedOnCloud ? `<button type="button" class="wr-btnGhost" data-cloud-read="${escapeHtml(t.id)}">阅读</button>` : ''}
               </div>
             </div>
           `
         }).join('')
-      : `<div class="wr-empty">${this.loadingList ? '正在加载云端任务...' : '云服务器暂无流水线任务。<br/>在电脑端新建或切换任务为「☁ 云服务端」后，可在此实时查看执行会话。'}</div>`
+      : `<div class="wr-empty">${this.loadingList ? '加载中...' : '暂无任务'}</div>`
 
     return `
-      <div class="wr-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-        <div>
-          <h3 class="wr-cardTitle" style="margin-bottom:2px;">☁ 云端流水线会话</h3>
-          <div style="font-size:12px;color:var(--fg-muted);">只读实时查看云端转写、翻译与审校进度</div>
-        </div>
-        <button type="button" class="wr-btnGhost" data-cloud-refresh>${this.loadingList ? '刷新中...' : '↻ 刷新'}</button>
+      <div class="wr-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;">
+        <h3 class="wr-cardTitle" style="margin:0;">云端任务</h3>
+        <button type="button" class="wr-btnGhost" data-cloud-refresh style="padding:6px 12px;">${this.loadingList ? '刷新中' : '刷新'}</button>
       </div>
       ${this.listError ? `<div class="wr-card" style="border-color:#ef4444;color:#dc2626;font-size:13px;">${escapeHtml(this.listError)}</div>` : ''}
       ${cards}
@@ -350,7 +347,7 @@ export class CloudSessionsPanel {
   _renderFeedItemsHtml() {
     const filtered = this.roleFilter === 'all' ? this.events : this.events.filter(e => e.role === this.roleFilter)
     if (!filtered.length) {
-      return '<div class="wr-empty" style="padding:28px 12px;">等待云端输出执行日志...</div>'
+      return '<div class="wr-empty" style="padding:28px 12px;">暂无日志</div>'
     }
     return filtered.map(ev => {
       const tr = ev.requestId ? this.traces[ev.requestId] : null

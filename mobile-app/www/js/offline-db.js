@@ -14,7 +14,8 @@ export const DEFAULT_SETTINGS = {
   theme: 'paper', // white | paper | kraft | green | cyan | rose | gray | dark | night | eink
   deviceMode: 'phone', // phone | eink
   pageMode: 'paginated', // paginated | scroll
-  pageTransition: 'slide', // slide (微信读书平滑平移) | none (瞬切无动画)
+  pageTransition: 'cover', // cover | slide | fade | none
+  uiVersion: 3,
   columnLayout: 'auto', // auto (1 col on phone, 2 cols on wide >=860px) | single | double
   bilingualLayout: 'auto', // auto (stacked on phone <640px, side-by-side on wide >=640px) | stacked | parallel
   tapZoneMode: 'ergonomic', // ergonomic (thumb-friendly bottom-center next) | classic | bottomNext | keysOnly (stylus/Hanwang anti-mistouch)
@@ -88,8 +89,19 @@ export const offlineDb = {
   async getSettings() {
     const saved = await withStore('kv', 'readonly', s => reqPromise(s.get('settings'))).catch(() => null)
     const merged = { ...DEFAULT_SETTINGS, ...(saved || {}) }
+    let dirty = false
     if (!merged.deviceId) {
       merged.deviceId = randomId()
+      dirty = true
+    }
+    if ((saved?.uiVersion || 0) < 3) {
+      if (merged.deviceMode !== 'eink' && merged.theme !== 'eink' && merged.pageTransition === 'slide') {
+        merged.pageTransition = 'cover'
+      }
+      merged.uiVersion = 3
+      dirty = true
+    }
+    if (dirty) {
       await this.saveSettings(merged).catch(() => {})
     }
     return merged
