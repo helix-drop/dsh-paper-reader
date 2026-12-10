@@ -269,6 +269,7 @@ function CloudSyncModal({ onClose, onSynced }) {
   const [showRootPanel, setShowRootPanel] = useState(false)
   const [recoveryKeyText, setRecoveryKeyText] = useState('')
   const [storageAudit, setStorageAudit] = useState(null)
+  const [lanStatus, setLanStatus] = useState(null)
   const lastSyncRef = useRef(null)
 
   const applyStatus = useCallback(v => {
@@ -310,7 +311,38 @@ function CloudSyncModal({ onClose, onSynced }) {
         if (v.configured) void loadRemoteAuth()
       })
       .catch(e => setError(e.message || '读取同步配置失败'))
+    fetch('/api/paper-reader/pipeline/lan-transfer/status')
+      .then(r => r.json())
+      .then(v => { if (v && typeof v === 'object') setLanStatus(v) })
+      .catch(() => {})
   }, [loadRemoteAuth])
+
+  useEffect(() => {
+    if (!lanStatus?.running) return
+    const timer = setInterval(() => {
+      fetch('/api/paper-reader/pipeline/lan-transfer/status')
+        .then(r => r.json())
+        .then(v => { if (v && typeof v === 'object') setLanStatus(v) })
+        .catch(() => {})
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [lanStatus?.running])
+
+  const handleToggleLan = async (enabled, refreshPin = false) => {
+    setBusy(true); setError('')
+    try {
+      const r = await fetch('/api/paper-reader/pipeline/lan-transfer/toggle', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ enabled, refreshPin }),
+      })
+      const v = await r.json()
+      if (!r.ok) throw new Error(v.error || '局域网快传切换失败')
+      setLanStatus(v)
+      setResultMsg(v.running ? `局域网快传已开启：${v.url}（快传码 ${v.pin}）` : '局域网快传已关闭。')
+    } catch (e) { setError(e.message || '局域网快传切换失败') }
+    finally { setBusy(false) }
+  }
 
   useEffect(() => {
     if (!pairCode?.expiresAt) { setPairCountdown(0); return }
@@ -660,6 +692,30 @@ function CloudSyncModal({ onClose, onSynced }) {
       h('div', { className: 'rr-rowActions', style: { justifyContent: 'flex-end', gap: 8 } },
         button('保存配置', handleSave, 'rr-buttonQuiet', { disabled: busy }),
         button(bg?.running ? '后台排队再同步' : '立即后台同步', handleSyncNow, 'rr-buttonPrimary', { disabled: busy || !cloudUrl.trim() })
+      ),
+      h('div', { style: { marginTop: 14, paddingTop: 12, borderTop: '1px solid #e4e4e7' } },
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h('span', { style: { fontSize: 12, fontWeight: 600, color: '#3f3f46' } },
+            lanStatus?.running
+              ? `局域网快传 · 运行中${lanStatus.totalBytesSent ? ` · 已传 ${formatBytes(lanStatus.totalBytesSent)}` : ''}`
+              : '局域网快传（同 Wi-Fi 秒传大 PDF）'
+          ),
+          h('div', { style: { display: 'flex', gap: 6 } },
+            lanStatus?.running
+              ? button('关闭快传', () => handleToggleLan(false), 'rr-buttonQuiet', { disabled: busy })
+              : button('开启局域网快传', () => handleToggleLan(true), 'rr-buttonPrimary', { disabled: busy, style: { padding: '5px 10px', fontSize: 12 } })
+          )
+        ),
+        lanStatus?.running ? h('div', { style: { marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#f0fdf4', border: '1px solid #bbf7d0', display: 'flex', flexDirection: 'column', gap: 6 } },
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
+            h('code', { style: { fontSize: 12, fontWeight: 700, color: '#166534' } }, `${lanStatus.url}  ·  快传码 ${lanStatus.pin}`),
+            h('div', { style: { display: 'flex', gap: 6 } },
+              button('复制快传链接', () => handleCopyText(lanStatus.quickUri || lanStatus.url, '已复制局域网快传链接（含快传码），粘贴到墨水屏「局域网地址」即可'), 'rr-buttonQuiet', { style: { padding: '3px 8px', fontSize: 11 } }),
+              button('刷新码', () => handleToggleLan(true, true), 'rr-buttonQuiet', { disabled: busy, style: { padding: '3px 8px', fontSize: 11 } })
+            )
+          ),
+          lanStatus.urls?.length > 1 ? h('div', { style: { fontSize: 11, color: '#52525b' } }, `备用地址：${lanStatus.urls.slice(1).join(' / ')}`) : null
+        ) : null
       ),
       h('div', { style: { marginTop: 14, paddingTop: 12, borderTop: '1px solid #e4e4e7' } },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },

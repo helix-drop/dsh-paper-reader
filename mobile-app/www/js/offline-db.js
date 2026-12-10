@@ -5,6 +5,8 @@ const DB_VERSION = 1
 
 export const DEFAULT_SETTINGS = {
   serverUrl: '',
+  lanUrl: '',
+  lanPin: '',
   token: '',
   vaultName: '',
   authMode: 'device', // device | root

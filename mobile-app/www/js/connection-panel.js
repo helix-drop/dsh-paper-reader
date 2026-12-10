@@ -64,6 +64,25 @@ export function renderConnectionCardHtml(s, { syncing, syncAbortActive, syncStat
           <button type="button" class="wr-segBtn ${s.syncIncludePdfs ? 'active' : ''}" style="flex:1;" data-sync-scope="all">含 PDF</button>
         </div>
       </div>
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+        <div class="wr-barRow" style="margin-bottom:8px;">
+          <strong style="font-size:13px;">局域网快传</strong>
+          <span class="wr-badge ${s.lanUrl ? 'offline' : ''}">${s.lanUrl ? '已配置' : '未配置'}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
+          <label class="wr-field">局域网地址
+            <input type="url" class="wr-input" id="set-lan-url" placeholder="http://192.168.x.x:4185" value="${escapeHtml(s.lanUrl || '')}" />
+          </label>
+          <label class="wr-field">快传码
+            <input type="text" class="wr-input" id="set-lan-pin" placeholder="6 位码" autocomplete="off" value="${escapeHtml(s.lanPin || '')}" />
+          </label>
+        </div>
+        <div class="wr-fxWrap8" style="display:flex;flex-wrap:wrap;">
+          <button type="button" class="wr-btnGhost" data-act="save-lan">保存</button>
+          <button type="button" class="wr-btnGhost" data-act="test-lan">测试</button>
+          ${s.lanUrl ? '<button type="button" class="wr-btnGhost" data-act="clear-lan">清除</button>' : ''}
+        </div>
+      </div>
       <div data-role="sync-card-host" style="margin-top:10px;">${syncStatusCardHtml || ''}</div>
     </div>
   `
@@ -78,12 +97,31 @@ export function bindConnectionCard(root, {
   render,
   bindDownloadActions,
 }) {
-  const readConnFields = () => ({
-    serverUrl: document.getElementById('set-url')?.value.trim().replace(/\/+$/, '') || '',
-    vaultName: document.getElementById('set-vault')?.value.trim() || '',
-    token: document.getElementById('set-token')?.value.trim() || '',
-    deviceName: document.getElementById('set-devname')?.value.trim() || '我的移动设备',
-  })
+  const readConnFields = () => {
+    let lanUrl = document.getElementById('set-lan-url')?.value.trim() || ''
+    let lanPin = document.getElementById('set-lan-pin')?.value.trim() || ''
+    if (lanUrl) {
+      try {
+        const u = new URL(lanUrl)
+        const qPin = u.searchParams.get('pin')
+        if (qPin) {
+          lanPin = qPin.trim()
+          u.searchParams.delete('pin')
+        }
+        lanUrl = u.toString().replace(/\/+$/, '')
+      } catch {
+        lanUrl = lanUrl.replace(/\/+$/, '')
+      }
+    }
+    return {
+      serverUrl: document.getElementById('set-url')?.value.trim().replace(/\/+$/, '') || '',
+      lanUrl,
+      lanPin,
+      vaultName: document.getElementById('set-vault')?.value.trim() || '',
+      token: document.getElementById('set-token')?.value.trim() || '',
+      deviceName: document.getElementById('set-devname')?.value.trim() || '我的移动设备',
+    }
+  }
 
   const pairBtn = root.querySelector('[data-act="pair-connect"]')
   if (pairBtn) {
@@ -149,6 +187,39 @@ export function bindConnectionCard(root, {
       } catch (err) {
         showToast(`连接失败：${err.message}`)
       }
+    }
+  }
+
+  const saveLanBtn = root.querySelector('[data-act="save-lan"]')
+  if (saveLanBtn) {
+    saveLanBtn.onclick = async () => {
+      const f = readConnFields()
+      await updateSettings({ lanUrl: f.lanUrl, lanPin: f.lanPin })
+      showToast('已保存')
+      render()
+    }
+  }
+
+  const testLanBtn = root.querySelector('[data-act="test-lan"]')
+  if (testLanBtn) {
+    testLanBtn.onclick = async () => {
+      const f = readConnFields()
+      await updateSettings({ lanUrl: f.lanUrl, lanPin: f.lanPin })
+      try {
+        const res = await readerApi.testLanConnection(state.settings)
+        showToast(`局域网已连接 · ${res.books ?? 0} 本`)
+      } catch (err) {
+        showToast(`局域网失败：${err.message}`)
+      }
+    }
+  }
+
+  const clearLanBtn = root.querySelector('[data-act="clear-lan"]')
+  if (clearLanBtn) {
+    clearLanBtn.onclick = async () => {
+      await updateSettings({ lanUrl: '', lanPin: '' })
+      showToast('已清除')
+      render()
     }
   }
 

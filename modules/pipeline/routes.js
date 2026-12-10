@@ -33,6 +33,7 @@ import {
   proxyCloudTaskStream,
 } from './cloud-pipeline-client.js'
 import { streamFileSha256 } from './hygiene.js'
+import { cachedFileSha256, lanTransferRoutes } from './lan-transfer.js'
 import { hash } from './markdown.js'
 import { TaskManager, STAGES } from './tasks.js'
 import { openLinguaGacha, adapterStatus, startSubscriptionAdapter } from './linguagacha.js'
@@ -84,6 +85,7 @@ function assetMimeType(filePath) {
 
 export function taskRoutes(manager, registerSession) {
   return [
+    ...lanTransferRoutes(manager, send, payload),
     // --- Legacy import, catalog & folders ---
     {
       method: 'POST',
@@ -707,7 +709,7 @@ export function taskRoutes(manager, registerSession) {
           && t.input.fingerprint
           && t.path
           && path.resolve(source) === path.resolve(t.path)
-          && await streamFileSha256(source) !== t.input.fingerprint
+          && await cachedFileSha256(source, st.size, st.mtimeMs) !== t.input.fingerprint
         ) {
           throw new Error('源文件已变化，重新检查后再预览')
         }

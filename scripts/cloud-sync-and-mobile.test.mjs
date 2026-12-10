@@ -1589,3 +1589,103 @@ test('resumable 2MB PDF chunk upload (resume, retry, 413 shrink, chunk sha256) a
     await fs.rm(cloudData, { recursive: true, force: true })
   }
 })
+
+test('LAN Fast-Transfer server serves PIN-protected 3-way concurrent Range PDFs and mobile falls back cleanly to cloud when LAN is offline', async () => {
+  const { LanTransferServer } = await import('../modules/pipeline/lan-transfer.js')
+  const { hash } = await import('../modules/pipeline/markdown.js')
+  const { readerApi } = await import('../mobile-app/www/js/api.js')
+  const { offlineDb } = await import('../mobile-app/www/js/offline-db.js')
+
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lan-fast-pc-'))
+  const cloudData = await fs.mkdtemp(path.join(os.tmpdir(), 'lan-fast-cloud-'))
+  const readingRoot = path.join(root, 'papers')
+  await fs.mkdir(readingRoot, { recursive: true })
+  await fs.mkdir(path.join(root, 'Book/HugeLanBook'), { recursive: true })
+
+  const taskId = '44444444-4444-4444-8444-444444444444'
+  const taskDir = path.join(root, '.pipeline/tasks', taskId)
+  await fs.mkdir(taskDir, { recursive: true })
+  const pdfPath = path.join(root, 'Book/HugeLanBook/huge.pdf')
+  const totalSize = 9 * 1024 * 1024 + 12345
+  const pdfBuf = Buffer.alloc(totalSize)
+  Buffer.from('%PDF-1.7\n').copy(pdfBuf, 0)
+  for (let i = 32; i < totalSize; i += 8192) pdfBuf[i] = (i >>> 13) & 0xff
+  const pdfSha = hash(pdfBuf)
+  await fs.writeFile(pdfPath, pdfBuf)
+
+  await fs.writeFile(path.join(taskDir, 'task.json'), JSON.stringify({
+    id: taskId,
+    documentId: 'document:lan-huge-1',
+    name: '人类精神实践测试书',
+    kind: 'book',
+    input: { id: 'src-lan', name: 'huge.pdf', type: 'pdf', fingerprint: pdfSha },
+    path: pdfPath,
+    publication: { published: true },
+    state: 'idle',
+    stage: 'publish',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    stages: { inspect: { state: 'done' }, translate: { state: 'done' }, translationCheck: { state: 'done' }, publish: { state: 'done' } },
+    bookmarks: [],
+    log: [],
+  }, null, 2))
+
+  const manager = new TaskManager(root, readingRoot)
+  const lanServer = new LanTransferServer(manager, { port: 0 })
+  const { server: cloudServer, token, store } = await createSyncServer({ dataDir: cloudData, token: 'lan-fallback-token' })
+  await new Promise(resolve => cloudServer.listen(0, '127.0.0.1', resolve))
+  const cloudUrl = `http://127.0.0.1:${cloudServer.address().port}`
+  const restoreDb = installMemoryIndexedDb()
+
+  try {
+    const st = await lanServer.start({ port: 0 })
+    assert.equal(st.running, true)
+    assert.match(st.pin, /^\d{6}$/)
+    const localLanUrl = `http://127.0.0.1:${st.port}`
+
+    // Wrong PIN rejected
+    const badPing = await fetch(`${localLanUrl}/api/paper-reader/lan/ping`, { headers: { 'x-lan-pin': '000000' } })
+    assert.equal(badPing.status, 401)
+
+    // Right PIN via quickUri (?pin=...) accepted
+    const pingRes = await readerApi.testLanConnection({ lanUrl: `${localLanUrl}?pin=${st.pin}` })
+    assert.equal(pingRes.ok, true)
+
+    // Download 9MB PDF via LAN (with intentionally unreachable cloud URL to prove 100% LAN transfer)
+    const lanProgress = []
+    const blobUrl = await readerApi.downloadFullPdf(
+      { serverUrl: 'http://127.0.0.1:1', lanUrl: `${localLanUrl}?pin=${st.pin}`, token: '' },
+      taskId,
+      { onProgress: p => lanProgress.push(p) },
+    )
+    assert.match(blobUrl, /^blob:/)
+    assert.ok(lanProgress.some(p => p.viaLan === true))
+    const cachedLan = await offlineDb.getPdf(taskId)
+    const gotBytes = Buffer.from(await cachedLan.blob.arrayBuffer())
+    assert.equal(gotBytes.length, totalSize)
+    assert.equal(hash(gotBytes), pdfSha)
+    assert.ok(lanServer.status().totalBytesSent >= totalSize)
+
+    // Stop LAN server -> mobile seamlessly falls back to Cloud when LAN is offline
+    await lanServer.stop()
+    const fallbackTaskId = '55555555-5555-4555-8555-555555555555'
+    const smallPdf = Buffer.from('%PDF-1.7\nfallback-cloud-content\n')
+    await store.savePdf(fallbackTaskId, smallPdf)
+    const fallbackProgress = []
+    const fbUrl = await readerApi.downloadFullPdf(
+      { serverUrl: cloudUrl, lanUrl: localLanUrl, lanPin: st.pin, token },
+      fallbackTaskId,
+      { onProgress: p => fallbackProgress.push(p) },
+    )
+    assert.match(fbUrl, /^blob:/)
+    assert.ok(fallbackProgress.every(p => p.viaLan === false))
+    const cachedFb = await offlineDb.getPdf(fallbackTaskId)
+    assert.deepEqual(Buffer.from(await cachedFb.blob.arrayBuffer()), smallPdf)
+  } finally {
+    await lanServer.stop()
+    restoreDb()
+    cloudServer.close()
+    await fs.rm(root, { recursive: true, force: true })
+    await fs.rm(cloudData, { recursive: true, force: true })
+  }
+})
