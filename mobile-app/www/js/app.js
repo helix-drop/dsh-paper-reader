@@ -178,7 +178,14 @@ async function refreshLocalState() {
 }
 
 async function performSync(silent = false, options = {}) {
-  if (state.syncing) return
+  if (state.syncing) {
+    if (!options.preempt) return
+    state.syncAbortController?.abort()
+    for (let i = 0; i < 40 && state.syncing; i++) {
+      await new Promise(r => setTimeout(r, 50))
+    }
+    if (state.syncing) return
+  }
   abortCovers()
   const includePdfs = options.includePdfs !== undefined ? Boolean(options.includePdfs) : Boolean(state.settings?.syncIncludePdfs)
   const ctrl = new AbortController()
@@ -589,7 +596,7 @@ function render() {
       btn.onclick = async () => { await beforeRun?.(); await performSync(false, { includePdfs: false }) }
     })
     appEl.querySelectorAll('[data-act="dl-all-files"]').forEach(btn => {
-      btn.onclick = async () => { await beforeRun?.(); await performSync(false, { includePdfs: true }) }
+      btn.onclick = async () => { await beforeRun?.(); await performSync(false, { includePdfs: true, preempt: true }) }
     })
     bindSyncCardActions(appEl)
   }
@@ -693,6 +700,11 @@ function render() {
       showToast,
       render,
       bindDownloadActions,
+      onLanConnected: async () => {
+        if (state.syncing || state.settings?.syncIncludePdfs) {
+          await performSync(false, { includePdfs: true, preempt: true })
+        }
+      },
     })
     appEl.querySelectorAll('[data-settings-sec]').forEach(btn => {
       btn.onclick = () => { state.settingsSection = btn.dataset.settingsSec; render() }
@@ -849,7 +861,8 @@ async function bootstrap() {
   await refreshLocalState()
   render()
   if (state.settings.serverUrl || !nativeBridge.isNative()) {
-    void performSync(true)
+    // Startup silent sync pulls lightweight MD/progress/notes only so slow Cloud PDF never hijacks LAN fast-transfer
+    void performSync(true, { includePdfs: false })
     void cloudPanel.refreshTasks({ silent: true })
   }
 }

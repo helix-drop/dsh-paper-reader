@@ -30,6 +30,7 @@ export function detectLanIpv4s() {
     for (const info of list || []) {
       if (info.family !== 'IPv4' || info.internal) continue
       const ip = info.address
+      if (/^(198\.1[89]\.|169\.254\.)/.test(ip)) continue
       if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) && !/^utun|^tailscale/i.test(name)) {
         primary.push(ip)
       } else {

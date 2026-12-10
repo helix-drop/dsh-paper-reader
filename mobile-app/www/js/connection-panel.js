@@ -94,6 +94,7 @@ export function bindConnectionCard(root, {
   showToast,
   render,
   bindDownloadActions,
+  onLanConnected,
 }) {
   const readConnFields = () => {
     let lanUrl = document.getElementById('set-lan-url')?.value.trim() || ''
@@ -206,6 +207,7 @@ export function bindConnectionCard(root, {
         await updateSettings({ lanUrl: res.lanUrl, lanPin: res.lanPin })
         showToast(`局域网已连接 · ${res.books ?? 0} 本`)
         render()
+        if (onLanConnected) void onLanConnected()
       } catch (err) {
         showToast(`快传失败：${err.message}`)
       } finally {

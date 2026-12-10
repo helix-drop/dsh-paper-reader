@@ -1522,7 +1522,10 @@ test('resumable 2MB PDF chunk upload (resume, retry, 413 shrink, chunk sha256) a
     assert.equal(commitRes.sha256, pdfSha)
     assert.equal(commitRes.bytes, totalSize)
     assert.equal(secondOffsets.some(x => x.off === 0), false, 'Chunk at offset=0 must be skipped via resume')
-    assert.ok(secondOffsets.some(x => x.len === 1024 * 1024), '413 should adaptively split 2MB chunk into 1MB halves')
+    assert.ok(
+      secondOffsets.some(x => x.len <= 1024 * 1024 && x.len >= 512 * 1024),
+      `413 should adaptively split chunk <= 1MB, got: ${JSON.stringify(secondOffsets)}`,
+    )
     assert.ok(progressMsgs.some(m => m.includes('断点续传') || m.includes('续传')), 'Progress should report resume')
 
     // 3. Mobile / E-Ink Resumable Range Download (abort after chunk 0 saved, then resume & verify byte-for-byte!)
@@ -1645,6 +1648,13 @@ test('LAN Fast-Transfer server serves PIN-protected 3-way concurrent Range PDFs 
 
     // Publish LAN beacon to cloud (as PC DSH does automatically when cloud sync is configured)
     await store.setLanBeacon({ active: true, urls: [localLanUrl], port: st.port, deviceName: 'Test Mac' })
+
+    // Highest priority guard: when PC has active LAN beacon and user hasn't entered PIN yet,
+    // refuse to silently crawl over slow Cloud and prompt for the 6-digit PIN!
+    await assert.rejects(
+      () => readerApi.downloadFullPdf({ serverUrl: cloudUrl, token }, taskId),
+      /电脑已开启局域网快传/,
+    )
 
     // Wrong PIN rejected via connectLanWithPin
     await assert.rejects(

@@ -83,12 +83,12 @@ export async function resolveActiveLan(settings, { apiJson, hasCloud, signal, ma
   const directUrls = [manualUrl, lan.url].filter(Boolean)
   if (directUrls.length) {
     const direct = await probeLanUrls(directUrls, pin, { signal, timeoutMs: 3500 })
-    if (direct.ok || direct.authFailed) return { ...direct, pin }
+    if (direct.ok || direct.authFailed) return { ...direct, pin, beaconActive: false }
   }
-  if (!pin || !hasCloud || !apiJson) return { ok: false, authFailed: false, pin, beaconActive: false }
+  if (!hasCloud || !apiJson) return { ok: false, authFailed: false, pin, beaconActive: false }
   let beacon = null
   try {
-    beacon = await apiJson(settings, '/pipeline/lan-beacon', { timeoutMs: 8000, retries: 0, signal })
+    beacon = await apiJson(settings, '/pipeline/lan-beacon', { timeoutMs: 6000, retries: 0, signal })
   } catch (err) {
     if (err?.cancelled) throw err
     return { ok: false, authFailed: false, pin, beaconActive: false }
@@ -96,8 +96,11 @@ export async function resolveActiveLan(settings, { apiJson, hasCloud, signal, ma
   if (!beacon?.active || !Array.isArray(beacon.urls) || !beacon.urls.length) {
     return { ok: false, authFailed: false, pin, beaconActive: false }
   }
+  if (!pin) {
+    return { ok: false, authFailed: false, pinRequired: true, pin: '', beaconActive: true, urls: beacon.urls }
+  }
   const probed = await probeLanUrls(beacon.urls, pin, { signal, timeoutMs: 3500 })
-  return { ...probed, pin, beaconActive: true }
+  return { ...probed, pin, beaconActive: true, urls: beacon.urls }
 }
 
 export async function downloadPdfResumable(settings, taskId, { apiFetch, apiJson, hasCloud, signal, chunkBytes, onProgress } = {}) {
@@ -111,8 +114,12 @@ export async function downloadPdfResumable(settings, taskId, { apiFetch, apiJson
   let activeLanPin = lanCfg.pin
   let probe = null
 
-  if (lanCfg.url || lanCfg.pin) {
+  // Highest priority: ALWAYS check LAN (cached URL or active Cloud LAN Beacon) before ever touching slow Cloud PDF!
+  if (lanCfg.url || lanCfg.pin || hasCloud) {
     const lanHit = await resolveActiveLan(settings, { apiJson, hasCloud, signal })
+    if (lanHit.pinRequired) {
+      throw new Error('电脑已开启局域网快传，请到「设置 → 连接」输入 6 位快传码')
+    }
     if (lanHit.authFailed) {
       throw new Error('快传码已变更，请重新输入电脑 6 位快传码')
     }

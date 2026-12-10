@@ -11,6 +11,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
@@ -27,8 +28,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ReaderNativePlugin.class);
         super.onCreate(savedInstanceState);
         if (getBridge() != null && getBridge().getWebView() != null) {
-            // Lock WebView textZoom to 100% so Android/Hanwang system font scaling never crushes fixed UI bars
-            getBridge().getWebView().getSettings().setTextZoom(100);
+            // Lock WebView textZoom to 100% and allow HTTP LAN fast-transfer from https://localhost
+            WebSettings ws = getBridge().getWebView().getSettings();
+            ws.setTextZoom(100);
+            ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         }
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);
