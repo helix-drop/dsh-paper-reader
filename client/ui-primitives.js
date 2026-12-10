@@ -337,9 +337,13 @@ function CloudSyncModal({ onClose, onSynced }) {
         body: JSON.stringify({ enabled, refreshPin }),
       })
       const v = await r.json()
-      if (!r.ok) throw new Error(v.error || '局域网快传切换失败')
+      if (!r.ok) throw new Error(r.status === 404 ? '请先彻底退出并重启 DeepSeek Harness 以加载局域网快传服务' : (v.error || '局域网快传切换失败'))
       setLanStatus(v)
-      setResultMsg(v.running ? `局域网快传已开启：${v.url}（快传码 ${v.pin}）` : '局域网快传已关闭。')
+      setResultMsg(v.running
+        ? (v.cloudPublished
+            ? `局域网快传已开启（地址已同步云端），在墨水屏直接输入 6 位快传码：${v.pin}`
+            : `局域网快传已开启：${v.url}（快传码 ${v.pin}）`)
+        : '局域网快传已关闭。')
     } catch (e) { setError(e.message || '局域网快传切换失败') }
     finally { setBusy(false) }
   }
@@ -708,13 +712,19 @@ function CloudSyncModal({ onClose, onSynced }) {
         ),
         lanStatus?.running ? h('div', { style: { marginTop: 8, padding: '8px 10px', borderRadius: 8, background: '#f0fdf4', border: '1px solid #bbf7d0', display: 'flex', flexDirection: 'column', gap: 6 } },
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } },
-            h('code', { style: { fontSize: 12, fontWeight: 700, color: '#166534' } }, `${lanStatus.url}  ·  快传码 ${lanStatus.pin}`),
+            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8 } },
+              h('span', { style: { fontSize: 12, color: '#166534' } }, '快传码'),
+              h('code', { style: { fontSize: 18, fontWeight: 700, letterSpacing: '0.12em', color: '#14532d' } }, lanStatus.pin),
+              lanStatus.cloudPublished
+                ? h('span', { style: { fontSize: 11, color: '#15803d', fontWeight: 600 } }, '已推送地址至云端')
+                : null
+            ),
             h('div', { style: { display: 'flex', gap: 6 } },
-              button('复制快传链接', () => handleCopyText(lanStatus.quickUri || lanStatus.url, '已复制局域网快传链接（含快传码），粘贴到墨水屏「局域网地址」即可'), 'rr-buttonQuiet', { style: { padding: '3px 8px', fontSize: 11 } }),
+              button('复制快传码', () => handleCopyText(lanStatus.pin, '已复制 6 位快传码'), 'rr-buttonQuiet', { style: { padding: '3px 8px', fontSize: 11 } }),
               button('刷新码', () => handleToggleLan(true, true), 'rr-buttonQuiet', { disabled: busy, style: { padding: '3px 8px', fontSize: 11 } })
             )
           ),
-          lanStatus.urls?.length > 1 ? h('div', { style: { fontSize: 11, color: '#52525b' } }, `备用地址：${lanStatus.urls.slice(1).join(' / ')}`) : null
+          h('div', { style: { fontSize: 11, color: '#52525b' } }, `局域网地址：${lanStatus.urls?.join(' / ') || lanStatus.url}`)
         ) : null
       ),
       h('div', { style: { marginTop: 14, paddingTop: 12, borderTop: '1px solid #e4e4e7' } },

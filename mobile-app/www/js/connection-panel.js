@@ -67,21 +67,19 @@ export function renderConnectionCardHtml(s, { syncing, syncAbortActive, syncStat
       <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
         <div class="wr-barRow" style="margin-bottom:8px;">
           <strong style="font-size:13px;">局域网快传</strong>
-          <span class="wr-badge ${s.lanUrl ? 'offline' : ''}">${s.lanUrl ? '已配置' : '未配置'}</span>
+          <span class="wr-badge ${s.lanPin ? 'offline' : ''}">${s.lanPin ? (s.lanUrl ? '已连接' : '已设码') : '未开启'}</span>
         </div>
-        <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
-          <label class="wr-field">局域网地址
+        <div class="wr-barRow" style="margin-bottom:8px;">
+          <input type="text" class="wr-input" id="set-lan-pin" placeholder="6 位快传码" inputmode="numeric" autocomplete="off" value="${escapeHtml(s.lanPin || '')}" style="flex:1;" />
+          <button type="button" class="wr-btnPrimary" data-act="connect-lan" style="white-space:nowrap;">连接</button>
+          ${s.lanPin || s.lanUrl ? '<button type="button" class="wr-btnGhost" data-act="clear-lan" style="white-space:nowrap;">断开</button>' : ''}
+        </div>
+        <details style="margin:2px 0 0;">
+          <summary style="font-size:11.5px;color:var(--fg-muted);cursor:pointer;">手动地址</summary>
+          <div style="margin-top:6px;">
             <input type="url" class="wr-input" id="set-lan-url" placeholder="http://192.168.x.x:4185" value="${escapeHtml(s.lanUrl || '')}" />
-          </label>
-          <label class="wr-field">快传码
-            <input type="text" class="wr-input" id="set-lan-pin" placeholder="6 位码" autocomplete="off" value="${escapeHtml(s.lanPin || '')}" />
-          </label>
-        </div>
-        <div class="wr-fxWrap8" style="display:flex;flex-wrap:wrap;">
-          <button type="button" class="wr-btnGhost" data-act="save-lan">保存</button>
-          <button type="button" class="wr-btnGhost" data-act="test-lan">测试</button>
-          ${s.lanUrl ? '<button type="button" class="wr-btnGhost" data-act="clear-lan">清除</button>' : ''}
-        </div>
+          </div>
+        </details>
       </div>
       <div data-role="sync-card-host" style="margin-top:10px;">${syncStatusCardHtml || ''}</div>
     </div>
@@ -190,26 +188,28 @@ export function bindConnectionCard(root, {
     }
   }
 
-  const saveLanBtn = root.querySelector('[data-act="save-lan"]')
-  if (saveLanBtn) {
-    saveLanBtn.onclick = async () => {
+  const connectLanBtn = root.querySelector('[data-act="connect-lan"]')
+  if (connectLanBtn) {
+    connectLanBtn.onclick = async () => {
       const f = readConnFields()
-      await updateSettings({ lanUrl: f.lanUrl, lanPin: f.lanPin })
-      showToast('已保存')
-      render()
-    }
-  }
-
-  const testLanBtn = root.querySelector('[data-act="test-lan"]')
-  if (testLanBtn) {
-    testLanBtn.onclick = async () => {
-      const f = readConnFields()
-      await updateSettings({ lanUrl: f.lanUrl, lanPin: f.lanPin })
+      if (!f.lanPin && !f.lanUrl) {
+        showToast('请输入 6 位快传码')
+        return
+      }
+      connectLanBtn.disabled = true
       try {
-        const res = await readerApi.testLanConnection(state.settings)
+        const res = await readerApi.connectLanWithPin(
+          { ...state.settings, serverUrl: f.serverUrl || state.settings.serverUrl, lanUrl: f.lanUrl, lanPin: f.lanPin },
+          f.lanPin,
+          f.lanUrl,
+        )
+        await updateSettings({ lanUrl: res.lanUrl, lanPin: res.lanPin })
         showToast(`局域网已连接 · ${res.books ?? 0} 本`)
+        render()
       } catch (err) {
-        showToast(`局域网失败：${err.message}`)
+        showToast(`快传失败：${err.message}`)
+      } finally {
+        connectLanBtn.disabled = false
       }
     }
   }
@@ -218,7 +218,7 @@ export function bindConnectionCard(root, {
   if (clearLanBtn) {
     clearLanBtn.onclick = async () => {
       await updateSettings({ lanUrl: '', lanPin: '' })
-      showToast('已清除')
+      showToast('已断开')
       render()
     }
   }

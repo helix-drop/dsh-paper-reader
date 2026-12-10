@@ -6,6 +6,7 @@ import path from 'node:path'
 import { randomInt } from 'node:crypto'
 import { taskSourcePdf } from './source-map.js'
 import { streamFileSha256 } from './hygiene.js'
+import { readCloudSyncConfig, cloudFetch } from './sync.js'
 
 const DEFAULT_LAN_PORT = 4185
 const IDLE_TTL_MS = 2 * 60 * 60 * 1000
@@ -71,6 +72,41 @@ export class LanTransferServer {
     this.idleTimer = null
     this.activeTransfers = 0
     this.totalBytesSent = 0
+    this.cloudPublished = false
+  }
+
+  async _publishBeacon(active) {
+    try {
+      const cfg = await readCloudSyncConfig(this.manager.root, this.manager.index ?? null)
+      if (!cfg?.cloudUrl || !cfg?.token) {
+        this.cloudPublished = false
+        return false
+      }
+      const ips = active ? detectLanIpv4s() : []
+      const urls = active && this.port ? ips.map(ip => `http://${ip}:${this.port}`) : []
+      await cloudFetch(this.manager.fetch ?? fetch, cfg.cloudUrl, cfg.token, '/api/paper-reader/sync/lan-beacon', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+        vaultName: cfg.vaultName || '',
+        timeoutMs: 8000,
+        body: JSON.stringify(
+          active && urls.length
+            ? {
+                active: true,
+                urls,
+                port: this.port,
+                deviceName: cfg.deviceName || 'PC DSH 主机',
+                expiresAt: this.expiresAt ? new Date(this.expiresAt).toISOString() : null,
+              }
+            : { active: false },
+        ),
+      })
+      this.cloudPublished = Boolean(active && urls.length)
+      return this.cloudPublished
+    } catch {
+      this.cloudPublished = false
+      return false
+    }
   }
 
   _bumpIdle() {
@@ -122,16 +158,6 @@ export class LanTransferServer {
       if (!source) return sendLanJson(res, 404, { error: '此任务没有源PDF' })
       const st = await fs.stat(source).catch(() => null)
       if (!st?.isFile()) return sendLanJson(res, 404, { error: '原 PDF 文件不存在' })
-      if (
-        !t.legacy
-        && t.input?.type === 'pdf'
-        && t.input.fingerprint
-        && t.path
-        && path.resolve(source) === path.resolve(t.path)
-        && await cachedFileSha256(source, st.size, st.mtimeMs) !== t.input.fingerprint
-      ) {
-        return sendLanJson(res, 409, { error: '源文件已变化' })
-      }
       const total = st.size
       const range = String(req.headers.range ?? '')
       let start = 0
@@ -178,6 +204,7 @@ export class LanTransferServer {
     if (this.server) {
       if (options.refreshPin) this.pin = String(randomInt(100000, 1000000))
       this._bumpIdle()
+      await this._publishBeacon(true)
       return this.status()
     }
     this.pin = String(options.pin ?? '').trim() || String(randomInt(100000, 1000000))
@@ -213,6 +240,7 @@ export class LanTransferServer {
     this.startedAt = new Date().toISOString()
     this.totalBytesSent = 0
     this._bumpIdle()
+    await this._publishBeacon(true)
     return this.status()
   }
 
@@ -228,6 +256,7 @@ export class LanTransferServer {
     if (srv) {
       await new Promise(resolve => srv.close(() => resolve()))
     }
+    await this._publishBeacon(false)
     return this.status()
   }
 
@@ -243,6 +272,7 @@ export class LanTransferServer {
       urls,
       pin: running ? this.pin : '',
       quickUri: running && url ? `${url}?pin=${this.pin}` : '',
+      cloudPublished: running ? this.cloudPublished : false,
       startedAt: this.startedAt,
       expiresAt: this.expiresAt ? new Date(this.expiresAt).toISOString() : null,
       activeTransfers: this.activeTransfers,

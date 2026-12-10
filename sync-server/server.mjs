@@ -387,6 +387,17 @@ export async function createSyncServer(options = {}) {
     },
     {
       method: 'POST',
+      pattern: /^\/sync\/lan-beacon$/,
+      rootOnly: true,
+      handler: async req => store.setLanBeacon(await readJsonBody(req, 16 * 1024)),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/lan-beacon$/,
+      handler: async () => store.getLanBeacon(),
+    },
+    {
+      method: 'POST',
       pattern: /^\/sync\/prune$/,
       handler: async req => store.pruneCache(await readJsonBody(req).catch(() => ({}))),
     },

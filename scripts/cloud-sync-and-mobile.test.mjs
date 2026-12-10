@@ -1643,31 +1643,52 @@ test('LAN Fast-Transfer server serves PIN-protected 3-way concurrent Range PDFs 
     assert.match(st.pin, /^\d{6}$/)
     const localLanUrl = `http://127.0.0.1:${st.port}`
 
-    // Wrong PIN rejected
-    const badPing = await fetch(`${localLanUrl}/api/paper-reader/lan/ping`, { headers: { 'x-lan-pin': '000000' } })
-    assert.equal(badPing.status, 401)
+    // Publish LAN beacon to cloud (as PC DSH does automatically when cloud sync is configured)
+    await store.setLanBeacon({ active: true, urls: [localLanUrl], port: st.port, deviceName: 'Test Mac' })
 
-    // Right PIN via quickUri (?pin=...) accepted
-    const pingRes = await readerApi.testLanConnection({ lanUrl: `${localLanUrl}?pin=${st.pin}` })
-    assert.equal(pingRes.ok, true)
+    // Wrong PIN rejected via connectLanWithPin
+    await assert.rejects(
+      () => readerApi.connectLanWithPin({ serverUrl: cloudUrl, token }, '000000'),
+      /快传码错误/,
+    )
 
-    // Download 9MB PDF via LAN (with intentionally unreachable cloud URL to prove 100% LAN transfer)
+    // Right 6-digit PIN ONLY (no lanUrl entered!) -> auto-discovers PC LAN address via Cloud Beacon!
+    const connected = await readerApi.connectLanWithPin({ serverUrl: cloudUrl, token }, st.pin)
+    assert.equal(connected.ok, true)
+    assert.equal(connected.lanUrl, localLanUrl)
+
+    // Simulate previous partial Cloud download (chunk 0 already saved in IndexedDB at 2MB size)
+    const chunk0Size = 2 * 1024 * 1024
+    await offlineDb.savePdfDownloadMeta(taskId, {
+      totalBytes: totalSize,
+      chunkSize: chunk0Size,
+      totalChunks: Math.ceil(totalSize / chunk0Size),
+    })
+    await offlineDb.savePdfDownloadChunk(taskId, 0, new Blob([pdfBuf.subarray(0, chunk0Size)]))
+
+    // Now download with ONLY lanPin + cloudUrl (no manual lanUrl!):
+    // Must discover LAN via Cloud Beacon, resume from chunk 0 (skipping first 2MB!), and transfer rest via LAN!
     const lanProgress = []
     const blobUrl = await readerApi.downloadFullPdf(
-      { serverUrl: 'http://127.0.0.1:1', lanUrl: `${localLanUrl}?pin=${st.pin}`, token: '' },
+      { serverUrl: cloudUrl, token, lanPin: st.pin },
       taskId,
       { onProgress: p => lanProgress.push(p) },
     )
     assert.match(blobUrl, /^blob:/)
-    assert.ok(lanProgress.some(p => p.viaLan === true))
+    assert.ok(lanProgress.some(p => p.viaLan === true), 'Must switch to LAN fast-transfer')
+    assert.ok(lanProgress.some(p => p.resumed === true), 'Must preserve prior 2MB Cloud resume chunk')
     const cachedLan = await offlineDb.getPdf(taskId)
     const gotBytes = Buffer.from(await cachedLan.blob.arrayBuffer())
     assert.equal(gotBytes.length, totalSize)
     assert.equal(hash(gotBytes), pdfSha)
-    assert.ok(lanServer.status().totalBytesSent >= totalSize)
+    assert.ok(
+      lanServer.status().totalBytesSent <= totalSize - chunk0Size + 1024,
+      `Chunk 0 (2MB) should be reused from IndexedDB instead of re-downloaded via LAN (sent=${lanServer.status().totalBytesSent})`,
+    )
 
-    // Stop LAN server -> mobile seamlessly falls back to Cloud when LAN is offline
+    // Stop LAN server & clear cloud beacon -> mobile seamlessly falls back to Cloud when LAN is offline
     await lanServer.stop()
+    await store.setLanBeacon({ active: false })
     const fallbackTaskId = '55555555-5555-4555-8555-555555555555'
     const smallPdf = Buffer.from('%PDF-1.7\nfallback-cloud-content\n')
     await store.savePdf(fallbackTaskId, smallPdf)

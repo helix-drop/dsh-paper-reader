@@ -113,6 +113,7 @@ export class CloudSyncStore {
     this.libraryFile = path.join(this.dataDir, 'library.json')
     this.revisionsFile = path.join(this.dataDir, 'revisions.json')
     this.noticesFile = path.join(this.dataDir, 'pipeline-notices.json')
+    this.lanBeaconFile = path.join(this.dataDir, 'lan-beacon.json')
     this.bookmarkStore = new BookmarkStore(path.join(this.dataDir, 'bookmarks-v1.json'))
     this.progressStore = new ReadingProgressStore(path.join(this.dataDir, 'reading-progress-v1.json'))
     this.librarySearcher = createLibrarySearcher()
@@ -882,6 +883,39 @@ export class CloudSyncStore {
       renamedBooks,
       deletedTaskIds,
     }
+  }
+
+  async setLanBeacon(payload = {}) {
+    const active = payload?.active === true
+    const urls = active && Array.isArray(payload.urls)
+      ? payload.urls
+          .map(u => String(u || '').trim().replace(/\/+$/, ''))
+          .filter(u => /^https?:\/\/[^/\s]+/i.test(u))
+          .slice(0, 8)
+      : []
+    const record = active && urls.length
+      ? {
+          active: true,
+          urls,
+          port: Number(payload.port) || 0,
+          deviceName: String(payload.deviceName || '').trim().slice(0, 80),
+          expiresAt: payload.expiresAt || new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+          updatedAt: new Date().toISOString(),
+        }
+      : { active: false, urls: [], port: 0, deviceName: '', expiresAt: null, updatedAt: new Date().toISOString() }
+    await writeAtomic(this.lanBeaconFile, record)
+    return record
+  }
+
+  async getLanBeacon() {
+    const saved = await readJson(this.lanBeaconFile, null).catch(() => null)
+    if (!saved?.active || !Array.isArray(saved.urls) || !saved.urls.length) {
+      return { active: false, urls: [], port: 0, deviceName: '', expiresAt: null }
+    }
+    if (saved.expiresAt && Date.now() > Date.parse(saved.expiresAt)) {
+      return { active: false, urls: [], port: 0, deviceName: '', expiresAt: saved.expiresAt, expired: true }
+    }
+    return saved
   }
 
   async pullState() {
