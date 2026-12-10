@@ -187,6 +187,36 @@ export const offlineDb = {
     return withStore('pdfs', 'readwrite', s => reqPromise(s.put({ blob, cachedAt: Date.now() }, taskId)))
   },
 
+  async getPdfDownloadMeta(taskId) {
+    return withStore('assets', 'readonly', s => reqPromise(s.get(`${taskId}::__pdfpart__:meta`))).catch(() => null)
+  },
+
+  async savePdfDownloadMeta(taskId, meta) {
+    return withStore('assets', 'readwrite', s => reqPromise(s.put({ ...meta, updatedAt: Date.now() }, `${taskId}::__pdfpart__:meta`)))
+  },
+
+  async getPdfDownloadChunk(taskId, index) {
+    return withStore('assets', 'readonly', s => reqPromise(s.get(`${taskId}::__pdfpart__:${index}`))).catch(() => null)
+  },
+
+  async savePdfDownloadChunk(taskId, index, blob) {
+    return withStore('assets', 'readwrite', s => reqPromise(s.put({ blob, savedAt: Date.now() }, `${taskId}::__pdfpart__:${index}`)))
+  },
+
+  async clearPdfDownloadParts(taskId) {
+    await withStore('assets', 'readwrite', s => new Promise((resolve, reject) => {
+      const req = s.openCursor()
+      const prefix = `${taskId}::__pdfpart__:`
+      req.onsuccess = () => {
+        const cursor = req.result
+        if (!cursor) { resolve(); return }
+        if (typeof cursor.key === 'string' && cursor.key.startsWith(prefix)) cursor.delete()
+        cursor.continue()
+      }
+      req.onerror = () => reject(req.error)
+    })).catch(() => {})
+  },
+
   async getAllProgress() {
     const rows = await withStore('progress', 'readonly', async s => {
       const keys = await reqPromise(s.getAllKeys())

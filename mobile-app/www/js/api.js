@@ -155,6 +155,123 @@ async function fetchAndStoreCover(settings, taskId, wantSha, { signal } = {}) {
   return url
 }
 
+const PDF_DOWNLOAD_CHUNK_BYTES = 2 * 1024 * 1024
+
+function parseContentRangeTotal(headerVal) {
+  const m = /bytes\s+\d+-\d+\/(\d+)/i.exec(String(headerVal || ''))
+  return m ? Number(m[1]) : 0
+}
+
+async function downloadPdfResumable(settings, taskId, { signal, chunkBytes = PDF_DOWNLOAD_CHUNK_BYTES, onProgress } = {}) {
+  const cached = await offlineDb.getPdf(taskId)
+  if (cached?.blob) return { blob: cached.blob, fromCache: true, resumed: false }
+
+  const route = `/pipeline/tasks/${encodeURIComponent(taskId)}/source`
+  const probe = await apiFetch(settings, route, {
+    headers: { Range: 'bytes=0-0' },
+    timeoutMs: 30000,
+    retries: 2,
+    signal,
+  })
+  if (probe.status === 400 || probe.status === 404) {
+    return { skipped: true }
+  }
+  if (!probe.ok && probe.status !== 206) {
+    throw new Error(`原 PDF 下载失败 (${probe.status})`)
+  }
+
+  const totalBytes = probe.status === 206 ? parseContentRangeTotal(probe.headers?.get?.('content-range')) : 0
+  if (probe.status === 200 || !totalBytes || totalBytes <= chunkBytes) {
+    const fullRes = probe.status === 200
+      ? probe
+      : await apiFetch(settings, route, { timeoutMs: 60000, retries: 2, signal })
+    if (!fullRes.ok) throw new Error(`原 PDF 下载失败 (${fullRes.status})`)
+    const blob = await fullRes.blob()
+    await offlineDb.savePdf(taskId, blob)
+    await offlineDb.clearPdfDownloadParts(taskId)
+    onProgress?.({ loadedBytes: blob.size, totalBytes: blob.size, pct: 100, resumed: false })
+    return { blob, fromCache: false, resumed: false }
+  }
+
+  const totalChunks = Math.ceil(totalBytes / chunkBytes)
+  const prevMeta = await offlineDb.getPdfDownloadMeta(taskId)
+  if (!prevMeta || prevMeta.totalBytes !== totalBytes || prevMeta.chunkSize !== chunkBytes) {
+    await offlineDb.clearPdfDownloadParts(taskId)
+    await offlineDb.savePdfDownloadMeta(taskId, { totalBytes, chunkSize: chunkBytes, totalChunks })
+  }
+
+  const parts = new Array(totalChunks)
+  let loadedBytes = 0
+  let resumed = false
+
+  for (let idx = 0; idx < totalChunks; idx++) {
+    if (signal?.aborted) throw Object.assign(new Error('已取消同步'), { cancelled: true })
+    const start = idx * chunkBytes
+    const end = Math.min(totalBytes - 1, start + chunkBytes - 1)
+    const expectedLen = end - start + 1
+
+    const existing = await offlineDb.getPdfDownloadChunk(taskId, idx)
+    if (existing?.blob && existing.blob.size === expectedLen) {
+      parts[idx] = existing.blob
+      loadedBytes += expectedLen
+      resumed = true
+      onProgress?.({
+        loadedBytes,
+        totalBytes,
+        pct: Math.min(99, Math.round((loadedBytes / totalBytes) * 100)),
+        resumed: true,
+      })
+      continue
+    }
+
+    let partBlob = null
+    let lastErr = null
+    for (let attempt = 0; attempt <= 3; attempt++) {
+      if (signal?.aborted) throw Object.assign(new Error('已取消同步'), { cancelled: true })
+      try {
+        const res = await apiFetch(settings, route, {
+          headers: { Range: `bytes=${start}-${end}` },
+          timeoutMs: 45000,
+          retries: 0,
+          signal,
+        })
+        if (res.status === 200) {
+          const fullBlob = await res.blob()
+          await offlineDb.savePdf(taskId, fullBlob)
+          await offlineDb.clearPdfDownloadParts(taskId)
+          onProgress?.({ loadedBytes: fullBlob.size, totalBytes: fullBlob.size, pct: 100, resumed })
+          return { blob: fullBlob, fromCache: false, resumed }
+        }
+        if (res.status !== 206) throw new Error(`PDF 分片下载失败 (${res.status})`)
+        const b = await res.blob()
+        if (b.size !== expectedLen) throw new Error(`PDF 分片大小不完整 (${b.size}/${expectedLen})`)
+        partBlob = b
+        break
+      } catch (err) {
+        if (err?.cancelled || signal?.aborted) throw err
+        lastErr = err
+        if (attempt < 3) await new Promise(r => setTimeout(r, Math.min(8000, 1000 * (2 ** attempt))))
+      }
+    }
+    if (!partBlob) throw lastErr || new Error('PDF 分片下载失败')
+    await offlineDb.savePdfDownloadChunk(taskId, idx, partBlob)
+    parts[idx] = partBlob
+    loadedBytes += expectedLen
+    onProgress?.({
+      loadedBytes,
+      totalBytes,
+      pct: Math.min(99, Math.round((loadedBytes / totalBytes) * 100)),
+      resumed,
+    })
+  }
+
+  const finalBlob = new Blob(parts, { type: 'application/pdf' })
+  await offlineDb.savePdf(taskId, finalBlob)
+  await offlineDb.clearPdfDownloadParts(taskId)
+  onProgress?.({ loadedBytes: totalBytes, totalBytes, pct: 100, resumed })
+  return { blob: finalBlob, fromCache: false, resumed }
+}
+
 export const readerApi = {
   getCachedCoverUrl(taskId, expectedSha = '') {
     if (!coverUrlCache.has(taskId)) return undefined
@@ -491,20 +608,26 @@ export const readerApi = {
           if (signal?.aborted) break
           const doc = pdfQueue[i]
           try {
-            const res = await apiFetch(
-              settings,
-              `/pipeline/tasks/${encodeURIComponent(doc.id)}/source`,
-              { signal, timeoutMs: 600000 },
-            )
-            if (res.status === 400 || res.status === 404) {
-              skippedPdfs++
-            } else if (!res.ok) {
-              failedPdfs++
-            } else {
-              const blob = await res.blob()
-              await offlineDb.savePdf(doc.id, blob)
-              syncedPdfs++
-            }
+            const res = await downloadPdfResumable(settings, doc.id, {
+              signal,
+              onProgress: p => {
+                const bookFrac = (i + (p.pct / 100)) / pdfQueue.length
+                const mbDone = Math.round(p.loadedBytes / 1048576)
+                const mbTotal = Math.max(1, Math.round(p.totalBytes / 1048576))
+                onProgress?.({
+                  phase: 'pdfs',
+                  phaseLabel: p.resumed ? `续传原 PDF (${mbDone}/${mbTotal} MB)` : `下载原 PDF (${mbDone}/${mbTotal} MB)`,
+                  done: i,
+                  total: pdfQueue.length,
+                  skipped: skippedPdfs,
+                  failed: failedPdfs,
+                  pct: Math.min(98, Math.round(68 + bookFrac * 30)),
+                  title: doc.name || '',
+                })
+              },
+            })
+            if (res.skipped) skippedPdfs++
+            else syncedPdfs++
           } catch (err) {
             if (err?.cancelled || signal?.aborted) break
             failedPdfs++
@@ -681,18 +804,10 @@ export const readerApi = {
     }
   },
 
-  async downloadFullPdf(settings, taskId, { signal } = {}) {
-    const cached = await offlineDb.getPdf(taskId)
-    if (cached?.blob) return URL.createObjectURL(cached.blob)
-    const res = await apiFetch(
-      settings,
-      `/pipeline/tasks/${encodeURIComponent(taskId)}/source`,
-      { timeoutMs: 600000, signal },
-    )
-    if (!res.ok) throw new Error('原 PDF 尚未同步到云端')
-    const blob = await res.blob()
-    await offlineDb.savePdf(taskId, blob)
-    return URL.createObjectURL(blob)
+  async downloadFullPdf(settings, taskId, { signal, onProgress, chunkBytes } = {}) {
+    const res = await downloadPdfResumable(settings, taskId, { signal, onProgress, chunkBytes })
+    if (res.skipped || !res.blob) throw new Error('原 PDF 尚未同步到云端')
+    return URL.createObjectURL(res.blob)
   },
 
   async searchLibrary(settings, query, { documents = [], meta = {}, includeHidden = false, signal } = {}) {

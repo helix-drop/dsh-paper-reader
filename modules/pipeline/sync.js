@@ -11,7 +11,11 @@ import { atomic, exists, json } from './tasks/shared.js'
 import { collectCoverAsset, taskCoverMeta } from './cover.js'
 
 const SYNC_CONFIG_FILE = '.pipeline/cloud-sync.json'
-const PDF_CHUNK_BYTES = 8 * 1024 * 1024
+const PDF_CHUNK_BYTES = 2 * 1024 * 1024
+const MIN_PDF_CHUNK_BYTES = 512 * 1024
+const PDF_CHUNK_TIMEOUT_MS = 60_000
+const PDF_CHUNK_MAX_RETRIES = 5
+const PDF_UPLOAD_CONCURRENCY = 2
 const pdfHashCache = new Map()
 
 async function hashFileStream(filePath, size, mtimeMs) {
@@ -381,13 +385,47 @@ export async function applyRemoteCorrections(manager, remoteItems = []) {
 }
 
 export async function cloudFetch(fetchImpl, cloudUrl, token, route, options = {}) {
-  const { vaultName = '', ...fetchOpts } = options
+  const { vaultName = '', timeoutMs = 0, signal: outerSignal, ...fetchOpts } = options
   const headers = {
     ...(fetchOpts.headers ?? {}),
     authorization: `Bearer ${token}`,
     ...(vaultName ? { 'x-dsh-vault': encodeURIComponent(vaultName) } : {}),
   }
-  const res = await fetchImpl(`${cloudUrl}${route}`, { ...fetchOpts, headers })
+  let ctrl = null
+  let timer = null
+  let onOuterAbort = null
+  let timedOut = false
+  if (timeoutMs > 0 || outerSignal) {
+    ctrl = new AbortController()
+    if (outerSignal) {
+      if (outerSignal.aborted) ctrl.abort()
+      else {
+        onOuterAbort = () => ctrl.abort()
+        outerSignal.addEventListener('abort', onOuterAbort, { once: true })
+      }
+    }
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true
+        ctrl.abort()
+      }, timeoutMs)
+    }
+  }
+  let res
+  try {
+    res = await fetchImpl(`${cloudUrl}${route}`, { ...fetchOpts, headers, ...(ctrl ? { signal: ctrl.signal } : {}) })
+  } catch (err) {
+    if (timedOut) {
+      const te = new Error(`云端同步请求超时 (${Math.round(timeoutMs / 1000)}s)`)
+      te.code = 'ETIMEDOUT'
+      te.retryable = true
+      throw te
+    }
+    throw err
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (outerSignal && onOuterAbort) outerSignal.removeEventListener('abort', onOuterAbort)
+  }
   const text = await res.text()
   let data = null
   try {
@@ -473,60 +511,207 @@ export async function setCloudPairingEnabled(root, enabled, options = {}) {
   })
 }
 
-export async function uploadPdfToCloud(fetchImpl, cloudUrl, token, taskId, pdfPath, sha256, bytesTotal, onProgress) {
-  const encodedId = encodeURIComponent(taskId)
-  if (bytesTotal <= PDF_CHUNK_BYTES) {
-    const pdfBytes = await fs.readFile(pdfPath)
-    return cloudFetch(
-      fetchImpl,
-      cloudUrl,
-      token,
-      `/api/paper-reader/sync/push-pdf/${encodedId}?sha256=${encodeURIComponent(sha256)}`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/pdf' },
-        body: pdfBytes,
-      },
-    )
+function computeMissingPdfChunks(totalBytes, receivedRanges = [], chunkBytes = PDF_CHUNK_BYTES) {
+  const sorted = (Array.isArray(receivedRanges) ? receivedRanges : [])
+    .filter(r => Array.isArray(r) && r.length === 2 && r[1] > r[0])
+    .sort((a, b) => a[0] - b[0])
+  const gaps = []
+  let cursor = 0
+  for (const [s, e] of sorted) {
+    if (s > cursor) gaps.push([cursor, Math.min(s, totalBytes)])
+    if (e > cursor) cursor = Math.min(e, totalBytes)
   }
+  if (cursor < totalBytes) gaps.push([cursor, totalBytes])
+  const chunks = []
+  const size = Math.max(MIN_PDF_CHUNK_BYTES, Number(chunkBytes) || PDF_CHUNK_BYTES)
+  for (const [gs, ge] of gaps) {
+    for (let off = gs; off < ge; off += size) {
+      chunks.push({ offset: off, length: Math.min(size, ge - off) })
+    }
+  }
+  return chunks
+}
 
-  const uploadId = randomUUID()
-  const fh = await fs.open(pdfPath, 'r')
-  const buf = Buffer.allocUnsafe(PDF_CHUNK_BYTES)
-  let fallbackToStream = false
-  try {
-    let offset = 0
-    while (offset < bytesTotal) {
-      const toRead = Math.min(PDF_CHUNK_BYTES, bytesTotal - offset)
-      const { bytesRead } = await fh.read(buf, 0, toRead, offset)
-      if (!bytesRead) break
-      const slice = buf.subarray(0, bytesRead)
+function isRetryableChunkError(err) {
+  if (!err) return false
+  if (err.retryable || err.code === 'ETIMEDOUT') return true
+  const st = Number(err.status || 0)
+  if (st === 408 || st === 429 || st >= 500) return true
+  if (st === 400 && /分片校验失败/.test(String(err.message || ''))) return true
+  if (!st) return true // network socket reset / fetch failed
+  return false
+}
+
+const waitMs = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+export async function uploadPdfToCloud(fetchImpl, cloudUrl, token, taskId, pdfPath, sha256, bytesTotal, onProgress, options = {}) {
+  const encodedId = encodeURIComponent(taskId)
+  const vaultName = options.vaultName || ''
+  let activeChunkBytes = Math.max(MIN_PDF_CHUNK_BYTES, Number(options.chunkBytes) || PDF_CHUNK_BYTES)
+  const timeoutMs = Number(options.timeoutMs) || PDF_CHUNK_TIMEOUT_MS
+  const maxRetries = options.maxRetries ?? PDF_CHUNK_MAX_RETRIES
+  const retryBaseMs = options.retryBaseMs ?? 1000
+  const signal = options.signal
+
+  if (bytesTotal <= activeChunkBytes) {
+    const pdfBytes = await fs.readFile(pdfPath)
+    let lastErr = null
+    for (let attempt = 0; attempt <= 2; attempt++) {
       try {
-        await cloudFetch(
+        return await cloudFetch(
           fetchImpl,
           cloudUrl,
           token,
-          `/api/paper-reader/sync/push-pdf-chunk/${encodedId}?uploadId=${encodeURIComponent(uploadId)}&offset=${offset}&total=${bytesTotal}`,
+          `/api/paper-reader/sync/push-pdf/${encodedId}?sha256=${encodeURIComponent(sha256)}`,
           {
             method: 'POST',
-            headers: { 'content-type': 'application/octet-stream' },
-            body: slice,
+            headers: { 'content-type': 'application/pdf' },
+            body: pdfBytes,
+            vaultName,
+            timeoutMs,
+            signal,
           },
         )
       } catch (err) {
-        if (offset === 0 && err?.status === 404) {
-          fallbackToStream = true
-          break
-        }
-        throw err
+        lastErr = err
+        if (signal?.aborted || !isRetryableChunkError(err) || attempt === 2) throw err
+        await waitMs(Math.min(8000, retryBaseMs * (2 ** attempt)))
       }
-      offset += bytesRead
-      const pct = Math.min(100, Math.round((offset / bytesTotal) * 100))
-      onProgress?.({ detail: `上传 PDF 分片 ${pct}% (${Math.round(offset / 1048576)}/${Math.round(bytesTotal / 1048576)} MB)` })
     }
+    throw lastErr
+  }
+
+  const cleanSha = String(sha256 || '').trim().toLowerCase()
+  const uploadId = cleanSha ? `pdf-${cleanSha.slice(0, 32)}` : randomUUID()
+  let resumableServer = false
+  let receivedRanges = []
+  let uploadedBytes = 0
+  let resumed = false
+
+  try {
+    const st = await cloudFetch(
+      fetchImpl,
+      cloudUrl,
+      token,
+      `/api/paper-reader/sync/pdf-upload-status/${encodedId}?uploadId=${encodeURIComponent(uploadId)}&total=${bytesTotal}&sha256=${encodeURIComponent(cleanSha)}`,
+      { vaultName, timeoutMs: 15_000, signal },
+    )
+    resumableServer = true
+    if (st?.exists && st?.matchesExpected && Array.isArray(st.ranges) && st.receivedBytes > 0) {
+      receivedRanges = st.ranges
+      uploadedBytes = Math.min(bytesTotal, Number(st.receivedBytes) || 0)
+      resumed = true
+    }
+  } catch (err) {
+    if (err?.status !== 404) {
+      // Transient status probe failure falls back safely to sequential start
+      resumableServer = false
+    }
+  }
+
+  const queue = computeMissingPdfChunks(bytesTotal, receivedRanges, activeChunkBytes)
+  let effectiveConcurrency = resumableServer ? Math.max(1, Math.min(4, Number(options.concurrency) || PDF_UPLOAD_CONCURRENCY)) : 1
+  const startedAt = Date.now()
+  let newlyUploadedBytes = 0
+  let fallbackToStream = false
+  let fatalErr = null
+
+  if (resumed && uploadedBytes > 0) {
+    const pct = Math.min(100, Math.round((uploadedBytes / bytesTotal) * 100))
+    onProgress?.({
+      detail: `断点续传 PDF ${pct}% (${Math.round(uploadedBytes / 1048576)}/${Math.max(1, Math.round(bytesTotal / 1048576))} MB)`,
+      resumed: true,
+    })
+  }
+
+  const fh = await fs.open(pdfPath, 'r')
+  try {
+    const runWorker = async workerIdx => {
+      while (!fatalErr && !fallbackToStream && !signal?.aborted) {
+        if (workerIdx >= effectiveConcurrency) return
+        const item = queue.shift()
+        if (!item) return
+
+        const buf = Buffer.allocUnsafe(item.length)
+        const { bytesRead } = await fh.read(buf, 0, item.length, item.offset)
+        if (!bytesRead) continue
+        const slice = buf.subarray(0, bytesRead)
+        const chunkSha = createHash('sha256').update(slice).digest('hex')
+
+        let chunkOk = false
+        let splitDone = false
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+          if (signal?.aborted) throw new Error('上传已取消')
+          try {
+            await cloudFetch(
+              fetchImpl,
+              cloudUrl,
+              token,
+              `/api/paper-reader/sync/push-pdf-chunk/${encodedId}?uploadId=${encodeURIComponent(uploadId)}&offset=${item.offset}&total=${bytesTotal}&sha256=${encodeURIComponent(cleanSha)}`,
+              {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/octet-stream',
+                  'x-chunk-sha256': chunkSha,
+                },
+                body: slice,
+                vaultName,
+                timeoutMs,
+                signal,
+              },
+            )
+            chunkOk = true
+            break
+          } catch (err) {
+            if (item.offset === 0 && err?.status === 404) {
+              fallbackToStream = true
+              return
+            }
+            if (err?.status === 413 && bytesRead > MIN_PDF_CHUNK_BYTES) {
+              const half = Math.max(MIN_PDF_CHUNK_BYTES, Math.floor(bytesRead / 2))
+              activeChunkBytes = Math.min(activeChunkBytes, half)
+              effectiveConcurrency = 1
+              queue.unshift(
+                { offset: item.offset, length: half },
+                { offset: item.offset + half, length: bytesRead - half },
+              )
+              splitDone = true
+              break
+            }
+            if (!isRetryableChunkError(err) || attempt === maxRetries) {
+              fatalErr = err
+              return
+            }
+            effectiveConcurrency = 1
+            const delay = Math.min(12_000, retryBaseMs * (2 ** attempt))
+            onProgress?.({
+              detail: `PDF 分片重试 (${attempt + 1}/${maxRetries}) · ${Math.round(uploadedBytes / 1048576)}/${Math.max(1, Math.round(bytesTotal / 1048576))} MB`,
+            })
+            await waitMs(delay)
+          }
+        }
+        if (splitDone) continue
+        if (!chunkOk) return
+
+        uploadedBytes = Math.min(bytesTotal, uploadedBytes + bytesRead)
+        newlyUploadedBytes += bytesRead
+        const elapsedSec = Math.max(0.2, (Date.now() - startedAt) / 1000)
+        const mbPerSec = (newlyUploadedBytes / 1048576 / elapsedSec).toFixed(1)
+        const pct = Math.min(100, Math.round((uploadedBytes / bytesTotal) * 100))
+        const verb = resumed ? '续传 PDF 分片' : '上传 PDF 分片'
+        onProgress?.({
+          detail: `${verb} ${pct}% (${Math.round(uploadedBytes / 1048576)}/${Math.max(1, Math.round(bytesTotal / 1048576))} MB · ${mbPerSec} MB/s)`,
+        })
+      }
+    }
+
+    const workers = Array.from({ length: effectiveConcurrency }, (_, idx) => runWorker(idx))
+    await Promise.all(workers)
   } finally {
     await fh.close()
   }
+
+  if (fatalErr) throw fatalErr
 
   if (fallbackToStream) {
     return cloudFetch(
@@ -542,16 +727,31 @@ export async function uploadPdfToCloud(fetchImpl, cloudUrl, token, taskId, pdfPa
         },
         body: createReadStream(pdfPath),
         duplex: 'half',
+        vaultName,
+        signal,
       },
     )
   }
 
   onProgress?.({ detail: '校验并合并 PDF 分片...' })
-  return cloudFetch(fetchImpl, cloudUrl, token, `/api/paper-reader/sync/commit-pdf/${encodedId}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ uploadId, sha256, totalBytes: bytesTotal }),
-  })
+  let commitErr = null
+  for (let attempt = 0; attempt <= 2; attempt++) {
+    try {
+      return await cloudFetch(fetchImpl, cloudUrl, token, `/api/paper-reader/sync/commit-pdf/${encodedId}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({ uploadId, sha256: cleanSha, totalBytes: bytesTotal }),
+        vaultName,
+        timeoutMs: 180_000,
+        signal,
+      })
+    } catch (err) {
+      commitErr = err
+      if (signal?.aborted || !isRetryableChunkError(err) || attempt === 2) throw err
+      await waitMs(Math.min(8000, retryBaseMs * (2 ** attempt)))
+    }
+  }
+  throw commitErr
 }
 
 export async function syncWithCloud(manager, options = {}) {
@@ -731,6 +931,7 @@ export async function syncWithCloud(manager, options = {}) {
           pdfJob.sha256,
           pdfJob.bytes,
           p => report({ phase: 'pdfs', currentBook: pdfJob.name, completedBooks: i, totalBooks: pdfQueue.length, ...p }),
+          { vaultName: config.vaultName },
         )
         pushedPdfs++
         if (digest) knownPdfHashes.add(digest)

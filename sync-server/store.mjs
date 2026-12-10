@@ -50,6 +50,25 @@ async function writeAtomic(file, value) {
   }
 }
 
+function mergeByteRanges(ranges, nextRange) {
+  const list = Array.isArray(ranges)
+    ? ranges.filter(r => Array.isArray(r) && r.length === 2 && Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[1] > r[0])
+    : []
+  if (nextRange && nextRange[1] > nextRange[0]) list.push([nextRange[0], nextRange[1]])
+  list.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const merged = []
+  for (const [s, e] of list) {
+    const last = merged[merged.length - 1]
+    if (!last || s > last[1]) merged.push([s, e])
+    else if (e > last[1]) last[1] = e
+  }
+  return merged
+}
+
+function sumByteRanges(ranges) {
+  return (ranges || []).reduce((acc, [s, e]) => acc + Math.max(0, e - s), 0)
+}
+
 function slimReadingBlocks(blocks) {
   if (!Array.isArray(blocks)) return blocks
   return blocks.map(b => {
@@ -98,6 +117,22 @@ export class CloudSyncStore {
     this.progressStore = new ReadingProgressStore(path.join(this.dataDir, 'reading-progress-v1.json'))
     this.librarySearcher = createLibrarySearcher()
     this.queue = Promise.resolve()
+    this._uploadLocks = new Map()
+  }
+
+  async _withUploadLock(key, fn) {
+    const prev = this._uploadLocks.get(key) ?? Promise.resolve()
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const chained = prev.catch(() => {}).then(() => gate)
+    this._uploadLocks.set(key, chained)
+    await prev.catch(() => {})
+    try {
+      return await fn()
+    } finally {
+      release()
+      if (this._uploadLocks.get(key) === chained) this._uploadLocks.delete(key)
+    }
   }
 
   blobPdfPath(sha256) {
@@ -391,7 +426,48 @@ export class CloudSyncStore {
     })
   }
 
-  async writePdfChunk(taskId, { uploadId, offset = 0, chunk, totalBytes = 0 } = {}) {
+  async getPdfUploadStatus(taskId, { uploadId, totalBytes = 0, sha256 = '' } = {}) {
+    const safeId = assertSafeId(taskId, '任务编号')
+    const safeUploadId = assertSafeId(uploadId, '上传编号')
+    const uploadsDir = path.join(this.bookDir(safeId), 'uploads')
+    const partFile = path.join(uploadsDir, `${safeUploadId}.part`)
+    const metaFile = path.join(uploadsDir, `${safeUploadId}.meta.json`)
+    const [st, meta] = await Promise.all([
+      fs.stat(partFile).catch(() => null),
+      readJson(metaFile, null).catch(() => null),
+    ])
+    if (!st?.isFile() || !meta) {
+      return {
+        exists: false,
+        uploadId: safeUploadId,
+        totalBytes: Number(totalBytes) || 0,
+        receivedBytes: 0,
+        contiguousOffset: 0,
+        ranges: [],
+        matchesExpected: false,
+      }
+    }
+    const expTotal = Number(totalBytes) || 0
+    const expSha = String(sha256 || '').trim().toLowerCase()
+    const metaSha = String(meta.sha256 || '').trim().toLowerCase()
+    const matchesExpected = (!expTotal || Number(meta.totalBytes) === expTotal)
+      && (!expSha || !metaSha || metaSha === expSha)
+    const ranges = matchesExpected ? mergeByteRanges(meta.ranges) : []
+    const receivedBytes = sumByteRanges(ranges)
+    const contiguousOffset = ranges.length && ranges[0][0] === 0 ? ranges[0][1] : 0
+    return {
+      exists: matchesExpected,
+      uploadId: safeUploadId,
+      totalBytes: Number(meta.totalBytes) || expTotal,
+      sha256: metaSha || undefined,
+      receivedBytes,
+      contiguousOffset,
+      ranges,
+      matchesExpected,
+    }
+  }
+
+  async writePdfChunk(taskId, { uploadId, offset = 0, chunk, totalBytes = 0, sha256 = '', chunkSha256 = '' } = {}) {
     const safeId = assertSafeId(taskId, '任务编号')
     const safeUploadId = assertSafeId(uploadId, '上传编号')
     if (!chunk?.length) throw new Error('PDF 分片内容为空')
@@ -399,32 +475,78 @@ export class CloudSyncStore {
     if (!Number.isInteger(numericOffset) || numericOffset < 0) {
       throw new Error('PDF 分片偏移量无效')
     }
-    const uploadsDir = path.join(this.bookDir(safeId), 'uploads')
-    await fs.mkdir(uploadsDir, { recursive: true })
-    const partFile = path.join(uploadsDir, `${safeUploadId}.part`)
-    const flags = numericOffset === 0 ? 'w' : 'r+'
-    let fh
-    try {
-      fh = await fs.open(partFile, flags, 0o600)
-    } catch (err) {
-      if (err?.code === 'ENOENT' && numericOffset > 0) {
-        throw new Error('PDF 上传会话不存在或已过期，请重试')
+    const expectedChunkSha = String(chunkSha256 || '').trim().toLowerCase()
+    if (expectedChunkSha) {
+      const actualChunkSha = createHash('sha256').update(chunk).digest('hex')
+      if (actualChunkSha !== expectedChunkSha) {
+        throw Object.assign(new Error('PDF 分片校验失败，请重传该分片'), { status: 400 })
       }
-      throw err
     }
+
+    const uploadsDir = path.join(this.bookDir(safeId), 'uploads')
+    const partFile = path.join(uploadsDir, `${safeUploadId}.part`)
+    const metaFile = path.join(uploadsDir, `${safeUploadId}.meta.json`)
+    const lockKey = `${safeId}:${safeUploadId}`
+    const expTotal = Number(totalBytes) || 0
+    const expSha = String(sha256 || '').trim().toLowerCase()
+
+    await this._withUploadLock(lockKey, async () => {
+      await fs.mkdir(uploadsDir, { recursive: true })
+      const existingMeta = await readJson(metaFile, null).catch(() => null)
+      const partExists = await fs.access(partFile).then(() => true).catch(() => false)
+      const metaMismatch = existingMeta && (
+        (expTotal && existingMeta.totalBytes && Number(existingMeta.totalBytes) !== expTotal)
+        || (expSha && existingMeta.sha256 && String(existingMeta.sha256).toLowerCase() !== expSha)
+      )
+      if (!partExists || metaMismatch || (!existingMeta && numericOffset === 0)) {
+        const initFh = await fs.open(partFile, 'w', 0o600)
+        await initFh.close()
+        await writeAtomic(metaFile, {
+          uploadId: safeUploadId,
+          taskId: safeId,
+          totalBytes: expTotal,
+          sha256: expSha,
+          ranges: [],
+          updatedAt: new Date().toISOString(),
+        })
+      }
+    })
+
+    const fh = await fs.open(partFile, 'r+', 0o600)
     try {
       await fh.write(chunk, 0, chunk.length, numericOffset)
     } finally {
       await fh.close()
     }
-    return {
-      ok: true,
-      taskId: safeId,
-      uploadId: safeUploadId,
-      offset: numericOffset,
-      received: numericOffset + chunk.length,
-      totalBytes: Number(totalBytes) || undefined,
-    }
+
+    return this._withUploadLock(lockKey, async () => {
+      const curMeta = await readJson(metaFile, {
+        uploadId: safeUploadId,
+        taskId: safeId,
+        totalBytes: expTotal,
+        sha256: expSha,
+        ranges: [],
+      }).catch(() => ({ uploadId: safeUploadId, taskId: safeId, totalBytes: expTotal, sha256: expSha, ranges: [] }))
+      const ranges = mergeByteRanges(curMeta.ranges, [numericOffset, numericOffset + chunk.length])
+      const receivedBytes = sumByteRanges(ranges)
+      const nextMeta = {
+        ...curMeta,
+        totalBytes: expTotal || curMeta.totalBytes || 0,
+        sha256: expSha || curMeta.sha256 || '',
+        ranges,
+        updatedAt: new Date().toISOString(),
+      }
+      await writeAtomic(metaFile, nextMeta)
+      return {
+        ok: true,
+        taskId: safeId,
+        uploadId: safeUploadId,
+        offset: numericOffset,
+        received: receivedBytes,
+        ranges,
+        totalBytes: nextMeta.totalBytes || undefined,
+      }
+    })
   }
 
   async commitPdfUpload(taskId, { uploadId, sha256 = '', totalBytes = 0 } = {}) {
@@ -432,20 +554,43 @@ export class CloudSyncStore {
     const safeUploadId = assertSafeId(uploadId, '上传编号')
     const uploadsDir = path.join(this.bookDir(safeId), 'uploads')
     const partFile = path.join(uploadsDir, `${safeUploadId}.part`)
-    const st = await fs.stat(partFile).catch(() => null)
-    if (!st?.isFile() || st.size <= 0) {
-      throw new Error('PDF 上传临时文件缺失或为空')
-    }
-    if (totalBytes && Number(totalBytes) !== st.size) {
-      await fs.unlink(partFile).catch(() => {})
-      throw new Error(`PDF 分片总大小不匹配（期望 ${totalBytes} 字节，实收 ${st.size} 字节）`)
-    }
-    const actualDigest = await hashFileSha256(partFile)
-    if (sha256 && actualDigest !== sha256) {
-      await fs.unlink(partFile).catch(() => {})
-      throw new Error('PDF 分片校验失败（SHA-256 不匹配）')
-    }
-    return this.savePdfFromFile(safeId, partFile, st.size, actualDigest)
+    const metaFile = path.join(uploadsDir, `${safeUploadId}.meta.json`)
+    const lockKey = `${safeId}:${safeUploadId}`
+
+    return this._withUploadLock(lockKey, async () => {
+      const [st, meta] = await Promise.all([
+        fs.stat(partFile).catch(() => null),
+        readJson(metaFile, null).catch(() => null),
+      ])
+      if (!st?.isFile() || st.size <= 0) {
+        throw Object.assign(new Error('PDF 上传临时文件缺失或为空'), { status: 400 })
+      }
+      const expectedTotal = Number(totalBytes) || Number(meta?.totalBytes) || 0
+      if (meta?.ranges && expectedTotal) {
+        const ranges = mergeByteRanges(meta.ranges)
+        if (ranges.length !== 1 || ranges[0][0] !== 0 || ranges[0][1] !== expectedTotal) {
+          throw Object.assign(
+            new Error(`PDF 分片尚未传完（已收 ${sumByteRanges(ranges)} / ${expectedTotal} 字节），请断点续传`),
+            { status: 400 },
+          )
+        }
+      }
+      if (expectedTotal && expectedTotal !== st.size) {
+        await fs.unlink(partFile).catch(() => {})
+        await fs.unlink(metaFile).catch(() => {})
+        throw new Error(`PDF 分片总大小不匹配（期望 ${expectedTotal} 字节，实收 ${st.size} 字节）`)
+      }
+      const actualDigest = await hashFileSha256(partFile)
+      const expectedSha = String(sha256 || '').trim().toLowerCase()
+      if (expectedSha && actualDigest !== expectedSha) {
+        await fs.unlink(partFile).catch(() => {})
+        await fs.unlink(metaFile).catch(() => {})
+        throw new Error('PDF 分片校验失败（SHA-256 不匹配）')
+      }
+      const res = await this.savePdfFromFile(safeId, partFile, st.size, actualDigest)
+      await fs.unlink(metaFile).catch(() => {})
+      return res
+    })
   }
 
   async saveFolder(id, name) {

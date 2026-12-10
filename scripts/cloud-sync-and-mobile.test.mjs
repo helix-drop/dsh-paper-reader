@@ -1418,3 +1418,174 @@ test('mobile-app/www stays compatible with legacy Android 11 / Chromium WebView 
   }
   assert.deepEqual(violations, [], `Legacy WebView 83 incompatibilities found:\n${violations.join('\n')}`)
 })
+
+test('resumable 2MB PDF chunk upload (resume, retry, 413 shrink, chunk sha256) and resumable Range mobile PDF download', async () => {
+  const { uploadPdfToCloud } = await import('../modules/pipeline/sync.js')
+  const { hash } = await import('../modules/pipeline/markdown.js')
+  const { readerApi } = await import('../mobile-app/www/js/api.js')
+  const { offlineDb } = await import('../mobile-app/www/js/offline-db.js')
+
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'resumable-pdf-'))
+  const cloudData = await fs.mkdtemp(path.join(os.tmpdir(), 'resumable-cloud-'))
+  const { server, token } = await createSyncServer({ dataDir: cloudData, token: 'resume-token' })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const cloudUrl = `http://127.0.0.1:${server.address().port}`
+  const restoreDb = installMemoryIndexedDb()
+
+  try {
+    // 5.5 MB synthetic PDF with distinct byte patterns per MB so any corruption/offset bug fails SHA-256
+    const totalSize = 5 * 1024 * 1024 + 512 * 1024
+    const pdfBuf = Buffer.alloc(totalSize)
+    Buffer.from('%PDF-1.7\n').copy(pdfBuf, 0)
+    for (let i = 16; i < totalSize; i += 4096) {
+      pdfBuf[i] = (i >>> 12) & 0xff
+      pdfBuf[i + 1] = ((i >>> 20) + 17) & 0xff
+    }
+    const pdfSha = hash(pdfBuf)
+    const pdfPath = path.join(tmpDir, 'large-book.pdf')
+    await fs.writeFile(pdfPath, pdfBuf)
+
+    const taskId = '33333333-3333-4333-8333-333333333333'
+
+    // 0. Server immediately rejects a bad x-chunk-sha256 before writing
+    const badChunkRes = await fetch(
+      `${cloudUrl}/api/paper-reader/sync/push-pdf-chunk/${taskId}?uploadId=bad-test&offset=0&total=${totalSize}&sha256=${pdfSha}`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          'content-type': 'application/octet-stream',
+          'x-chunk-sha256': '0'.repeat(64),
+        },
+        body: pdfBuf.subarray(0, 1024),
+      },
+    )
+    assert.equal(badChunkRes.status, 400)
+
+    // 1. First upload attempt aborts after 1st chunk succeeds (simulate network drop)
+    let firstAttemptChunks = 0
+    const abortingFetch = async (url, opts) => {
+      const s = String(url)
+      if (s.includes('/push-pdf-chunk/')) {
+        firstAttemptChunks++
+        if (firstAttemptChunks >= 2) {
+          throw Object.assign(new Error('Simulated hard disconnect'), { status: 403 })
+        }
+      }
+      return fetch(url, opts)
+    }
+    await assert.rejects(
+      () => uploadPdfToCloud(abortingFetch, cloudUrl, token, taskId, pdfPath, pdfSha, totalSize, null, {
+        concurrency: 1,
+        maxRetries: 0,
+        retryBaseMs: 5,
+      }),
+      /Simulated hard disconnect/,
+    )
+
+    // 2. Second upload attempt resumes (skips offset=0!), survives transient 502 + 413 shrink, and commits intact
+    const secondOffsets = []
+    let injected502 = false
+    let injected413 = false
+    const resilientFetch = async (url, opts) => {
+      const s = String(url)
+      if (s.includes('/push-pdf-chunk/')) {
+        const u = new URL(s)
+        const off = Number(u.searchParams.get('offset'))
+        const len = opts.body?.length || 0
+        if (!injected502) {
+          injected502 = true
+          return new Response(JSON.stringify({ error: 'Bad Gateway' }), { status: 502 })
+        }
+        if (!injected413 && len > 1024 * 1024) {
+          injected413 = true
+          return new Response(JSON.stringify({ error: 'Payload Too Large' }), { status: 413 })
+        }
+        secondOffsets.push({ off, len })
+      }
+      return fetch(url, opts)
+    }
+
+    const progressMsgs = []
+    const commitRes = await uploadPdfToCloud(
+      resilientFetch,
+      cloudUrl,
+      token,
+      taskId,
+      pdfPath,
+      pdfSha,
+      totalSize,
+      p => progressMsgs.push(p.detail),
+      { concurrency: 2, retryBaseMs: 5, vaultName: 'MainVault' },
+    )
+    assert.equal(commitRes.ok, true)
+    assert.equal(commitRes.sha256, pdfSha)
+    assert.equal(commitRes.bytes, totalSize)
+    assert.equal(secondOffsets.some(x => x.off === 0), false, 'Chunk at offset=0 must be skipped via resume')
+    assert.ok(secondOffsets.some(x => x.len === 1024 * 1024), '413 should adaptively split 2MB chunk into 1MB halves')
+    assert.ok(progressMsgs.some(m => m.includes('断点续传') || m.includes('续传')), 'Progress should report resume')
+
+    // 3. Mobile / E-Ink Resumable Range Download (abort after chunk 0 saved, then resume & verify byte-for-byte!)
+    const origFetch = globalThis.fetch
+    const settings = { serverUrl: cloudUrl, token, deviceName: 'Hanwang Clear 7' }
+    let dlRangeCalls = 0
+    globalThis.fetch = async (url, opts) => {
+      const range = opts?.headers?.Range || opts?.headers?.range
+      if (String(url).includes('/source') && range && range !== 'bytes=0-0') {
+        dlRangeCalls++
+        if (dlRangeCalls >= 2) {
+          throw new TypeError('Simulated Wi-Fi drop during chunk 1')
+        }
+      }
+      return origFetch(url, opts)
+    }
+    try {
+      const ac = new AbortController()
+      await assert.rejects(
+        () => readerApi.downloadFullPdf(settings, taskId, { chunkBytes: 2 * 1024 * 1024, signal: ac.signal }),
+        /网络连接中断|Simulated Wi-Fi drop/,
+      )
+    } finally {
+      globalThis.fetch = origFetch
+    }
+
+    // Confirm chunk 0 persisted in IndexedDB while final PDF is not yet committed
+    assert.equal(await offlineDb.getPdf(taskId), undefined)
+    const savedChunk0 = await offlineDb.getPdfDownloadChunk(taskId, 0)
+    assert.equal(savedChunk0?.blob?.size, 2 * 1024 * 1024)
+
+    // Resume download: chunk 0 (bytes=0-2097151) must NOT be re-requested!
+    const resumedRanges = []
+    globalThis.fetch = async (url, opts) => {
+      const range = opts?.headers?.Range || opts?.headers?.range
+      if (String(url).includes('/source') && range) resumedRanges.push(range)
+      return origFetch(url, opts)
+    }
+    try {
+      const dlProgress = []
+      const blobUrl = await readerApi.downloadFullPdf(settings, taskId, {
+        chunkBytes: 2 * 1024 * 1024,
+        onProgress: p => dlProgress.push(p),
+      })
+      assert.match(blobUrl, /^blob:/)
+      assert.equal(resumedRanges.includes('bytes=0-2097151'), false, 'Chunk 0 should be reused from IndexedDB')
+      assert.ok(resumedRanges.includes('bytes=2097152-4194303'), 'Chunk 1 should be fetched via Range')
+      assert.ok(dlProgress.some(p => p.resumed === true))
+
+      const cachedFinal = await offlineDb.getPdf(taskId)
+      const finalBytes = Buffer.from(await cachedFinal.blob.arrayBuffer())
+      assert.equal(finalBytes.length, totalSize)
+      assert.equal(hash(finalBytes), pdfSha)
+      // Temporary partial chunks must be cleaned up after final assembly
+      assert.equal(await offlineDb.getPdfDownloadMeta(taskId), undefined)
+      assert.equal(await offlineDb.getPdfDownloadChunk(taskId, 0), undefined)
+    } finally {
+      globalThis.fetch = origFetch
+    }
+  } finally {
+    restoreDb()
+    server.close()
+    await fs.rm(tmpDir, { recursive: true, force: true })
+    await fs.rm(cloudData, { recursive: true, force: true })
+  }
+})

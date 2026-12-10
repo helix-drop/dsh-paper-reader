@@ -40,7 +40,8 @@ const MIME_TYPES = {
 
 function setCors(res) {
   res.setHeader('access-control-allow-origin', '*')
-  res.setHeader('access-control-allow-headers', 'authorization, content-type, x-dsh-vault')
+  res.setHeader('access-control-allow-headers', 'authorization, content-type, x-dsh-vault, x-chunk-sha256, range')
+  res.setHeader('access-control-expose-headers', 'content-range, accept-ranges, content-length')
   res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS')
   res.setHeader('access-control-max-age', '86400')
 }
@@ -332,6 +333,17 @@ export async function createSyncServer(options = {}) {
       },
     },
     {
+      method: 'GET',
+      pattern: /^\/sync\/pdf-upload-status\/([^/]+)$/,
+      handler: async (_req, _res, url, m) => {
+        const taskId = decodeURIComponent(m[1])
+        const uploadId = url.searchParams.get('uploadId') ?? ''
+        const totalBytes = Number(url.searchParams.get('total') ?? 0)
+        const sha256 = url.searchParams.get('sha256') ?? ''
+        return store.getPdfUploadStatus(taskId, { uploadId, totalBytes, sha256 })
+      },
+    },
+    {
       method: 'POST',
       pattern: /^\/sync\/push-pdf-chunk\/([^/]+)$/,
       handler: async (req, _res, url, m) => {
@@ -339,10 +351,12 @@ export async function createSyncServer(options = {}) {
         const uploadId = url.searchParams.get('uploadId') ?? ''
         const offset = Number(url.searchParams.get('offset') ?? 0)
         const totalBytes = Number(url.searchParams.get('total') ?? 0)
+        const sha256 = url.searchParams.get('sha256') ?? ''
+        const chunkSha256 = String(req.headers['x-chunk-sha256'] ?? url.searchParams.get('chunkSha256') ?? '')
         if (totalBytes > MAX_PDF_BYTES) throw new Error('请求内容超过大小限制')
         const chunk = await readBody(req, MAX_CHUNK_BYTES)
         if (offset + chunk.length > MAX_PDF_BYTES) throw new Error('请求内容超过大小限制')
-        return store.writePdfChunk(taskId, { uploadId, offset, chunk, totalBytes })
+        return store.writePdfChunk(taskId, { uploadId, offset, chunk, totalBytes, sha256, chunkSha256 })
       },
     },
     {

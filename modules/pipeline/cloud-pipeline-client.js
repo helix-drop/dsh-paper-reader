@@ -176,7 +176,7 @@ export async function dispatchTaskToCloud(manager, taskId, opts = {}) {
       if (err?.status !== 404) throw err
     }
     if (!linked) {
-      await uploadPdfToCloud(fetchImpl, cloudUrl, token, t.id, t.path, digest, stat.size)
+      await uploadPdfToCloud(fetchImpl, cloudUrl, token, t.id, t.path, digest, stat.size, null, { vaultName: cfg.vaultName })
     }
   }
 
