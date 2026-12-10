@@ -391,6 +391,281 @@ async function main() {
       failures.push(`E-ink zero-animation invariant violated: ${JSON.stringify(einkCheck)}`)
     }
 
+    // --- 5. Hanwang Clear 7 (7" 300 PPI, 421x560@3x, E-Ink) Full Chrome / Dock / Sheet / Shelf Geometry Gate ---
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 421, height: 560, deviceScaleFactor: 3, mobile: true })
+    await sleep(350)
+
+    // Close reader menu first -> verify idle reader on Clear 7 has zero leaked dock buttons & zero overflow
+    await touchTap(cdp, 210, 220)
+    await sleep(220)
+    const clear7Idle = await cdp.eval(`(() => {
+      const ovBot = document.querySelector('.wr-overlayBottom');
+      const miniBot = document.querySelector('.wr-readerMiniBottom');
+      const miniTop = document.querySelector('.wr-readerMiniTop');
+      const reader = document.querySelector('.wr-reader');
+      return {
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        readerW: Math.round(reader?.getBoundingClientRect().width || 0),
+        readerH: Math.round(reader?.getBoundingClientRect().height || 0),
+        ovBotVisible: ovBot ? getComputedStyle(ovBot).display !== 'none' : false,
+        miniTopSize: miniTop ? parseFloat(getComputedStyle(miniTop).fontSize) : 0,
+        miniBotSize: miniBot ? parseFloat(getComputedStyle(miniBot).fontSize) : 0,
+      };
+    })()`)
+    console.log('[clear7-idle]', clear7Idle)
+    if (clear7Idle.overflowX > 1 || clear7Idle.ovBotVisible || clear7Idle.miniBotSize < 12) {
+      failures.push(`Clear 7 idle reader anomaly: ${JSON.stringify(clear7Idle)}`)
+    }
+    const idleShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    await fs.writeFile(path.join(shotDir, 'clear7-reader.png'), Buffer.from(idleShot.data, 'base64'))
+
+    // Open reader menu on Clear 7 -> verify .wr-chromeLayer, .wr-overlayTop, .wr-overlayBottom, all 4 dock buttons & panels!
+    await touchTap(cdp, 210, 280)
+    await sleep(220)
+    const clear7Menu = await cdp.eval(`(() => {
+      const rect = el => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) };
+      };
+      const chrome = document.querySelector('.wr-chromeLayer');
+      const topBar = document.querySelector('.wr-overlayTop');
+      const botBar = document.querySelector('.wr-overlayBottom');
+      const btns = [...document.querySelectorAll('.wr-dockNav .wr-dockBtn')].map(b => {
+        const label = b.querySelector('span:last-child');
+        const br = b.getBoundingClientRect();
+        const lr = label ? label.getBoundingClientRect() : br;
+        return {
+          text: (b.textContent || '').trim(),
+          x: Math.round(br.left),
+          r: Math.round(br.right),
+          w: Math.round(br.width),
+          h: Math.round(br.height),
+          labelLines: lr.height > 22 ? 2 : 1,
+        };
+      });
+      return {
+        chrome: rect(chrome),
+        topBar: rect(topBar),
+        botBar: rect(botBar),
+        btns,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    })()`)
+    console.log('[clear7-menu-open]', JSON.stringify(clear7Menu))
+    if (!clear7Menu.chrome || clear7Menu.chrome.w < 419 || clear7Menu.chrome.h < 558 || clear7Menu.chrome.x > 1 || clear7Menu.chrome.y > 1) {
+      failures.push(`Clear 7 .wr-chromeLayer geometry broken: ${JSON.stringify(clear7Menu.chrome)}`)
+    }
+    if (!clear7Menu.topBar || clear7Menu.topBar.w < 419 || clear7Menu.topBar.y > 1 || clear7Menu.topBar.h < 40) {
+      failures.push(`Clear 7 .wr-overlayTop geometry broken: ${JSON.stringify(clear7Menu.topBar)}`)
+    }
+    if (!clear7Menu.botBar || clear7Menu.botBar.w < 419 || clear7Menu.botBar.b < 558) {
+      failures.push(`Clear 7 .wr-overlayBottom geometry broken: ${JSON.stringify(clear7Menu.botBar)}`)
+    }
+    if (clear7Menu.btns.length !== 4) {
+      failures.push(`Clear 7 expected 4 dock buttons, got ${clear7Menu.btns.length}`)
+    }
+    for (let i = 0; i < clear7Menu.btns.length; i++) {
+      const b = clear7Menu.btns[i]
+      if (b.x < 0 || b.r > 422 || b.w < 70 || b.h > 72 || b.labelLines > 1) {
+        failures.push(`Clear 7 dock button "${b.text}" crushed/wrapped: ${JSON.stringify(b)}`)
+      }
+      if (i > 0 && b.x < clear7Menu.btns[i - 1].r - 1) {
+        failures.push(`Clear 7 dock buttons overlap: ${JSON.stringify(clear7Menu.btns[i - 1])} vs ${JSON.stringify(b)}`)
+      }
+    }
+    const menuShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    await fs.writeFile(path.join(shotDir, 'clear7-menu-open.png'), Buffer.from(menuShot.data, 'base64'))
+
+    // Cycle through Appearance & Typography dock panels on Clear 7 and check zero horizontal clipping
+    for (const panelId of ['theme', 'typography', 'progress']) {
+      await cdp.eval(`document.querySelector('[data-dock-panel="${panelId}"]')?.click()`)
+      await sleep(160)
+      const panelCheck = await cdp.eval(`(() => {
+        const panel = document.querySelector('.wr-dockPanel');
+        const topBar = document.querySelector('.wr-overlayTop');
+        const pr = panel?.getBoundingClientRect();
+        const tr = topBar?.getBoundingClientRect();
+        return {
+          panelId: ${JSON.stringify(panelId)},
+          exists: Boolean(panel),
+          w: Math.round(pr?.width || 0),
+          top: Math.round(pr?.top || 0),
+          topBarBottom: Math.round(tr?.bottom || 0),
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      })()`)
+      if (!panelCheck.exists || panelCheck.w < 419 || panelCheck.top < panelCheck.topBarBottom - 2 || panelCheck.overflowX > 1) {
+        failures.push(`Clear 7 dock panel "${panelId}" layout anomaly: ${JSON.stringify(panelCheck)}`)
+      }
+    }
+    const typoShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    await fs.writeFile(path.join(shotDir, 'clear7-dock-panel.png'), Buffer.from(typoShot.data, 'base64'))
+
+    // Open TOC Sheet on Clear 7 -> verify full-width backdrop & sheet geometry
+    await cdp.eval(`document.querySelector('[data-act="toc"]')?.click()`)
+    await sleep(220)
+    const clear7Toc = await cdp.eval(`(() => {
+      const bd = document.querySelector('.wr-sheetBackdrop');
+      const sh = document.querySelector('.wr-sheet');
+      const bdr = bd?.getBoundingClientRect();
+      const shr = sh?.getBoundingClientRect();
+      return {
+        bdW: Math.round(bdr?.width || 0),
+        bdH: Math.round(bdr?.height || 0),
+        shW: Math.round(shr?.width || 0),
+        shH: Math.round(shr?.height || 0),
+        shBottom: Math.round(shr?.bottom || 0),
+        tocItems: document.querySelectorAll('.wr-tocItem').length,
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    })()`)
+    console.log('[clear7-toc]', clear7Toc)
+    if (clear7Toc.bdW < 419 || clear7Toc.bdH < 558 || clear7Toc.shW < 419 || clear7Toc.tocItems < 1 || clear7Toc.overflowX > 1) {
+      failures.push(`Clear 7 TOC sheet geometry broken: ${JSON.stringify(clear7Toc)}`)
+    }
+    const tocShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    await fs.writeFile(path.join(shotDir, 'clear7-toc.png'), Buffer.from(tocShot.data, 'base64'))
+
+    // Close TOC, re-open menu bar, and return to Bookshelf on Clear 7 -> verify shelf list, grid, tabs, sync sheet
+    await cdp.eval(`document.querySelector('[data-act="close"]')?.click()`)
+    await sleep(160)
+    await touchTap(cdp, 210, 280)
+    await sleep(180)
+    // Also test all 3 Typography sub-tabs on Clear 7 before exiting reader
+    await cdp.eval(`document.querySelector('[data-dock-panel="typography"]')?.click()`)
+    await sleep(140)
+    for (const sub of ['font', 'spacing', 'turn']) {
+      await cdp.eval(`document.querySelector('[data-typo-sub="${sub}"]')?.click()`)
+      await sleep(120)
+      const subOv = await cdp.eval(`document.documentElement.scrollWidth - document.documentElement.clientWidth`)
+      if (subOv > 1) failures.push(`Clear 7 typography sub-tab "${sub}" overflowX=${subOv}`)
+      await cdp.eval(`document.querySelector('[data-typo-sub="main"]')?.click()`)
+      await sleep(100)
+    }
+    await cdp.eval(`document.querySelector('[data-act="back"]')?.click()`)
+    await sleep(320)
+    const clear7Shelf = await cdp.eval(`(() => {
+      const covers = [...document.querySelectorAll('.wr-bookCover')].map(el => {
+        const r = el.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      });
+      const card = document.querySelector('.wr-bookCardWithCover');
+      const cardCover = card?.querySelector('.wr-bookCover')?.getBoundingClientRect();
+      const cardMain = card?.querySelector('.wr-bookCardMain')?.getBoundingClientRect();
+      const coverGap = (cardCover && cardMain) ? Math.round(cardMain.left - cardCover.right) : -1;
+      const tabBar = document.querySelector('.wr-tabbar')?.getBoundingClientRect();
+      return {
+        covers,
+        coverGap,
+        tabBarW: Math.round(tabBar?.width || 0),
+        tabBarBottom: Math.round(tabBar?.bottom || 0),
+        overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    })()`)
+    console.log('[clear7-shelf]', JSON.stringify(clear7Shelf))
+    if (clear7Shelf.overflowX > 1 || clear7Shelf.tabBarW < 419 || clear7Shelf.tabBarBottom < 558 || !clear7Shelf.covers.length || clear7Shelf.covers.some(c => c.h < 60) || clear7Shelf.coverGap < 10) {
+      failures.push(`Clear 7 shelf layout anomaly: ${JSON.stringify(clear7Shelf)}`)
+    }
+    const shelfShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    await fs.writeFile(path.join(shotDir, 'clear7-shelf.png'), Buffer.from(shelfShot.data, 'base64'))
+
+    // Clear 7 Grid view + Sync Sheet + Notes / Cloud / Settings tabs
+    await cdp.eval(`document.querySelector('[data-act="toggle-shelf-layout"]')?.click()`)
+    await sleep(180)
+    const clear7Grid = await cdp.eval(`(() => {
+      const covers = [...document.querySelectorAll('.wr-gridBookItem .wr-bookCover')].map(el => {
+        const r = el.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      });
+      return { count: covers.length, minH: covers.length ? Math.min(...covers.map(c => c.h)) : 0, overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    })()`)
+    console.log('[clear7-grid]', clear7Grid)
+    if (clear7Grid.count < 2 || clear7Grid.minH < 120 || clear7Grid.overflowX > 1) {
+      failures.push(`Clear 7 grid view anomaly: ${JSON.stringify(clear7Grid)}`)
+    }
+    const gridShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+    await fs.writeFile(path.join(shotDir, 'clear7-grid.png'), Buffer.from(gridShot.data, 'base64'))
+    await cdp.eval(`document.querySelector('[data-act="open-sync-sheet"]')?.click()`)
+    await sleep(160)
+    const syncSheetRect = await cdp.eval(`(() => {
+      const sh = document.querySelector('.wr-sheet')?.getBoundingClientRect();
+      return { w: Math.round(sh?.width || 0), b: Math.round(sh?.bottom || 0), overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    })()`)
+    if (syncSheetRect.w < 419 || syncSheetRect.b < 558 || syncSheetRect.overflowX > 1) {
+      failures.push(`Clear 7 sync sheet anomaly: ${JSON.stringify(syncSheetRect)}`)
+    }
+    await cdp.eval(`document.querySelector('[data-act="close-sync-sheet"]')?.click()`)
+    await sleep(140)
+
+    for (const tab of ['notes', 'cloud', 'settings']) {
+      await cdp.eval(`document.querySelector('[data-tab="${tab}"]')?.click()`)
+      await sleep(180)
+      const tabOv = await cdp.eval(`document.documentElement.scrollWidth - document.documentElement.clientWidth`)
+      if (tabOv > 1) failures.push(`Clear 7 "${tab}" tab overflowX=${tabOv}`)
+      if (tab === 'settings') {
+        for (const sec of ['read', 'turn', 'sync', 'device']) {
+          await cdp.eval(`document.querySelector('[data-settings-sec="${sec}"]')?.click()`)
+          await sleep(110)
+          const secOv = await cdp.eval(`document.documentElement.scrollWidth - document.documentElement.clientWidth`)
+          if (secOv > 1) failures.push(`Clear 7 settings section "${sec}" overflowX=${secOv}`)
+        }
+        const setShot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+        await fs.writeFile(path.join(shotDir, 'clear7-settings.png'), Buffer.from(setShot.data, 'base64'))
+      }
+    }
+
+    // --- 6. Multi-Device Matrix: Narrow Phone (360x740), Clear 7 Large (632x840), N10 Landscape 2-Col (1024x768) ---
+    await cdp.eval(`document.querySelector('[data-tab="shelf"]')?.click()`)
+    await sleep(180)
+    await cdp.eval(`document.querySelector('[data-open-book="lab-heavy-book"]')?.click()`)
+    await sleep(320)
+
+    for (const vp of [
+      { name: 'narrow-phone-360', w: 360, h: 740, dpr: 2, expectTwoCol: false },
+      { name: 'clear7-large-632', w: 632, h: 840, dpr: 2, expectTwoCol: false },
+      { name: 'n10-landscape-1024', w: 1024, h: 768, dpr: 2, expectTwoCol: true },
+    ]) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: vp.dpr, mobile: true })
+      await sleep(300)
+      await touchTap(cdp, Math.round(vp.w / 2), Math.round(vp.h / 2))
+      await sleep(200)
+      const vpInfo = await cdp.eval(`(() => {
+        const chrome = document.querySelector('.wr-chromeLayer')?.getBoundingClientRect();
+        const btns = [...document.querySelectorAll('.wr-dockNav .wr-dockBtn')].map(b => Math.round(b.getBoundingClientRect().width));
+        const ind = document.querySelector('[data-role="page-indicator"]')?.textContent || '';
+        return {
+          chromeW: Math.round(chrome?.width || 0),
+          chromeH: Math.round(chrome?.height || 0),
+          minBtnW: btns.length ? Math.min(...btns) : 0,
+          isTwoCol: ind.includes('面'),
+          overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      })()`)
+      console.log(`[${vp.name}]`, vpInfo)
+      if (vpInfo.chromeW < vp.w - 2 || vpInfo.chromeH < vp.h - 2 || vpInfo.minBtnW < 70 || vpInfo.overflowX > 1 || vpInfo.isTwoCol !== vp.expectTwoCol) {
+        failures.push(`Viewport ${vp.name} anomaly: ${JSON.stringify(vpInfo)}`)
+      }
+      if (vp.expectTwoCol) {
+        await cdp.eval(`document.querySelector('[data-act="toc"]')?.click()`)
+        await sleep(200)
+        const sideSheet = await cdp.eval(`(() => {
+          const sh = document.querySelector('.wr-sheet')?.getBoundingClientRect();
+          return { left: Math.round(sh?.left || 0), w: Math.round(sh?.width || 0), h: Math.round(sh?.height || 0) };
+        })()`)
+        console.log('[n10-landscape-side-toc]', sideSheet)
+        if (sideSheet.left < 500 || sideSheet.h < 750) {
+          failures.push(`N10 landscape side-docked TOC broken: ${JSON.stringify(sideSheet)}`)
+        }
+        await cdp.eval(`document.querySelector('[data-act="close"]')?.click()`)
+        await sleep(120)
+      } else {
+        await touchTap(cdp, Math.round(vp.w / 2), Math.round(vp.h / 2))
+        await sleep(160)
+      }
+    }
+
     if (cdp.pageErrors.length) {
       failures.push(`Runtime page errors: ${cdp.pageErrors.join('; ')}`)
     }
@@ -400,7 +675,7 @@ async function main() {
       for (const f of failures) console.error('  ✗', f)
       process.exitCode = 1
     } else {
-      console.log('\n✓ Heavy-book (500+ pg, 4x CPU) touch-responsiveness, layout budget, curl/cover/e-ink gate ALL PASSED!')
+      console.log('\n✓ Heavy-book (500+ pg, 4x CPU) touch-responsiveness, layout budget, curl/cover/e-ink, Clear 7 & Multi-Device Matrix ALL PASSED!')
     }
   } finally {
     cdp?.close()

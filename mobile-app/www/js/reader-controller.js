@@ -627,8 +627,12 @@ export class ReaderController {
   prevPage() {
     this.lastChapterJump = null
     if (this.settings.pageMode === 'scroll') {
-      const behavior = this.settings.theme === 'eink' || this.settings.deviceMode === 'eink' ? 'instant' : 'smooth'
-      this.viewportEl?.scrollBy({ top: -Math.round((this.viewportEl?.clientHeight || 500) * 0.85), behavior })
+      const delta = Math.round((this.viewportEl?.clientHeight || 500) * 0.85)
+      if (this.settings.theme === 'eink' || this.settings.deviceMode === 'eink') {
+        if (this.viewportEl) this.viewportEl.scrollTop -= delta
+      } else {
+        this.viewportEl?.scrollBy({ top: -delta, behavior: 'smooth' })
+      }
       return
     }
     if (this.currentPage > 0) {
@@ -643,8 +647,12 @@ export class ReaderController {
   nextPage() {
     this.lastChapterJump = null
     if (this.settings.pageMode === 'scroll') {
-      const behavior = this.settings.theme === 'eink' || this.settings.deviceMode === 'eink' ? 'instant' : 'smooth'
-      this.viewportEl?.scrollBy({ top: Math.round((this.viewportEl?.clientHeight || 500) * 0.85), behavior })
+      const delta = Math.round((this.viewportEl?.clientHeight || 500) * 0.85)
+      if (this.settings.theme === 'eink' || this.settings.deviceMode === 'eink') {
+        if (this.viewportEl) this.viewportEl.scrollTop += delta
+      } else {
+        this.viewportEl?.scrollBy({ top: delta, behavior: 'smooth' })
+      }
       return
     }
     if (this.currentPage < this.totalPages - 1) {

@@ -430,7 +430,7 @@ function renderShelfBody() {
       <div class="wr-heroContinue wr-heroCompact" data-open-book="${escapeHtml(recentDoc.id)}">
         ${renderBookCoverHtml(recentDoc, isEink)}
         <div class="wr-heroBody">
-          <div class="wr-barRow" style="gap:6px;">
+          <div class="wr-barRow">
             <span class="wr-heroTag">最近 · ${recentProg?.percent || 0}%</span>
             <span class="wr-heroArrow">${svgIcon('next', 16)}</span>
           </div>
@@ -518,7 +518,7 @@ function render() {
     <div class="wr-shell">
       <header class="wr-topbar">
         <span class="wr-brand">DSH</span>
-        <div style="display:flex;align-items:center;gap:6px;">
+        <div class="wr-fxRow6" style="display:flex;align-items:center;">
           ${state.tab === 'shelf' ? `
             <button type="button" class="wr-chromeIconBtn" data-act="toggle-shelf-layout" title="${shelfLayout === 'grid' ? '列表' : '宫格'}">
               ${svgIcon(shelfLayout === 'grid' ? 'list' : 'grid', 19)}

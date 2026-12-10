@@ -106,7 +106,7 @@ export function matchQuoteRanges(raw, quote) {
   apply(/[*`_]/g, () => [])
   apply(/\s+/g, (_match, slice) => [{ ch: ' ', start: slice[0].start, end: slice[slice.length - 1].end }])
   while (items[0]?.ch === ' ') items.shift()
-  while (items.at(-1)?.ch === ' ') items.pop()
+  while (items.length && items[items.length - 1]?.ch === ' ') items.pop()
   const plain = items.map(item => item.ch).join('')
   const ranges = []
   for (let index = plain.indexOf(needle); index >= 0; index = plain.indexOf(needle, index + needle.length)) {
@@ -115,7 +115,7 @@ export function matchQuoteRanges(raw, quote) {
   ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1])
   const merged = []
   for (const range of ranges) {
-    const last = merged.at(-1)
+    const last = merged[merged.length - 1]
     if (!last || range[0] > last[1]) merged.push(range)
     else last[1] = Math.max(last[1], range[1])
   }
@@ -148,7 +148,7 @@ function escapeAndHighlight(str, searchQuery) {
   ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1])
   const merged = []
   for (const r of ranges) {
-    const prev = merged.at(-1)
+    const prev = merged[merged.length - 1]
     if (!prev || r[0] > prev[1]) merged.push([r[0], r[1]])
     else prev[1] = Math.max(prev[1], r[1])
   }
@@ -208,7 +208,7 @@ function renderWithHighlights(raw, marks, opts) {
   spans.sort((a, b) => a.start - b.start || a.end - b.end)
   const merged = []
   for (const s of spans) {
-    const last = merged.at(-1)
+    const last = merged[merged.length - 1]
     if (!last || s.start >= last.end) merged.push({ ...s, ids: [...s.ids] })
     else {
       last.end = Math.max(last.end, s.end)
@@ -709,7 +709,7 @@ export function renderLibrarySearchSectionHtml(searchState, shelfQuery, titleMat
   const results = (data?.results ?? []).filter(r => r.matches?.length > 0)
   return `
     <div class="wr-libSearchSection">
-      <div class="wr-barRow" style="margin-bottom:8px;gap:8px;">
+      <div class="wr-barRow" style="margin-bottom:8px;">
         <button type="button" class="wr-btnGhost" data-act="clear-shelf-search" style="padding:4px 10px;font-size:12px;">← 返回书架</button>
         <span style="font-size:11.5px;color:var(--fg-muted);flex:1;text-align:right;">
           ${searchState?.loading ? '正在检索全库原文与译文…' : `书名 ${titleMatches.length} 部 · 正文 ${data?.totalMatches || 0} 处`}
@@ -717,9 +717,9 @@ export function renderLibrarySearchSectionHtml(searchState, shelfQuery, titleMat
       </div>
       ${titleMatches.length ? `
         <div style="font-size:12px;font-weight:700;color:var(--fg-muted);margin:2px 0 6px;">书名 / 作者命中 (${titleMatches.length})</div>
-        <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+        <div class="wr-fxCol6" style="display:flex;flex-direction:column;margin-bottom:10px;">
           ${titleMatches.slice(0, 20).map(d => `
-            <div class="wr-libSearchBookCard" data-open-book="${escapeHtml(d.id)}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <div class="wr-libSearchBookCard wr-fxRow8" data-open-book="${escapeHtml(d.id)}" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;">
               <div style="min-width:0;">
                 <div class="wr-libSearchBookName">${escapeHtml(d.name)}</div>
                 ${d.author ? `<div style="font-size:11px;color:var(--fg-muted);">${escapeHtml(d.author)}</div>` : ''}
@@ -739,7 +739,7 @@ export function renderLibrarySearchSectionHtml(searchState, shelfQuery, titleMat
                 <span class="wr-libSearchBookName" data-open-book="${escapeHtml(book.id)}">${escapeHtml(book.name)}</span>
                 <span class="wr-badge">${book.totalMatches} 处</span>
               </div>
-              <div style="display:flex;flex-direction:column;gap:4px;">
+              <div class="wr-fxCol4" style="display:flex;flex-direction:column;">
                 ${book.matches.map(h => `
                   <button type="button" class="wr-libSearchHitBtn" data-search-jump="${escapeHtml(book.id)}" data-jump-block="${escapeHtml(h.blockId)}" data-jump-view="${escapeHtml(h.view)}">
                     <span class="wr-searchTag">${h.view === 'original' ? '原文' : '译文'}</span>
@@ -797,14 +797,14 @@ export function renderSyncStatusCardHtml({
     ].filter(Boolean).join(' · ')
     return `
       <div class="wr-syncCard active">
-        <div class="wr-barRow" style="gap:8px;">
+        <div class="wr-barRow">
           <span class="wr-syncDot running"></span>
           <strong style="font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.phaseLabel || '正在与云端同步...')}</strong>
           <span style="font-size:12px;font-weight:700;color:var(--accent);">${pct}%</span>
           ${hasCancel ? '<button type="button" class="wr-btnGhost" data-act="cancel-sync" style="padding:3px 9px;font-size:11px;">取消</button>' : ''}
         </div>
         <div class="wr-syncProgressTrack"><div class="wr-syncProgressFill" style="width:${pct}%"></div></div>
-        <div class="wr-barRow" style="font-size:11.5px;color:var(--fg-muted);gap:8px;">
+        <div class="wr-barRow" style="font-size:11.5px;color:var(--fg-muted);">
           <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.title ? `当前：${p.title}` : (p.message || '正在处理中...'))}</span>
           ${stats ? `<span style="flex-shrink:0;">${escapeHtml(stats)}</span>` : ''}
         </div>
@@ -816,7 +816,7 @@ export function renderSyncStatusCardHtml({
   if (syncStatus && syncStatus.ok === false) {
     return `
       <div class="wr-syncCard error">
-        <div class="wr-barRow" style="gap:8px;">
+        <div class="wr-barRow">
           <span class="wr-syncDot error"></span>
           <div style="flex:1;min-width:0;">
             <div style="font-size:12.5px;font-weight:600;">${syncStatus.aborted ? '同步已取消' : '同步失败'}${timeText ? ` · ${escapeHtml(timeText)}` : ''}</div>
@@ -843,7 +843,7 @@ export function renderSyncStatusCardHtml({
     ].filter(Boolean)
     return `
       <div class="wr-syncCard">
-        <div class="wr-barRow" style="gap:8px;">
+        <div class="wr-barRow">
           <span class="wr-syncDot ok"></span>
           <span style="font-size:12px;font-weight:600;flex:1;">已同步 · ${escapeHtml(timeText || '刚刚')}</span>
           <span style="font-size:11.5px;color:var(--fg-muted);">MD ${cachedMd}/${totalDocs} · PDF ${cachedPdf}/${totalPdfDocs}${outboxCount ? ` · 待传 ${outboxCount}` : ''}</span>
@@ -857,7 +857,7 @@ export function renderSyncStatusCardHtml({
 
   return `
     <div class="wr-syncCard">
-      <div class="wr-barRow" style="gap:8px;">
+      <div class="wr-barRow">
         <span class="wr-syncDot idle"></span>
         <span style="font-size:12px;color:var(--fg-muted);flex:1;">
           ${serverConfigured ? '未同步' : '未连接'}

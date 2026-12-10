@@ -119,10 +119,27 @@ export function renderSelectionCapsule(ctrl, host) {
     if (sel) ctrl.openCorrectionSheet(sel.startBlockId, sel.view)
   }
   host.querySelector('[data-cap="copy"]').onclick = async () => {
+    const text = ctrl.selectionInfo?.exact || ''
+    let copied = false
     try {
-      await navigator.clipboard.writeText(ctrl.selectionInfo.exact)
-      ctrl.onToast('已复制')
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        copied = true
+      }
     } catch {}
+    if (!copied && text) {
+      try {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.setAttribute('readonly', '')
+        ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;'
+        document.body.appendChild(ta)
+        ta.select()
+        copied = document.execCommand('copy')
+        ta.remove()
+      } catch {}
+    }
+    if (copied) ctrl.onToast('已复制')
     ctrl.clearSelection()
   }
 }
@@ -178,7 +195,7 @@ export function renderReaderChrome(ctrl, host) {
     ? `
       <div class="wr-syncBanner">
         <span>${escapeHtml(ctrl.syncBanner.deviceName || '其他设备')} · ${ctrl.syncBanner.percent || 1}%</span>
-        <div style="display:flex;gap:6px;flex-shrink:0;">
+        <div class="wr-fxRow6" style="display:flex;flex-shrink:0;">
           <button type="button" class="wr-btnGhost" data-banner="dismiss" style="padding:4px 8px;font-size:12px;">忽略</button>
           <button type="button" class="wr-btnPrimary" data-banner="jump" style="padding:4px 10px;font-size:12px;">跳转</button>
         </div>
@@ -247,7 +264,7 @@ export function renderReaderChrome(ctrl, host) {
           <span class="wr-scrubChap">${escapeHtml(ctrl.currentChapterLabel())}</span>
           <span class="wr-scrubMeta">${s.pageMode === 'scroll' ? `${pct}%` : `${ctrl.currentPage + 1} / ${ctrl.totalPages} · ${pct}%`}</span>
         </div>
-        <div class="wr-barRow" style="gap:10px;">
+        <div class="wr-barRow">
           <button type="button" class="wr-btnGhost wr-chapStepBtn" data-act="prev-chapter">上一章</button>
           ${
             s.pageMode === 'paginated'
@@ -263,7 +280,7 @@ export function renderReaderChrome(ctrl, host) {
     panelHtml = `
       <div class="wr-dockPanel wr-dockCompact">
         ${isEink ? '' : `
-          <div class="wr-barRow" style="gap:10px;">
+          <div class="wr-barRow">
             <span class="wr-mutedIcon">${svgIcon('sunLow', 16)}</span>
             <input type="range" class="wr-cleanRange" min="35" max="100" step="1" value="${s.brightness ?? 100}" data-typo="brightness" style="flex:1;" />
             <span class="wr-mutedIcon">${svgIcon('theme', 17)}</span>
@@ -324,19 +341,19 @@ export function renderReaderChrome(ctrl, host) {
           <div class="wr-subHead">
             <button type="button" class="wr-btnGhost wr-subBackBtn" data-typo-sub="main">${svgIcon('back', 15)}<span>返回</span></button>
             <strong style="font-size:13px;">版式</strong>
-            <div style="display:flex;gap:5px;">
+            <div class="wr-fxRow5" style="display:flex;">
               <button type="button" class="wr-actionChip ${s.textIndent ? 'active' : ''}" data-act="toggle-indent">缩进</button>
               <button type="button" class="wr-actionChip ${(s.textAlign || 'justify') === 'justify' ? 'active' : ''}" data-act="toggle-align">${(s.textAlign || 'justify') === 'justify' ? '两端' : '左齐'}</button>
               <button type="button" class="wr-actionChip ${s.showInlineSourceRef ? 'active' : ''}" data-act="toggle-src-ref">页标</button>
             </div>
           </div>
-          <div class="wr-barRow" style="gap:8px;">
+          <div class="wr-barRow">
             <span class="wr-rowLabel">疏密</span>
             <div class="wr-segGroup" style="flex:1;display:flex;">
               ${WEREAD_SPACING_PRESETS.map(p => `<button type="button" class="wr-segBtn ${activePreset === p.id ? 'active' : ''}" data-spacing-preset="${p.id}" style="flex:1;padding:5px 4px;">${p.label}</button>`).join('')}
             </div>
           </div>
-          <div class="wr-barRow" style="gap:8px;">
+          <div class="wr-barRow">
             <span class="wr-rowLabel">分栏</span>
             <div class="wr-segGroup" style="flex:1;display:flex;">
               <button type="button" class="wr-segBtn ${colMode === 'auto' ? 'active' : ''}" style="flex:1;" data-col-layout="auto">自动</button>
@@ -344,7 +361,7 @@ export function renderReaderChrome(ctrl, host) {
               <button type="button" class="wr-segBtn ${colMode === 'double' ? 'active' : ''}" style="flex:1;" data-col-layout="double">双栏</button>
             </div>
           </div>
-          <div class="wr-barRow" style="gap:8px;">
+          <div class="wr-barRow">
             <span class="wr-rowLabel">双语</span>
             <div class="wr-segGroup" style="flex:1;display:flex;">
               <button type="button" class="wr-segBtn ${biMode === 'auto' ? 'active' : ''}" style="flex:1;" data-bi-layout="auto">自动</button>
@@ -370,7 +387,7 @@ export function renderReaderChrome(ctrl, host) {
             <strong style="font-size:13px;">翻页</strong>
             <span style="font-size:12px;color:var(--fg-muted);">${TURN_LABELS[activeTurn] || '仿真'}</span>
           </div>
-          <div class="wr-barRow" style="gap:8px;">
+          <div class="wr-barRow">
             <span class="wr-rowLabel">动效</span>
             <div class="wr-segGroup" style="flex:1;display:flex;">
               ${isEink ? '' : `<button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'curl' ? 'active' : ''}" data-pagemode="curl" style="flex:1;">仿真</button>`}
@@ -381,7 +398,7 @@ export function renderReaderChrome(ctrl, host) {
               <button type="button" class="wr-segBtn wr-segCompact ${activeTurn === 'scroll' ? 'active' : ''}" data-pagemode="scroll" style="flex:1;">滚动</button>
             </div>
           </div>
-          <div class="wr-barRow" style="gap:8px;">
+          <div class="wr-barRow">
             <span class="wr-rowLabel">热区</span>
             <div class="wr-segGroup" style="flex:1;display:flex;">
               <button type="button" class="wr-segBtn ${tapMode === 'ergonomic' ? 'active' : ''}" data-tap-mode="ergonomic" style="flex:1;">单手</button>

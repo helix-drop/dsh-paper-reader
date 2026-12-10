@@ -26,6 +26,10 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ReaderNativePlugin.class);
         super.onCreate(savedInstanceState);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            // Lock WebView textZoom to 100% so Android/Hanwang system font scaling never crushes fixed UI bars
+            getBridge().getWebView().getSettings().setTextZoom(100);
+        }
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);
         window.setBackgroundDrawable(new ColorDrawable(Color.parseColor("#f6f1e7")));

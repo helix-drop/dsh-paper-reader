@@ -126,7 +126,7 @@
   color: var(--heading-fg, var(--fg));
   break-after: avoid;
 }
-.wr-block :is(strong, b) { -webkit-text-stroke: 0; }
+.wr-block strong, .wr-block b { -webkit-text-stroke: 0; }
 
 .wr-block h1 { font-size: 1.4em; }
 .wr-block h2 { font-size: 1.24em; }
@@ -170,7 +170,6 @@
 .wr-blockTrigger {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
   margin-left: 5px;
   padding: 0 5px;
   border-radius: 999px;
@@ -184,6 +183,7 @@
   vertical-align: middle;
   cursor: pointer;
 }
+.wr-blockTrigger > * + * { margin-left: 3px; }
 
 .wr-fnRef {
   display: inline-flex;
@@ -267,10 +267,10 @@ body[data-theme="eink"] mark.wr-markBookmark {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   font-size: 13px;
   box-shadow: var(--shadow);
 }
+.wr-syncBanner > * + * { margin-left: 8px; }
 
 /* --- Overlay Bars --- */
 .wr-overlayTop {
@@ -285,9 +285,9 @@ body[data-theme="eink"] mark.wr-markBookmark {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   box-shadow: var(--shadow);
 }
+.wr-overlayTop > * + * { margin-left: 8px; }
 
 .wr-overlayBottom {
   position: absolute;
@@ -300,7 +300,6 @@ body[data-theme="eink"] mark.wr-markBookmark {
   padding: 0 0 var(--safe-bottom);
   display: flex;
   flex-direction: column;
-  gap: 0;
   box-shadow: var(--shadow);
 }
 
@@ -308,8 +307,8 @@ body[data-theme="eink"] mark.wr-markBookmark {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
+.wr-barRow > * + * { margin-left: 8px; }
 
 .wr-segGroup {
   display: inline-flex;
@@ -344,9 +343,9 @@ body[data-theme="eink"] mark.wr-markBookmark {
   padding: 4px 6px;
   display: flex;
   align-items: center;
-  gap: 2px;
   box-shadow: var(--shadow);
 }
+.wr-selectionCapsule:not(.wr-capsuleStack) > * + * { margin-left: 2px; }
 
 body[data-eink="true"] .wr-selectionCapsule,
 body[data-theme="eink"] .wr-selectionCapsule {
@@ -369,7 +368,10 @@ body[data-theme="eink"] .wr-selectionCapsule {
 /* --- Bottom Sheet / Modal / Popover --- */
 .wr-sheetBackdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 70;
   background: rgba(0, 0, 0, 0.36);
   display: flex;
@@ -393,14 +395,17 @@ body[data-theme="eink"] .wr-sheetBackdrop {
   padding: 14px 16px calc(16px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
-  gap: 10px;
   overflow-y: auto;
   box-shadow: var(--shadow);
 }
+.wr-sheet > * + * { margin-top: 10px; }
 
 .wr-modalFull {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 80;
   background: var(--bg);
   color: var(--fg);
@@ -497,12 +502,12 @@ body[data-theme="eink"] .wr-sheetBackdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   padding: 4px var(--reader-pad-x) calc(6px + var(--safe-bottom));
   background: var(--surface);
   border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
+.wr-pageTurnBar > .wr-pageTurnBtn + .wr-pageTurnBtn { margin-left: 8px; }
 
 .wr-pageTurnBtn {
   flex: 1;
@@ -522,16 +527,19 @@ body[data-theme="eink"] .wr-sheetBackdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
   padding-top: 8px;
   margin-top: 6px;
   border-top: 1px solid var(--border);
 }
+.wr-einkPager > * + * { margin-left: 8px; }
 
 /* --- WeRead Brightness Dimmer Overlay --- */
 .wr-brightnessDimmer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 35;
   background: #000000;
   opacity: var(--reader-dimmer, 0);
@@ -544,10 +552,10 @@ body[data-theme="eink"] .wr-sheetBackdrop {
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 12px;
   max-height: 62vh;
   overflow-y: auto;
 }
+.wr-dockPanel > * + * { margin-top: 12px; }
 
 .wr-dockNav {
   display: flex;
@@ -558,6 +566,7 @@ body[data-theme="eink"] .wr-sheetBackdrop {
 
 .wr-dockBtn {
   flex: 1;
+  min-width: 0;
   border: none;
   background: transparent;
   color: var(--fg-muted);
@@ -568,9 +577,10 @@ body[data-theme="eink"] .wr-sheetBackdrop {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  white-space: nowrap;
   border-radius: 10px;
 }
+.wr-dockBtn > span + span { margin-top: 3px; }
 
 .wr-dockBtn .wr-dockIcon {
   font-size: 16px;
@@ -587,16 +597,15 @@ body[data-theme="eink"] .wr-sheetBackdrop {
 .wr-swatchScroll {
   display: flex;
   align-items: center;
-  gap: 12px;
   overflow-x: auto;
   padding: 4px 2px 6px;
 }
+.wr-swatchScroll > .wr-swatchItem + .wr-swatchItem { margin-left: 12px; }
 
 .wr-swatchItem {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
   flex: 0 0 auto;
   background: transparent;
   border: none;
@@ -605,6 +614,7 @@ body[data-theme="eink"] .wr-sheetBackdrop {
   color: var(--fg-muted);
   font-size: 11px;
 }
+.wr-swatchItem > * + * { margin-top: 5px; }
 
 .wr-swatchCircle {
   width: 36px;
@@ -632,8 +642,8 @@ body[data-theme="eink"] .wr-sheetBackdrop {
 .wr-stepperBar {
   display: flex;
   align-items: center;
-  gap: 10px;
 }
+.wr-stepperBar > * + * { margin-left: 10px; }
 
 .wr-stepBtn {
   border: 1px solid var(--border);
@@ -669,8 +679,8 @@ body[data-theme="eink"] .wr-sheetBackdrop {
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
+.wr-fontCard > * + * { margin-top: 2px; }
 
 .wr-fontCardTitle {
   font-size: 14px;
@@ -694,8 +704,8 @@ body[data-theme="eink"] .wr-sheetBackdrop {
 .wr-tocTabs {
   display: flex;
   border-bottom: 1px solid var(--border);
-  gap: 4px;
 }
+.wr-tocTabs > * + * { margin-left: 4px; }
 
 .wr-tocTab {
   flex: 1;
@@ -758,26 +768,29 @@ mark.wr-ms-line {
   flex-direction: column;
   border-radius: 14px;
   padding: 6px 8px;
-  gap: 5px;
   background: rgba(28, 28, 30, 0.96);
   color: #f5f5f7;
   max-width: calc(100vw - 20px);
 }
-.wr-capRow { display: flex; align-items: center; gap: 2px; overflow-x: auto; max-width: 100%; }
+.wr-selectionCapsule.wr-capsuleStack > * + * { margin-top: 5px; }
+.wr-capRow { display: flex; align-items: center; overflow-x: auto; max-width: 100%; }
+.wr-capRow > * + * { margin-left: 2px; }
 .wr-capColors {
-  display: flex; align-items: center; justify-content: center; gap: 8px;
+  display: flex; align-items: center; justify-content: center;
   padding-top: 4px; border-top: 1px solid rgba(255, 255, 255, 0.12); width: 100%;
 }
+.wr-capColors > * + * { margin-left: 8px; }
 .wr-capDot, .wr-markColorSwatch {
   width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer;
 }
 .wr-capDot.active { border-color: #ffffff; transform: scale(1.15); }
 .wr-markColorSwatch.active { border-color: var(--fg); box-shadow: 0 0 0 2px var(--surface); }
 .wr-noteBubble {
-  display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 1px 7px;
+  display: inline-flex; align-items: center; margin-left: 6px; padding: 1px 7px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
   color: var(--fg-muted); font-family: var(--ui-font); font-size: 11px; vertical-align: middle; cursor: pointer;
 }
+.wr-noteBubble > * + * { margin-left: 2px; }
 body[data-eink="true"] mark.wr-ms-highlight, body[data-theme="eink"] mark.wr-ms-highlight,
 body[data-eink="true"] mark[class*="wr-mc-"]:not(.wr-ms-wave):not(.wr-ms-line),
 body[data-theme="eink"] mark[class*="wr-mc-"]:not(.wr-ms-wave):not(.wr-ms-line) { background: transparent !important; border-bottom: 2px solid #000 !important; }
@@ -789,8 +802,9 @@ body[data-eink="true"] .wr-noteBubble, body[data-theme="eink"] .wr-noteBubble { 
 body[data-eink="true"] .wr-selectionCapsule.wr-capsuleStack, body[data-theme="eink"] .wr-selectionCapsule.wr-capsuleStack { background: #fff; color: #000; border: 2px solid #000; }
 
 /* --- WeRead Sleek Compact Bottom Typo Sheet & Interactive Pill Sliders --- */
-.wr-dockPanel.wr-dockCompact { padding: 14px 16px 12px; gap: 12px; }
-.wr-subHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wr-dockPanel.wr-dockCompact { padding: 14px 16px 12px; }
+.wr-subHead { display: flex; align-items: center; justify-content: space-between; }
+.wr-subHead > * + * { margin-left: 8px; }
 .wr-pillSlider {
   position: relative; height: 38px; border-radius: 999px; background: var(--surface-alt);
   display: flex; align-items: center; justify-content: space-between; padding: 0 13px; overflow: hidden; user-select: none;
@@ -806,16 +820,17 @@ body[data-eink="true"] .wr-selectionCapsule.wr-capsuleStack, body[data-theme="ei
   font-size: 12.5px; font-weight: 700; display: flex; align-items: center; justify-content: center;
 }
 .wr-pillRange {
-  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 3;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 3;
 }
 .wr-dualPillRow { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .wr-pillActionRow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .wr-actionPill {
   border: 1px solid transparent; background: var(--surface-alt); color: var(--fg);
   border-radius: 999px; height: 36px; padding: 0 10px; font-size: 12.5px; font-weight: 500;
-  display: inline-flex; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.wr-actionPill > * + * { margin-left: 3px; }
 .wr-actionPill.active-soft { color: var(--accent); border-color: rgba(27, 110, 243, 0.28); font-weight: 600; }
 .wr-chev { opacity: 0.55; font-size: 13px; }
 body[data-eink="true"] .wr-pillSlider, body[data-theme="eink"] .wr-pillSlider,
@@ -830,7 +845,7 @@ body[data-eink="true"] .wr-pillThumb, body[data-theme="eink"] .wr-pillThumb { bo
 .wr-tzMenu { background: rgba(27, 110, 243, 0.12); color: var(--accent); border-color: rgba(27, 110, 243, 0.35); }
 body[data-eink="true"] .wr-tzMenu, body[data-theme="eink"] .wr-tzMenu { background: #000; color: #fff; border-color: #000; }
 .wr-tapHintOverlay {
-  position: absolute; inset: 0; z-index: 38; pointer-events: none;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 38; pointer-events: none;
   display: grid; grid-template-columns: 34% 32% 34%;
 }
 .wr-tapHintCol {
@@ -840,3 +855,15 @@ body[data-eink="true"] .wr-tzMenu, body[data-theme="eink"] .wr-tzMenu { backgrou
 }
 .wr-tapHintCol.mid { background: rgba(27, 110, 243, 0.15); color: var(--accent); }
 .wr-tapHintCol:last-child { border-right: none; }
+/* WebView-83 safe flex spacing helpers (replaces CSS flexbox gap) */
+.wr-fxRow4 > * + * { margin-left: 4px; }
+.wr-fxRow5 > * + * { margin-left: 5px; }
+.wr-fxRow6 > * + * { margin-left: 6px; }
+.wr-fxRow8 > * + * { margin-left: 8px; }
+.wr-fxCol4 > * + * { margin-top: 4px; }
+.wr-fxCol6 > * + * { margin-top: 6px; }
+.wr-fxCol8 > * + * { margin-top: 8px; }
+.wr-fxWrap6 { margin: -3px; }
+.wr-fxWrap6 > * { margin: 3px !important; }
+.wr-fxWrap8 { margin: -4px; }
+.wr-fxWrap8 > * { margin: 4px !important; }

@@ -219,6 +219,8 @@ function renderLabWrapperHtml(lanUrl) {
   <div class="bar">
     <strong>DSH Mobile Lab</strong>
     <button data-preset="390x844" class="active">手机 390×844</button>
+    <button data-preset="421x560">汉王 Clear 7 (421×560)</button>
+    <button data-preset="632x840">Clear 7 大字 (632×840)</button>
     <button data-preset="768x1024">墨水屏 768×1024</button>
     <button data-preset="1024x768">双栏 1024×768</button>
     <button id="toggle-hud">HUD 开关</button>

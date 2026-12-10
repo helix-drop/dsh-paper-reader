@@ -1347,3 +1347,74 @@ test('mobile v0.3.0 page-turn physics, curl default migration, and e-ink shell p
     restoreDb()
   }
 })
+
+test('mobile-app/www stays compatible with legacy Android 11 / Chromium WebView 83 (Hanwang Clear 7 / N10)', async () => {
+  const wwwDir = path.resolve(process.cwd(), 'mobile-app/www')
+  const collectFiles = async dir => {
+    const out = []
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) out.push(...await collectFiles(full))
+      else if (/\.(css|js|html)$/.test(entry.name)) out.push(full)
+    }
+    return out
+  }
+  const files = await collectFiles(wwwDir)
+  assert.ok(files.length >= 15)
+
+  const cssForbidden = [
+    ['CSS inset shorthand (Chrome 87+)', /\binset(?:-inline|-block)?\s*:/g],
+    ['CSS :is/:where/:has (Chrome 88+/105+)', /:(?:is|where|has)\(/g],
+    ['CSS dynamic viewport units dvh/svh/lvh (Chrome 108+)', /\b\d+(?:dvh|svh|lvh|dvw|svw|lvw)\b/g],
+    ['CSS padding/margin-inline/block (Chrome 87+)', /\b(?:padding|margin)-(?:inline|block)\s*:/g],
+    ['CSS color-mix() (Chrome 111+)', /\bcolor-mix\(/g],
+    ['CSS text-wrap (Chrome 114+)', /\btext-wrap\s*:/g],
+    ['CSS content-visibility (Chrome 85+)', /\bcontent-visibility\s*:/g],
+  ]
+  const jsForbidden = [
+    ['Array/String.prototype.at() (Chrome 92+)', /\.at\(/g],
+    ['Element.replaceChildren() (Chrome 86+)', /\.replaceChildren\(/g],
+    ['String.prototype.replaceAll() (Chrome 85+)', /\.replaceAll\(/g],
+    ['Logical assignment ??=/||=/&&= (Chrome 85+)', /(?:\?\?=|\|\|=|&&=)/g],
+    ['Object.hasOwn() (Chrome 93+)', /Object\.hasOwn\(/g],
+    ['structuredClone() (Chrome 98+)', /structuredClone\(/g],
+    ['Promise.any() (Chrome 85+)', /Promise\.any\(/g],
+    ['ScrollBehavior instant (Chrome 105+)', /behavior\s*:\s*['"]instant['"]/g],
+    ['ES2023 Array methods (Chrome 110+)', /\.(?:toSorted|toReversed|toSpliced|findLast|findLastIndex)\(/g],
+  ]
+
+  const violations = []
+  for (const file of files) {
+    const rel = path.relative(wwwDir, file)
+    const raw = await fs.readFile(file, 'utf8')
+    const lines = raw.split('\n')
+    if (!rel.startsWith('fonts/') && lines.length >= 1000) {
+      violations.push(`${rel} exceeds 1000-line modular budget (${lines.length} lines)`)
+    }
+    const rules = file.endsWith('.css') ? cssForbidden : file.endsWith('.js') ? jsForbidden : []
+    for (const [label, re] of rules) {
+      lines.forEach((line, idx) => {
+        re.lastIndex = 0
+        if (re.test(line)) violations.push(`${rel}:${idx + 1} [${label}] ${line.trim()}`)
+      })
+    }
+    if (file.endsWith('.css')) {
+      // Chromium 83 (Android 11 / Hanwang Clear 7) does NOT support Flexbox gap (Chrome 84+)
+      for (const block of raw.split('}')) {
+        const hasFlex = /display\s*:\s*(?:inline-)?flex\b/.test(block)
+        const hasGap = /(?:^|[\s;{])(?:row-|column-)?gap\s*:\s*(?!0\b)[^;]+/.test(block)
+        if (hasFlex && hasGap) {
+          const sel = block.split('{')[0].trim().split('\n').pop()
+          violations.push(`${rel} [CSS Flexbox gap (Chrome 84+)] ${sel}`)
+        }
+      }
+    } else if (file.endsWith('.js') || file.endsWith('.html')) {
+      lines.forEach((line, idx) => {
+        if (/style="[^"]*gap\s*:/.test(line) && !/display\s*:\s*grid/.test(line)) {
+          violations.push(`${rel}:${idx + 1} [Inline Flexbox gap (Chrome 84+)] ${line.trim()}`)
+        }
+      })
+    }
+  }
+  assert.deepEqual(violations, [], `Legacy WebView 83 incompatibilities found:\n${violations.join('\n')}`)
+})

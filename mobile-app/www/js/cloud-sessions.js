@@ -316,7 +316,7 @@ export class CloudSessionsPanel {
       : `<div class="wr-empty">${this.loadingList ? '加载中...' : '暂无任务'}</div>`
 
     return `
-      <div class="wr-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;">
+      <div class="wr-card wr-fxRow8" style="display:flex;justify-content:space-between;align-items:center;padding:10px 14px;">
         <h3 class="wr-cardTitle" style="margin:0;">云端任务</h3>
         <button type="button" class="wr-btnGhost" data-cloud-refresh style="padding:6px 12px;">${this.loadingList ? '刷新中' : '刷新'}</button>
       </div>
@@ -393,7 +393,7 @@ export class CloudSessionsPanel {
       <div class="wr-card" id="wr-cloud-live-head">${this._renderLiveHeaderHtml()}</div>
       <div class="wr-cloudToolbar">
         <div class="wr-segGroup" style="flex-wrap:wrap;">${roleBtns}</div>
-        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--fg-muted);">
+        <label class="wr-fxRow4" style="display:inline-flex;align-items:center;font-size:12px;color:var(--fg-muted);">
           <input type="checkbox" data-cloud-autoscroll ${this.autoScroll ? 'checked' : ''} />自动滚底
         </label>
       </div>

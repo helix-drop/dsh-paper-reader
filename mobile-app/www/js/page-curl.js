@@ -109,7 +109,8 @@ export function populateSinglePageColumns(targetColsEl, sourceColsEl, layoutInfo
   for (let i = firstIdx; i <= lastIdx; i++) {
     frag.appendChild(blocks[i].cloneNode(true))
   }
-  targetColsEl.replaceChildren(frag)
+  targetColsEl.textContent = ''
+  targetColsEl.appendChild(frag)
   targetColsEl.style.transform = `translate3d(${-shiftCols * colW}px, 0, 0)`
   return true
 }

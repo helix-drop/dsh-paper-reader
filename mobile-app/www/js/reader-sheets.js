@@ -37,7 +37,7 @@ export function renderReaderSheet(ctrl, host) {
       <div class="wr-modalFull">
         <div class="wr-topbar">
           <button type="button" class="wr-chromeIconBtn" data-act="close" title="返回">${svgIcon('back', 20)}</button>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div class="wr-fxRow6" style="display:flex;align-items:center;">
             <button type="button" class="wr-btnGhost" data-pdf="prev" style="padding:5px 10px;">上一页</button>
             <span style="font-size:13px;font-weight:600;">P${p.page}</span>
             <button type="button" class="wr-btnGhost" data-pdf="next" style="padding:5px 10px;">下一页</button>
@@ -98,7 +98,7 @@ export function renderReaderSheet(ctrl, host) {
     const items = ctrl.outlineItems()
     const subTab = ctrl.tocSubTab === 'marks' ? 'marks' : 'outline'
     const usePagination = isEink || items.length > 12
-    const pageSize = 10
+    const pageSize = isEink && typeof window !== 'undefined' && window.innerHeight < 660 ? 5 : 10
     ctrl.tocTotalPages = usePagination ? Math.max(1, Math.ceil(items.length / pageSize)) : 1
     ctrl.tocPage = Math.max(0, Math.min(ctrl.tocTotalPages - 1, ctrl.tocPage))
     const slice = usePagination ? items.slice(ctrl.tocPage * pageSize, (ctrl.tocPage + 1) * pageSize) : items
@@ -135,7 +135,7 @@ export function renderReaderSheet(ctrl, host) {
       `
     } else {
       tabBody = `
-        <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="wr-fxCol8" style="display:flex;flex-direction:column;">
           ${
             ctrl.marks.length
               ? ctrl.marks
@@ -160,10 +160,10 @@ export function renderReaderSheet(ctrl, host) {
       if (tocQ) {
         const res = searchBookContent(ctrl.reading, tocQ, { maxMatches: 80 })
         if (!res.matches.length) return '<p style="color:var(--fg-muted);font-size:13px;padding:12px 0;text-align:center;">无匹配</p>'
-        return `<div style="display:flex;flex-direction:column;gap:6px;">
+        return `<div class="wr-fxCol6" style="display:flex;flex-direction:column;">
           <div style="font-size:11.5px;color:var(--fg-muted);">${res.totalMatches} 处</div>
           ${res.matches.map(h => `<button type="button" class="wr-searchHitCard" data-toc-hit="${escapeHtml(h.blockId)}" data-toc-view="${escapeHtml(h.view)}">
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;"><span class="wr-searchTag">${h.view === 'original' ? '原文' : '译文'}</span>${h.chapterLabel ? `<span class="wr-searchChapter">${escapeHtml(h.chapterLabel)}</span>` : ''}</div>
+            <div class="wr-fxRow6" style="display:flex;align-items:center;margin-bottom:4px;"><span class="wr-searchTag">${h.view === 'original' ? '原文' : '译文'}</span>${h.chapterLabel ? `<span class="wr-searchChapter">${escapeHtml(h.chapterLabel)}</span>` : ''}</div>
             <div class="wr-searchSnippetText">${renderSearchSnippetHtml(h.snippet, h.matchOffset, h.matchLen)}</div>
           </button>`).join('')}
         </div>`
@@ -172,12 +172,12 @@ export function renderReaderSheet(ctrl, host) {
     }
 
     inner = `
-      <div class="wr-barRow" style="gap:8px;">
+      <div class="wr-barRow">
         <div style="flex:1;min-width:0;">
           <div style="font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ctrl.reading.title || '目录')}</div>
           <div style="font-size:11px;color:var(--fg-muted);">${pct}% · ${ctrl.marks.length} 条划线</div>
         </div>
-        <button type="button" class="wr-btnGhost" data-toc-bm="1" style="padding:5px 10px;font-size:12px;display:inline-flex;align-items:center;gap:4px;">${svgIcon('bookmark', 14)}<span>书签</span></button>
+        <button type="button" class="wr-btnGhost wr-fxRow4" data-toc-bm="1" style="padding:5px 10px;font-size:12px;display:inline-flex;align-items:center;">${svgIcon('bookmark', 14)}<span>书签</span></button>
         <button type="button" class="wr-chromeIconBtn" data-act="close" title="关闭">${svgIcon('close', 18)}</button>
       </div>
       <input type="search" class="wr-input" data-toc-search="1" value="${escapeHtml(ctrl.tocSearch || '')}" placeholder="搜索本书" style="padding:7px 10px;font-size:13px;" />
@@ -211,7 +211,7 @@ export function renderReaderSheet(ctrl, host) {
     inner = `
       <div class="wr-barRow">
         <h3 style="margin:0;font-size:15px;">[${escapeHtml(d.fnId)}]</h3>
-        <div style="display:flex;align-items:center;gap:6px;">
+        <div class="wr-fxRow6" style="display:flex;align-items:center;">
           ${hasPrevFn ? `<button type="button" class="wr-chromeIconBtn" data-fn-step="-1" title="上一条">${svgIcon('back', 16)}</button>` : ''}
           ${hasNextFn ? `<button type="button" class="wr-chromeIconBtn" data-fn-step="1" title="下一条">${svgIcon('next', 16)}</button>` : ''}
           ${d.altEntry ? `<button type="button" class="wr-btnGhost" data-act="toggle-fn" style="padding:4px 9px;font-size:12px;">${d.showAlt ? '当前' : '对照'}</button>` : ''}
@@ -250,12 +250,12 @@ export function renderReaderSheet(ctrl, host) {
         <h3 style="margin:0;font-size:15px;">全书搜索</h3>
         <button type="button" class="wr-chromeIconBtn" data-act="close" title="关闭">${svgIcon('close', 18)}</button>
       </div>
-      <div class="wr-barRow" style="gap:6px;">
+      <div class="wr-barRow">
         <input type="search" class="wr-input" data-book-search="1" value="${escapeHtml(q)}" placeholder="关键词" style="flex:1;" />
         ${q ? '<button type="button" class="wr-btnGhost" data-clear-search="1" style="padding:6px 10px;font-size:12px;">清空</button>' : ''}
       </div>
       <div data-role="book-search-status" style="font-size:12px;color:var(--fg-muted);"></div>
-      <div data-role="book-search-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div data-role="book-search-list" class="wr-fxCol8" style="display:flex;flex-direction:column;"></div>
     `
   } else if (ctrl.activeSheet === 'markDetail') {
     const tokens = String(ctrl.sheetData?.ids || '').split(',').filter(Boolean)
@@ -270,19 +270,19 @@ export function renderReaderSheet(ctrl, host) {
         const curStyle = m.style || 'highlight'
         const curColor = m.color || 'gold'
         return `
-        <div class="wr-card" style="margin:0;display:flex;flex-direction:column;gap:8px;" data-mark-card="${escapeHtml(m.id)}">
+        <div class="wr-card wr-fxCol8" style="margin:0;display:flex;flex-direction:column;" data-mark-card="${escapeHtml(m.id)}">
           <div style="font-size:11px;color:var(--fg-muted);">${m.view === 'original' ? '原文' : '译文'}</div>
           <blockquote class="wr-quoteBox" style="margin:0;">${escapeHtml(m.quote || m.exact || '')}</blockquote>
-          <div class="wr-barRow" style="flex-wrap:wrap;gap:6px;">
+          <div class="wr-barRow wr-fxWrap6" style="flex-wrap:wrap;">
             <div class="wr-segGroup">
               ${HIGHLIGHT_STYLES.map(st => `<button type="button" class="wr-segBtn ${curStyle === st.id ? 'active' : ''}" data-mk-style="${st.id}" data-mk-id="${escapeHtml(m.id)}">${st.label}</button>`).join('')}
             </div>
-            <div style="display:flex;gap:6px;align-items:center;">
+            <div class="wr-fxRow6" style="display:flex;align-items:center;">
               ${HIGHLIGHT_COLORS.map(c => `<button type="button" class="wr-markColorSwatch ${curColor === c.id ? 'active' : ''}" data-mk-color="${c.id}" data-mk-id="${escapeHtml(m.id)}" style="background:${c.hex};" title="${c.label}"></button>`).join('')}
             </div>
           </div>
           <textarea class="wr-textarea" data-mark-comment="${escapeHtml(m.id)}" placeholder="想法" style="min-height:72px;">${escapeHtml(m.comment || '')}</textarea>
-          <div class="wr-barRow" style="justify-content:flex-end;gap:8px;">
+          <div class="wr-barRow" style="justify-content:flex-end;">
             <button type="button" class="wr-btnGhost" data-del-mark="${escapeHtml(m.id)}" data-del-kind="${escapeHtml(m.kind || 'highlight')}" style="color:#dc2626;padding:5px 12px;font-size:12px;">删除</button>
             <button type="button" class="wr-btnPrimary" data-save-mark="${escapeHtml(m.id)}" style="padding:5px 12px;font-size:12px;">保存</button>
           </div>
@@ -325,7 +325,7 @@ export function renderReaderSheet(ctrl, host) {
       if (!q || !body) { if (!q) ctrl.renderSheet(); return }
       const res = searchBookContent(ctrl.reading, q, { maxMatches: 80 })
       body.innerHTML = res.matches.length
-        ? `<div style="display:flex;flex-direction:column;gap:6px;"><div style="font-size:11.5px;color:var(--fg-muted);">${res.totalMatches} 处</div>${res.matches.map(h => `<button type="button" class="wr-searchHitCard" data-toc-hit="${escapeHtml(h.blockId)}" data-toc-view="${escapeHtml(h.view)}"><div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;"><span class="wr-searchTag">${h.view === 'original' ? '原文' : '译文'}</span>${h.chapterLabel ? `<span class="wr-searchChapter">${escapeHtml(h.chapterLabel)}</span>` : ''}</div><div class="wr-searchSnippetText">${renderSearchSnippetHtml(h.snippet, h.matchOffset, h.matchLen)}</div></button>`).join('')}</div>`
+        ? `<div class="wr-fxCol6" style="display:flex;flex-direction:column;"><div style="font-size:11.5px;color:var(--fg-muted);">${res.totalMatches} 处</div>${res.matches.map(h => `<button type="button" class="wr-searchHitCard" data-toc-hit="${escapeHtml(h.blockId)}" data-toc-view="${escapeHtml(h.view)}"><div class="wr-fxRow6" style="display:flex;align-items:center;margin-bottom:4px;"><span class="wr-searchTag">${h.view === 'original' ? '原文' : '译文'}</span>${h.chapterLabel ? `<span class="wr-searchChapter">${escapeHtml(h.chapterLabel)}</span>` : ''}</div><div class="wr-searchSnippetText">${renderSearchSnippetHtml(h.snippet, h.matchOffset, h.matchLen)}</div></button>`).join('')}</div>`
         : '<p style="color:var(--fg-muted);font-size:13px;padding:12px 0;text-align:center;">无匹配</p>'
       bindTocNav()
     })

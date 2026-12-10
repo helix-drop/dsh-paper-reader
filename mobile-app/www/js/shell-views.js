@@ -38,7 +38,7 @@ export function renderNotesView(state, isEink) {
         ${b.comment ? `<p style="margin:0 0 8px;font-size:14px;line-height:1.55;">${escapeHtml(b.comment)}</p>` : ''}
         <div class="wr-barRow">
           <span style="font-size:11px;color:var(--fg-muted);">${escapeHtml((b.tags ?? []).join(' · '))}</span>
-          <div style="display:flex;gap:6px;">
+          <div class="wr-fxRow6" style="display:flex;">
             <button type="button" class="wr-btnGhost" data-jump-note="${escapeHtml(b.id)}" style="padding:4px 10px;font-size:12px;">原文</button>
             <button type="button" class="wr-btnGhost" data-del-note="${escapeHtml(b.id)}" style="padding:4px 10px;font-size:12px;">删除</button>
           </div>
@@ -150,7 +150,7 @@ export function renderSettingsView(state, { appVersion, currentSyncCardHtml, isE
       <div class="wr-field">下一页
         <div class="wr-keyChipRow">${(s.nextKeys || []).map(k => `<span class="wr-keyChip">${escapeHtml(k)}</span>`).join('')}</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <div class="wr-fxWrap8" style="display:flex;flex-wrap:wrap;">
         <button type="button" class="wr-btnGhost" data-capture="prev">${state.keyCaptureTarget === 'prev' ? '请按键...' : '录制上一页'}</button>
         <button type="button" class="wr-btnGhost" data-capture="next">${state.keyCaptureTarget === 'next' ? '请按键...' : '录制下一页'}</button>
       </div>
@@ -209,7 +209,7 @@ export function renderSyncSheetHtml(state, { currentSyncCardHtml, isEink }) {
             <span class="wr-statLbl">待上传</span>
           </div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="wr-fxCol8" style="display:flex;flex-direction:column;">
           <button type="button" class="wr-btnPrimary" data-act="sync-now" ${state.syncing ? 'disabled' : ''}>${state.syncing ? '同步中...' : '立即同步'}</button>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <button type="button" class="wr-btnGhost" data-act="dl-all-md" ${state.syncing ? 'disabled' : ''}>下载全部 MD${mdMissing > 0 ? ` (${mdMissing})` : ''}</button>

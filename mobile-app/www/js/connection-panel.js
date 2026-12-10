@@ -41,7 +41,7 @@ export function renderConnectionCardHtml(s, { syncing, syncAbortActive, syncStat
           <input type="text" class="wr-input" id="set-vault" placeholder="书库" value="${escapeHtml(s.vaultName || '')}" />
         </label>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <div class="wr-fxWrap8" style="display:flex;flex-wrap:wrap;margin-bottom:10px;">
         <button type="button" class="wr-btnPrimary" data-act="pair-connect" ${syncing ? 'disabled' : ''}>配对同步</button>
         <button type="button" class="wr-btnGhost" data-act="test-conn">测试</button>
         <button type="button" class="wr-btnGhost" data-act="sync-now" ${syncing ? 'disabled' : ''}>${syncing ? '同步中' : '同步'}</button>
