@@ -5,6 +5,7 @@ import {
   plainText,
   renderSearchSnippetHtml,
   searchBookContent,
+  sliceSelectionMarks,
   validateCorrectionMarkers,
 } from './reading-core.js'
 import { readerApi } from './api.js'
@@ -92,10 +93,24 @@ export function renderReaderSheet(ctrl, host) {
     return
   }
 
+  const uniqueMarks = list => {
+    const seen = new Set()
+    const out = []
+    for (const m of list || []) {
+      const key = m.id || `${m.view}:${m.blockId}:${m.exact || m.quote}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(m)
+    }
+    return out
+  }
+
   let inner = ''
+  let tabBody = ''
   if (ctrl.activeSheet === 'toc') {
     const currentBlock = ctrl.currentTopBlockId()
     const items = ctrl.outlineItems()
+    const dedupMarks = uniqueMarks(ctrl.marks)
     const subTab = ctrl.tocSubTab === 'marks' ? 'marks' : 'outline'
     const usePagination = isEink || items.length > 12
     const pageSize = isEink && typeof window !== 'undefined' && window.innerHeight < 660 ? 5 : 10
@@ -103,7 +118,7 @@ export function renderReaderSheet(ctrl, host) {
     ctrl.tocPage = Math.max(0, Math.min(ctrl.tocTotalPages - 1, ctrl.tocPage))
     const slice = usePagination ? items.slice(ctrl.tocPage * pageSize, (ctrl.tocPage + 1) * pageSize) : items
 
-    let tabBody = ''
+    tabBody = ''
     if (subTab === 'outline') {
       tabBody = `
         <div>
@@ -137,12 +152,12 @@ export function renderReaderSheet(ctrl, host) {
       tabBody = `
         <div class="wr-fxCol8" style="display:flex;flex-direction:column;">
           ${
-            ctrl.marks.length
-              ? ctrl.marks
+            dedupMarks.length
+              ? dedupMarks
                   .map(
                     m => `
-            <div class="wr-card" style="margin:0;padding:10px 12px;cursor:pointer;" data-toc-id="${escapeHtml(m.blockId)}">
-              <blockquote class="wr-quoteBox" style="margin-bottom:${m.comment ? '6px' : '0'};">${escapeHtml(m.quote)}</blockquote>
+            <div class="wr-card" style="margin:0;padding:10px 12px;cursor:pointer;" data-toc-id="${escapeHtml(m.blockId)}" data-toc-view="${escapeHtml(m.view || '')}">
+              <blockquote class="wr-quoteBox" style="margin-bottom:${m.comment ? '6px' : '0'};">${escapeHtml(m.exact || m.quote)}</blockquote>
               ${m.comment ? `<p style="margin:0;font-size:13px;line-height:1.5;">${escapeHtml(m.comment)}</p>` : ''}
             </div>
           `
@@ -175,7 +190,7 @@ export function renderReaderSheet(ctrl, host) {
       <div class="wr-barRow">
         <div style="flex:1;min-width:0;">
           <div style="font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(ctrl.reading.title || '目录')}</div>
-          <div style="font-size:11px;color:var(--fg-muted);">${pct}% · ${ctrl.marks.length} 条划线</div>
+          <div style="font-size:11px;color:var(--fg-muted);">${pct}% · ${dedupMarks.length} 条划线</div>
         </div>
         <button type="button" class="wr-btnGhost wr-fxRow4" data-toc-bm="1" style="padding:5px 10px;font-size:12px;display:inline-flex;align-items:center;">${svgIcon('bookmark', 14)}<span>书签</span></button>
         <button type="button" class="wr-chromeIconBtn" data-act="close" title="关闭">${svgIcon('close', 18)}</button>
@@ -183,7 +198,7 @@ export function renderReaderSheet(ctrl, host) {
       <input type="search" class="wr-input" data-toc-search="1" value="${escapeHtml(ctrl.tocSearch || '')}" placeholder="搜索本书" style="padding:7px 10px;font-size:13px;" />
       <div class="wr-tocTabs">
         <button type="button" class="wr-tocTab ${subTab === 'outline' && !tocQ ? 'active' : ''}" data-toc-tab="outline">目录 (${items.length})</button>
-        <button type="button" class="wr-tocTab ${subTab === 'marks' && !tocQ ? 'active' : ''}" data-toc-tab="marks">划线 (${ctrl.marks.length})</button>
+        <button type="button" class="wr-tocTab ${subTab === 'marks' && !tocQ ? 'active' : ''}" data-toc-tab="marks">划线 (${dedupMarks.length})</button>
       </div>
       <div data-role="toc-body">${buildTocBody()}</div>
     `
@@ -260,7 +275,7 @@ export function renderReaderSheet(ctrl, host) {
   } else if (ctrl.activeSheet === 'markDetail') {
     const tokens = String(ctrl.sheetData?.ids || '').split(',').filter(Boolean)
     const ids = new Set(tokens.map(tok => { const cut = tok.lastIndexOf(':'); return cut >= 0 ? tok.slice(0, cut) : tok }))
-    const matched = (ctrl.marks || []).filter(m => ids.has(m.id))
+    const matched = uniqueMarks((ctrl.marks || []).filter(m => ids.has(m.id)))
     inner = `
       <div class="wr-barRow">
         <h3 style="margin:0;font-size:15px;">划线与想法</h3>
@@ -272,7 +287,7 @@ export function renderReaderSheet(ctrl, host) {
         return `
         <div class="wr-card wr-fxCol8" style="margin:0;display:flex;flex-direction:column;" data-mark-card="${escapeHtml(m.id)}">
           <div style="font-size:11px;color:var(--fg-muted);">${m.view === 'original' ? '原文' : '译文'}</div>
-          <blockquote class="wr-quoteBox" style="margin:0;">${escapeHtml(m.quote || m.exact || '')}</blockquote>
+          <blockquote class="wr-quoteBox" style="margin:0;">${escapeHtml(m.exact || m.quote || '')}</blockquote>
           <div class="wr-barRow wr-fxWrap6" style="flex-wrap:wrap;">
             <div class="wr-segGroup">
               ${HIGHLIGHT_STYLES.map(st => `<button type="button" class="wr-segBtn ${curStyle === st.id ? 'active' : ''}" data-mk-style="${st.id}" data-mk-id="${escapeHtml(m.id)}">${st.label}</button>`).join('')}
@@ -308,11 +323,15 @@ export function renderReaderSheet(ctrl, host) {
   if (ctrl.activeSheet === 'toc') {
     const bindTocNav = () => {
       host.querySelectorAll('[data-toc-id]').forEach(btn => {
-        btn.onclick = () => { const id = btn.dataset.tocId; ctrl.closeSheet(); ctrl.jumpToBlock(id) }
+        btn.onclick = () => { const id = btn.dataset.tocId; const view = btn.dataset.tocView || undefined; ctrl.closeSheet(); ctrl.jumpToBlock(id, view) }
       })
       host.querySelectorAll('[data-toc-hit]').forEach(btn => {
         btn.onclick = () => { ctrl.searchQuery = String(ctrl.tocSearch || '').trim(); ctrl.closeSheet(); ctrl.jumpToSearchMatch(btn.dataset.tocHit, btn.dataset.tocView) }
       })
+      const prevPageBtn = host.querySelector('[data-toc-page="prev"]')
+      if (prevPageBtn) prevPageBtn.onclick = () => ctrl.turnTocPage(-1)
+      const nextPageBtn = host.querySelector('[data-toc-page="next"]')
+      if (nextPageBtn) nextPageBtn.onclick = () => ctrl.turnTocPage(1)
     }
     bindTocNav()
     host.querySelectorAll('[data-toc-tab]').forEach(btn => {
@@ -322,7 +341,16 @@ export function renderReaderSheet(ctrl, host) {
       ctrl.tocSearch = e.target.value
       const q = ctrl.tocSearch.trim()
       const body = host.querySelector('[data-role="toc-body"]')
-      if (!q || !body) { if (!q) ctrl.renderSheet(); return }
+      if (!body) return
+      const curTab = ctrl.tocSubTab === 'marks' ? 'marks' : 'outline'
+      host.querySelectorAll('[data-toc-tab]').forEach(btn => {
+        btn.classList.toggle('active', !q && btn.dataset.tocTab === curTab)
+      })
+      if (!q) {
+        body.innerHTML = tabBody
+        bindTocNav()
+        return
+      }
       const res = searchBookContent(ctrl.reading, q, { maxMatches: 80 })
       body.innerHTML = res.matches.length
         ? `<div class="wr-fxCol6" style="display:flex;flex-direction:column;"><div style="font-size:11.5px;color:var(--fg-muted);">${res.totalMatches} 处</div>${res.matches.map(h => `<button type="button" class="wr-searchHitCard" data-toc-hit="${escapeHtml(h.blockId)}" data-toc-view="${escapeHtml(h.view)}"><div class="wr-fxRow6" style="display:flex;align-items:center;margin-bottom:4px;"><span class="wr-searchTag">${h.view === 'original' ? '原文' : '译文'}</span>${h.chapterLabel ? `<span class="wr-searchChapter">${escapeHtml(h.chapterLabel)}</span>` : ''}</div><div class="wr-searchSnippetText">${renderSearchSnippetHtml(h.snippet, h.matchOffset, h.matchLen)}</div></button>`).join('')}</div>`
@@ -331,24 +359,28 @@ export function renderReaderSheet(ctrl, host) {
     })
     host.querySelector('[data-toc-bm="1"]')?.addEventListener('click', async () => {
       const bid = ctrl.currentTopBlockId()
-      const blk = (ctrl.reading.blocks || []).find(b => b.id === bid)
+      const blk = ctrl.activeBlocks().find(b => b.id === bid || b.sourceBlockId === bid)
       if (!blk) return
       const v = ctrl.viewMode === 'original' ? 'original' : 'translation'
-      const exact = plainText(v === 'original' ? (blk.sourceText ?? blk.text) : (blk.translation ?? blk.text)).slice(0, 120)
+      const raw = v === 'original' ? (blk.sourceText ?? blk.text) : (ctrl.reading.standaloneView === 'translation' ? blk.text : (blk.translation ?? blk.text))
+      const exact = plainText(raw).slice(0, 120)
       if (!exact) return
-      const created = await readerApi.postBookmarkAction(ctrl.settings, {
-        source: { kind: 'task', id: ctrl.taskId },
-        selection: { view: v, startBlockId: bid, endBlockId: bid, exact },
-        style: ctrl.settings.highlightStyle || 'highlight',
-        color: ctrl.settings.highlightColor || 'gold',
-      })
-      ctrl.marks.push({ id: created?.id || 'local-' + Date.now(), kind: 'bookmark', view: v, blockId: bid, quote: exact, exact, style: ctrl.settings.highlightStyle || 'highlight', color: ctrl.settings.highlightColor || 'gold' })
-      await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
-      ctrl.onToast('已加书签')
-      ctrl.renderSheet()
+      const blockId = v === 'original' && blk.sourceBlockId ? blk.sourceBlockId : blk.id
+      try {
+        const created = await readerApi.postBookmarkAction(ctrl.settings, {
+          source: { kind: 'task', id: ctrl.taskId },
+          selection: { view: v, startBlockId: blockId, endBlockId: blockId, exact },
+          style: ctrl.settings.highlightStyle || 'highlight',
+          color: ctrl.settings.highlightColor || 'gold',
+        })
+        ctrl.marks.push({ id: created?.id || 'local-' + Date.now(), kind: 'bookmark', view: v, blockId, quote: exact, exact, style: ctrl.settings.highlightStyle || 'highlight', color: ctrl.settings.highlightColor || 'gold' })
+        await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
+        ctrl.onToast('已加书签')
+        ctrl.renderSheet()
+      } catch (err) {
+        ctrl.onToast(err?.message || '添加书签失败')
+      }
     })
-    host.querySelector('[data-toc-page="prev"]')?.addEventListener('click', () => ctrl.turnTocPage(-1))
-    host.querySelector('[data-toc-page="next"]')?.addEventListener('click', () => ctrl.turnTocPage(1))
   } else if (ctrl.activeSheet === 'drawer') {
     const b = ctrl.sheetData.block
     host.querySelector('[data-act="correct-from-drawer"]').onclick = () => {
@@ -375,29 +407,34 @@ export function renderReaderSheet(ctrl, host) {
       const comment = host.querySelector('[data-note="comment"]').value
       const tagsRaw = host.querySelector('[data-note="tags"]').value
       const tags = tagsRaw.split(/[，,]/).map(s => s.trim()).filter(Boolean)
-      const created = await readerApi.postBookmarkAction(ctrl.settings, {
-        source: { kind: 'task', id: ctrl.taskId },
-        selection: ctrl.sheetData.selection,
-        comment,
-        tags,
-        style: ctrl.settings.highlightStyle || 'highlight',
-        color: ctrl.settings.highlightColor || 'gold',
-      })
-      ctrl.marks.push({
-        id: created?.id || 'local-' + Date.now(),
-        kind: 'bookmark',
-        style: ctrl.settings.highlightStyle || 'highlight',
-        color: ctrl.settings.highlightColor || 'gold',
-        view: ctrl.sheetData.selection.view,
-        blockId: ctrl.sheetData.selection.startBlockId,
-        quote: ctrl.sheetData.selection.exact,
-        exact: ctrl.sheetData.selection.exact,
-        comment,
-      })
-      await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
-      ctrl.closeSheet()
-      ctrl.renderBlocks()
-      ctrl.onToast(created?.offlineQueued ? '已离线暂存' : '已保存')
+      const style = ctrl.settings.highlightStyle || 'highlight'
+      const color = ctrl.settings.highlightColor || 'gold'
+      try {
+        const created = await readerApi.postBookmarkAction(ctrl.settings, {
+          source: { kind: 'task', id: ctrl.taskId },
+          selection: ctrl.sheetData.selection,
+          comment,
+          tags,
+          style,
+          color,
+        })
+        const markId = created?.id || 'local-' + Date.now()
+        const slices = sliceSelectionMarks(ctrl.visibleBlocks(), ctrl.sheetData.selection, {
+          id: markId,
+          kind: 'bookmark',
+          style,
+          color,
+          comment,
+          standaloneView: ctrl.reading?.standaloneView || '',
+        })
+        ctrl.marks.push(...slices)
+        await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
+        ctrl.closeSheet()
+        ctrl.renderBlocks()
+        ctrl.onToast(created?.offlineQueued ? '已离线暂存' : '已保存')
+      } catch (err) {
+        ctrl.onToast(err?.message || '保存想法失败')
+      }
     }
   } else if (ctrl.activeSheet === 'correction') {
     host.querySelector('[data-act="save-corr"]').onclick = async () => {
@@ -457,13 +494,7 @@ export function renderReaderSheet(ctrl, host) {
           const bid = btn.dataset.searchBlock
           const bview = btn.dataset.searchView
           ctrl.closeSheet()
-          if (bview && bview !== ctrl.viewMode && (bview === 'original' || ctrl.hasTranslation)) {
-            ctrl.jumpToBlock(bid, bview)
-          } else {
-            ctrl.pendingBlockId = bid
-            ctrl.renderBlocks()
-            ctrl.scheduleSaveProgress()
-          }
+          ctrl.jumpToSearchMatch(bid, bview)
         }
       })
     }
@@ -483,31 +514,47 @@ export function renderReaderSheet(ctrl, host) {
   } else if (ctrl.activeSheet === 'markDetail') {
     const patchMark = async (id, patch) => {
       await readerApi.postBookmarkAction(ctrl.settings, { updateBookmark: { id, ...patch } })
-      const m = ctrl.marks.find(x => x.id === id)
-      if (m) Object.assign(m, patch)
+      for (const m of ctrl.marks) {
+        if (m.id === id) Object.assign(m, patch)
+      }
       await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
       ctrl.renderBlocks()
     }
     host.querySelectorAll('[data-mk-style]').forEach(btn => {
-      btn.onclick = async () => { await patchMark(btn.dataset.mkId, { style: btn.dataset.mkStyle }); ctrl.renderSheet(); ctrl.onToast('已更新') }
+      btn.onclick = async () => {
+        try { await patchMark(btn.dataset.mkId, { style: btn.dataset.mkStyle }); ctrl.renderSheet(); ctrl.onToast('已更新') }
+        catch (err) { ctrl.onToast(err?.message || '更新样式失败') }
+      }
     })
     host.querySelectorAll('[data-mk-color]').forEach(btn => {
-      btn.onclick = async () => { await patchMark(btn.dataset.mkId, { color: btn.dataset.mkColor }); ctrl.renderSheet(); ctrl.onToast('已更新') }
+      btn.onclick = async () => {
+        try { await patchMark(btn.dataset.mkId, { color: btn.dataset.mkColor }); ctrl.renderSheet(); ctrl.onToast('已更新') }
+        catch (err) { ctrl.onToast(err?.message || '更新颜色失败') }
+      }
     })
     host.querySelectorAll('[data-save-mark]').forEach(btn => {
       btn.onclick = async () => {
         const id = btn.dataset.saveMark
-        const comment = host.querySelector(`[data-mark-comment="${id}"]`)?.value ?? ''
-        await patchMark(id, { comment, kind: comment.trim() ? 'bookmark' : undefined })
-        ctrl.closeSheet()
-        ctrl.onToast('已保存')
+        const comment = host.querySelector(`[data-mark-comment="${CSS.escape(id)}"]`)?.value ?? ''
+        const patch = comment.trim() ? { comment, kind: 'bookmark' } : { comment }
+        try {
+          await patchMark(id, patch)
+          ctrl.closeSheet()
+          ctrl.onToast('已保存')
+        } catch (err) {
+          ctrl.onToast(err?.message || '保存想法失败')
+        }
       }
     })
     host.querySelectorAll('[data-del-mark]').forEach(btn => {
       btn.onclick = async () => {
         const id = btn.dataset.delMark
         const kind = btn.dataset.delKind
-        await readerApi.postBookmarkAction(ctrl.settings, kind === 'bookmark' ? { muteHighlight: id } : { removeHighlight: id })
+        try {
+          await readerApi.postBookmarkAction(ctrl.settings, kind === 'bookmark' ? { muteHighlight: id } : { removeHighlight: id })
+        } catch (err) {
+          if (err?.status !== 404) { ctrl.onToast(err?.message || '删除失败'); return }
+        }
         ctrl.marks = ctrl.marks.filter(m => m.id !== id)
         await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
         ctrl.closeSheet()

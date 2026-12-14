@@ -589,12 +589,22 @@ export function bindViewportInteractions(ctrl) {
   const vp = ctrl.viewportEl
   if (!vp) return
 
+  let scrollSelRaf = 0
   vp.addEventListener(
     'scroll',
     () => {
       if (ctrl.settings.pageMode === 'scroll') {
         ctrl.updatePageIndicator()
         ctrl.scheduleSaveProgress()
+        if (ctrl.selectionInfo && !scrollSelRaf) {
+          scrollSelRaf = requestAnimationFrame(() => {
+            scrollSelRaf = 0
+            if (ctrl.selectionInfo) ctrl.inspectSelection()
+          })
+        }
+      } else {
+        if (vp.scrollLeft !== 0) vp.scrollLeft = 0
+        if (vp.scrollTop !== 0) vp.scrollTop = 0
       }
     },
     { passive: true }
@@ -604,6 +614,31 @@ export function bindViewportInteractions(ctrl) {
   let dragRafId = 0
   let pendingDragDx = null
   let pendingDragY = null
+  let edgeTurnTimer = null
+  let edgeTurnDir = 0
+  const clearEdgeTurn = () => {
+    if (edgeTurnTimer) { clearTimeout(edgeTurnTimer); edgeTurnTimer = null }
+    edgeTurnDir = 0
+  }
+  const updateEdgeDwellTurn = (x, y) => {
+    if (ctrl.settings.pageMode !== 'paginated') { clearEdgeTurn(); return }
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed) { clearEdgeTurn(); return }
+    const r = vp.getBoundingClientRect()
+    const nearRight = x >= r.right - 34 || (y >= r.bottom - 34 && x >= r.left + r.width * 0.55)
+    const nearLeft = x <= r.left + 34 || (y <= r.top + 34 && x <= r.left + r.width * 0.45)
+    const want = nearRight && ctrl.currentPage < ctrl.totalPages - 1 ? 1 : (nearLeft && ctrl.currentPage > 0 ? -1 : 0)
+    if (!want) { clearEdgeTurn(); return }
+    if (want !== edgeTurnDir) {
+      clearEdgeTurn()
+      edgeTurnDir = want
+      edgeTurnTimer = setTimeout(() => {
+        const dir = edgeTurnDir
+        clearEdgeTurn()
+        if (dir) ctrl.extendSelectionToPage?.(dir)
+      }, 420)
+    }
+  }
   const cancelDragRaf = () => {
     if (dragRafId) { cancelAnimationFrame(dragRafId); dragRafId = 0 }
     pendingDragDx = null
@@ -628,26 +663,37 @@ export function bindViewportInteractions(ctrl) {
     if (ctrl.trackEl) ctrl.trackEl.classList.remove('dragging')
   }
   const startGesture = (x, y, isTouch, pointerType, target) => {
+    clearEdgeTurn()
     if (ctrl.activeSheet || ctrl.selectionInfo || isInteractive(target)) return
     const sel = window.getSelection()
     if (sel && !sel.isCollapsed) return
     if (ctrl.settings.tapZoneMode === 'keysOnly' && pointerType === 'pen') return
+    // Let desktop mouse drag directly select text inside reading blocks instead of hijacking into a page swipe
+    if (!isTouch && pointerType === 'mouse' && target?.closest?.('[data-bookmark-block]')) return
     const spreadW = ctrl.layoutInfo?.spreadWidth || Math.max(240, vp.clientWidth)
     gesture = { mode: 'pending', x, y, originDx: 0, dx: 0, dy: 0, time: Date.now(), isTouch, spreadW }
   }
   const moveGesture = (x, y, ev) => {
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed) {
+      if (gesture) { gesture = null; resetDrag() }
+      updateEdgeDwellTurn(x, y)
+      return
+    }
+    clearEdgeTurn()
     if (!gesture) return
     const dx = x - gesture.x, dy = y - gesture.y
     gesture.dx = dx; gesture.dy = dy
     if (gesture.mode === 'pending') {
-      const sel = window.getSelection()
-      if (sel && !sel.isCollapsed) { gesture = null; resetDrag(); return }
-      if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+      // Protect long-press from thumb tremor: keep 4px instant drag for quick swipes, raise to 14px after 220ms hold
+      const holdMs = Date.now() - gesture.time
+      const minMove = holdMs >= 220 ? 14 : 4
+      if (Math.abs(dx) < minMove && Math.abs(dy) < minMove) return
       // In paginated mode there is no vertical scroll, so accept natural thumb arcs (up to ~59° diagonal)
       if (ctrl.settings.pageMode === 'paginated' && ctrl.settings.tapZoneMode !== 'keysOnly' && Math.abs(dx) >= Math.abs(dy) * 0.6) {
         gesture.mode = 'swipe'
-        // Subtract only the 4px activation deadzone (NOT full dx) so the very first touchmove moves immediately!
-        gesture.originDx = Math.sign(dx) * Math.min(4, Math.abs(dx) * 0.5)
+        // Subtract only the activation deadzone (NOT full dx) so the very first touchmove moves immediately!
+        gesture.originDx = Math.sign(dx) * Math.min(minMove, Math.abs(dx) * 0.5)
         if (ctrl.barsVisible) { ctrl.barsVisible = false; ctrl.renderChrome() }
         if (ctrl.trackEl) ctrl.trackEl.classList.add('dragging')
         ctrl.turnEngine.beginDrag(gesture.spreadW, y)
@@ -673,6 +719,7 @@ export function bindViewportInteractions(ctrl) {
     }
   }
   const endGesture = (x, y, cancelled) => {
+    clearEdgeTurn()
     const g = gesture
     const lastPending = pendingDragDx
     const lastPendingY = pendingDragY
@@ -702,16 +749,21 @@ export function bindViewportInteractions(ctrl) {
   }
 
   vp.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1) { gesture = null; resetDrag(); return }
+    if (e.touches.length !== 1) { gesture = null; clearEdgeTurn(); resetDrag(); return }
     startGesture(e.touches[0].clientX, e.touches[0].clientY, true, 'touch', e.target)
   }, { passive: true })
   vp.addEventListener('touchmove', e => {
-    if (gesture?.isTouch && e.touches.length === 1) moveGesture(e.touches[0].clientX, e.touches[0].clientY, e)
+    if (e.touches.length === 1) {
+      if (gesture?.isTouch) moveGesture(e.touches[0].clientX, e.touches[0].clientY, e)
+      else updateEdgeDwellTurn(e.touches[0].clientX, e.touches[0].clientY)
+    }
   }, { passive: false })
   vp.addEventListener('touchend', e => {
+    clearEdgeTurn()
     if (gesture?.isTouch) { const t = e.changedTouches[0]; endGesture(t?.clientX, t?.clientY, false) }
   }, { passive: true })
   vp.addEventListener('touchcancel', () => {
+    clearEdgeTurn()
     if (gesture?.isTouch) endGesture(null, null, true)
   }, { passive: true })
 

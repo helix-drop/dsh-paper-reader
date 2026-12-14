@@ -97,6 +97,11 @@ async function apiJson(settings, route, options = {}) {
   return data
 }
 
+function isPermanentClientError(err) {
+  const s = err?.status
+  return typeof s === 'number' && s >= 400 && s < 500 && s !== 401 && s !== 408 && s !== 429
+}
+
 const assetUrlCache = new Map()
 const coverUrlCache = new Map()
 const coverLoadPromises = new Map()
@@ -293,8 +298,9 @@ export const readerApi = {
 
   async flushOutbox(settings, { onProgress, signal } = {}) {
     const items = await offlineDb.listOutbox()
-    if (!items.length) return { flushed: 0, remaining: 0 }
+    if (!items.length) return { flushed: 0, dropped: 0, remaining: 0 }
     let flushed = 0
+    let dropped = 0
     for (let i = 0; i < items.length; i++) {
       if (signal?.aborted) break
       const item = items[i]
@@ -321,12 +327,17 @@ export const readerApi = {
         }
         await offlineDb.removeOutbox(item.id)
         flushed++
-      } catch {
+      } catch (err) {
+        if (isPermanentClientError(err)) {
+          await offlineDb.removeOutbox(item.id)
+          dropped++
+          continue
+        }
         break
       }
     }
     const remaining = (await offlineDb.listOutbox()).length
-    return { flushed, remaining }
+    return { flushed, dropped, remaining }
   },
 
   async syncAll(settings, { onProgress, syncBooks = true, includePdfs = false, signal } = {}) {
@@ -635,8 +646,27 @@ export const readerApi = {
 
   async loadMarks(settings, taskId) {
     try {
+      const queuedBefore = await offlineDb.listOutbox().catch(() => [])
+      if (queuedBefore.some(item => item.type === 'bookmark')) {
+        await this.flushOutbox(settings).catch(() => {})
+      }
       const res = await apiJson(settings, `/pipeline/highlights?kind=task&id=${encodeURIComponent(taskId)}`)
-      const marks = res.marks ?? []
+      let marks = Array.isArray(res.marks) ? res.marks.slice() : []
+      const queuedAfter = await offlineDb.listOutbox().catch(() => [])
+      const pendingBm = queuedAfter.filter(item => item.type === 'bookmark')
+      if (pendingBm.length) {
+        const pendingRemoved = new Set(pendingBm.map(item => item.payload?.remove).filter(Boolean))
+        if (pendingRemoved.size) marks = marks.filter(m => !pendingRemoved.has(m.id))
+        const localMarks = await offlineDb.getMarks(taskId).catch(() => [])
+        const sigOf = m => `${m.view || 'translation'}|${m.blockId || ''}|${m.quote || m.exact || ''}`
+        const seen = new Set(marks.map(sigOf))
+        for (const lm of localMarks) {
+          if (String(lm?.id || '').startsWith('local-') && !pendingRemoved.has(lm.id)) {
+            const sig = sigOf(lm)
+            if (!seen.has(sig)) { marks.push(lm); seen.add(sig) }
+          }
+        }
+      }
       await offlineDb.saveMarks(taskId, marks)
       return marks
     } catch {
@@ -676,7 +706,10 @@ export const readerApi = {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       })
-    } catch {
+    } catch (err) {
+      if (isPermanentClientError(err)) {
+        throw err
+      }
       await offlineDb.enqueueOutbox({ type: 'bookmark', payload })
       return { ok: true, offlineQueued: true }
     }
@@ -692,7 +725,7 @@ export const readerApi = {
       await offlineDb.saveBook(taskId, updated)
       return { reading: updated, offlineQueued: false }
     } catch (err) {
-      if (String(err?.message || '').includes('结构') || String(err?.message || '').includes('注号')) {
+      if (isPermanentClientError(err) || String(err?.message || '').includes('结构') || String(err?.message || '').includes('注号')) {
         throw err
       }
       await offlineDb.enqueueOutbox({ type: 'correction', taskId, payload })

@@ -1,3 +1,9 @@
+import {
+  findNeedlePositions,
+  renderTokensWithHighlights,
+  sliceSelectionMarksWith,
+} from './selection-engine.js'
+
 export function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -9,6 +15,7 @@ export function escapeHtml(str) {
 
 export const plainText = text => String(text ?? '')
   .replace(/^#{1,6}\s+/gm, '')
+  .replace(/^>\s?/gm, '')
   .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
   .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
   .replace(/\[\^([^\]]+)\](?::\s*)?/g, '')
@@ -80,8 +87,8 @@ export function footnoteDisplayNumbers(blocks, outline = [], translated = false)
   return labels
 }
 
-export function matchQuoteRanges(raw, quote) {
-  const needle = String(quote ?? '')
+export function matchQuoteRanges(raw, quote, { prefix = '', suffix = '' } = {}) {
+  const needle = plainText(quote)
   if (!needle || !raw) return []
   const items = []
   for (let i = 0; i < raw.length; i++) items.push({ ch: raw[i], start: i, end: i + 1 })
@@ -99,6 +106,7 @@ export function matchQuoteRanges(raw, quote) {
     items.push(...next)
   }
   apply(/^#{1,6}\s+/gm, () => [])
+  apply(/^>\s?/gm, () => [])
   apply(/!\[([^\]]*)\]\([^)]+\)/g, (match, slice) => slice.slice(2, 2 + match[1].length))
   apply(/\[([^\]]+)\]\([^)]+\)/g, (match, slice) => slice.slice(1, 1 + match[1].length))
   apply(/\[\^([^\]]+)\](?::\s*)?/g, () => [])
@@ -108,10 +116,8 @@ export function matchQuoteRanges(raw, quote) {
   while (items[0]?.ch === ' ') items.shift()
   while (items.length && items[items.length - 1]?.ch === ' ') items.pop()
   const plain = items.map(item => item.ch).join('')
-  const ranges = []
-  for (let index = plain.indexOf(needle); index >= 0; index = plain.indexOf(needle, index + needle.length)) {
-    ranges.push([items[index].start, items[index + needle.length - 1].end])
-  }
+  const hits = findNeedlePositions(plain, needle, prefix, suffix, plainText)
+  const ranges = hits.map(index => [items[index].start, items[index + needle.length - 1].end])
   ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1])
   const merged = []
   for (const range of ranges) {
@@ -163,79 +169,12 @@ function escapeAndHighlight(str, searchQuery) {
   return out
 }
 
-function renderInlineFragment(raw, { noteNumbers, view, blockId, searchQuery = '' }) {
-  // Tokenize images, footnotes, links, bold/italic/code safely
-  const tokens = []
-  const re = /!\[([^\]]*)\]\(([^)]+)\)|\[\^([^\]]+)\](?!:)|\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g
-  let last = 0
-  let out = ''
-  for (const m of raw.matchAll(re)) {
-    out += escapeAndHighlight(raw.slice(last, m.index), searchQuery)
-    if (m[2] !== undefined) {
-      out += `<img data-asset-ref="${escapeHtml(m[2])}" alt="${escapeHtml(m[1])}" loading="lazy" />`
-    } else if (m[3] !== undefined) {
-      const fnId = m[3]
-      const label = noteNumbers?.get(fnId) ?? fnId
-      out += `<button type="button" class="wr-fnRef" data-fn-id="${escapeHtml(fnId)}" data-fn-view="${escapeHtml(view)}" data-fn-block="${escapeHtml(blockId)}">${escapeHtml(label)}</button>`
-    } else if (m[4] !== undefined) {
-      out += `<span class="wr-linkText">${escapeAndHighlight(m[4], searchQuery)}</span>`
-    } else if (m[6] !== undefined) {
-      out += `<code>${escapeHtml(m[6])}</code>`
-    } else if (m[7] !== undefined) {
-      out += `<strong>${escapeAndHighlight(m[7], searchQuery)}</strong>`
-    } else if (m[8] !== undefined) {
-      out += `<em>${escapeAndHighlight(m[8], searchQuery)}</em>`
-    }
-    last = m.index + m[0].length
-  }
-  out += escapeAndHighlight(raw.slice(last), searchQuery)
-  void tokens
-  return out
+function renderWithHighlights(raw, marks, opts, { preserveBreaks = false } = {}) {
+  return renderTokensWithHighlights(raw, marks, opts, { plainText, escapeHtml, escapeAndHighlight, preserveBreaks })
 }
 
-function renderWithHighlights(raw, marks, opts) {
-  if (!marks?.length) return renderInlineFragment(raw, opts)
-  const spans = []
-  for (const mark of marks) {
-    const token = mark.id ? `${mark.id}:${mark.kind === 'bookmark' ? 'bookmark' : 'highlight'}` : ''
-    const style = mark.style || 'highlight'
-    const color = mark.color || 'gold'
-    for (const [start, end] of matchQuoteRanges(raw, mark.quote)) {
-      spans.push({ start, end, kind: mark.kind, style, color, ids: token ? [token] : [] })
-    }
-  }
-  if (!spans.length) return renderInlineFragment(raw, opts)
-  spans.sort((a, b) => a.start - b.start || a.end - b.end)
-  const merged = []
-  for (const s of spans) {
-    const last = merged[merged.length - 1]
-    if (!last || s.start >= last.end) merged.push({ ...s, ids: [...s.ids] })
-    else {
-      last.end = Math.max(last.end, s.end)
-      if (s.kind === 'bookmark') last.kind = 'bookmark'
-      if (s.style && s.style !== 'highlight') last.style = s.style
-      if (s.color && s.color !== 'gold') last.color = s.color
-      for (const id of s.ids) {
-        if (!last.ids.includes(id)) last.ids.push(id)
-      }
-    }
-  }
-  let cursor = 0
-  let html = ''
-  for (const s of merged) {
-    if (s.start > cursor) html += renderInlineFragment(raw.slice(cursor, s.start), opts)
-    const baseCls = s.kind === 'bookmark' ? 'wr-markBookmark' : 'wr-markHighlight'
-    const extraCls = [
-      s.style && s.style !== 'highlight' ? `wr-ms-${escapeHtml(s.style)}` : '',
-      s.color && s.color !== 'gold' ? `wr-mc-${escapeHtml(s.color)}` : '',
-    ].filter(Boolean).join(' ')
-    const cls = extraCls ? `${baseCls} ${extraCls}` : baseCls
-    const idAttr = s.ids?.length ? ` data-mark-ids="${escapeHtml(s.ids.join(','))}"` : ''
-    html += `<mark class="${cls}"${idAttr}>${renderInlineFragment(raw.slice(s.start, s.end), opts)}</mark>`
-    cursor = s.end
-  }
-  if (cursor < raw.length) html += renderInlineFragment(raw.slice(cursor), opts)
-  return html
+export function sliceSelectionMarks(blocks, selection, meta = {}) {
+  return sliceSelectionMarksWith(plainText, blocks, selection, meta)
 }
 
 export function renderBlockCommentsBubbleHtml(blockComments) {
@@ -261,16 +200,23 @@ export function renderBlockBodyHtml(rawText, block, { view, marks = [], noteNumb
 
   if (block.type === 'quote' || trimmed.startsWith('> ')) {
     const body = trimmed.split('\n').map(l => l.replace(/^>\s?/, '')).join('\n')
-    return `<blockquote>${renderWithHighlights(body, marks, opts).replace(/\n/g, '<br/>')}${trigger}</blockquote>`
+    return `<blockquote>${renderWithHighlights(body, marks, opts, { preserveBreaks: true })}${trigger}</blockquote>`
   }
 
   const fnDef = trimmed.match(/^\[\^([^\]]+)\]:\s*([\s\S]*)$/)
   if (fnDef) {
     const label = noteNumbers?.get(fnDef[1]) ?? fnDef[1]
-    return `<p class="wr-footnoteDef"><strong>[${escapeHtml(label)}]</strong> ${renderWithHighlights(fnDef[2], marks, opts)}${trigger}</p>`
+    return `<p class="wr-footnoteDef"><strong class="wr-fnDefLabel">[${escapeHtml(label)}]</strong> ${renderWithHighlights(fnDef[2], marks, opts, { preserveBreaks: true })}${trigger}</p>`
   }
 
-  return `<p>${renderWithHighlights(trimmed, marks, opts).replace(/\n/g, '<br/>')}${trigger}</p>`
+  const customFnDef = trimmed.match(/^\[footnote-(\d+)\]\\([^\s]+)\s*([\s\S]*)$/)
+  if (customFnDef) {
+    const fnKey = 'p' + Number(customFnDef[1]) + '_' + customFnDef[2]
+    const label = noteNumbers?.get(fnKey) ?? customFnDef[2]
+    return `<p class="wr-footnoteDef"><strong class="wr-fnDefLabel">[${escapeHtml(label)}]</strong> ${renderWithHighlights(customFnDef[3], marks, opts, { preserveBreaks: true })}${trigger}</p>`
+  }
+
+  return `<p>${renderWithHighlights(trimmed, marks, opts, { preserveBreaks: true })}${trigger}</p>`
 }
 
 export function extractGlossaryHits(blockText, sourceText, glossary = []) {

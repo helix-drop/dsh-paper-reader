@@ -964,6 +964,7 @@ export class CloudSyncStore {
       kind: doc.kind ?? 'paper',
       source: { kind: 'task', id: source.id },
       version: doc.version,
+      hiddenBlockIds: view === 'original' ? (doc.originalOutline?.hiddenBlocks ?? []) : (doc.hiddenBlocks ?? []),
       blocks: doc.standaloneView === 'translation'
         ? (view === 'original' ? (doc.originalBlocks ?? []) : doc.blocks.map(b => ({ ...b, translation: b.text })))
         : doc.blocks,
@@ -988,7 +989,9 @@ export class CloudSyncStore {
     const push = (item, kind) => {
       if (item.selector?.type !== 'TextQuoteSelector') return
       const view = item.selector.view === 'translation' ? 'translation' : 'original'
-      for (const slice of quoteSlices(blocksByView[view], item.selector)) {
+      const slices = quoteSlices(blocksByView[view], item.selector)
+      for (let si = 0; si < slices.length; si++) {
+        const slice = slices[si]
         marks.push({
           id: item.id,
           kind,
@@ -998,6 +1001,8 @@ export class CloudSyncStore {
           blockId: slice.blockId,
           quote: slice.quote,
           exact: item.quote,
+          prefix: si === 0 ? (item.selector.prefix ?? '') : '',
+          suffix: si === slices.length - 1 ? (item.selector.suffix ?? '') : '',
           comment: item.comment ?? '',
         })
       }
@@ -1040,7 +1045,7 @@ export class CloudSyncStore {
       }
 
       const blocks = Array.isArray(doc.blocks) ? doc.blocks : []
-      let targetIdx = blocks.findIndex(b => b.id === args.blockId)
+      let targetIdx = blocks.findIndex(b => b.id === args.blockId || (args.view === 'original' && b.sourceBlockId === args.blockId))
       let beforeText = ''
       let updatedBlocks = blocks
       let updatedOriginal = doc.originalBlocks

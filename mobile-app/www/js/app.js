@@ -6,7 +6,7 @@ import { startPipelineNoticeWatch } from './pipeline-notices.js'
 import { ReaderController } from './reader-controller.js'
 import { bindConnectionCard } from './connection-panel.js'
 import { CloudSessionsPanel } from './cloud-sessions.js'
-import { renderNotesView, renderSettingsView, renderSyncSheetHtml } from './shell-views.js'
+import { renderNotesView, renderNotesListHtml, renderSettingsView, renderSyncSheetHtml } from './shell-views.js'
 import { svgIcon } from './ui-icons.js'
 
 const appEl = document.getElementById('app')
@@ -664,31 +664,54 @@ function render() {
       else render()
     }
   } else if (state.tab === 'notes') {
+    const paintNotesList = () => {
+      const box = document.getElementById('wr-notes-results')
+      if (!box) { render(); return }
+      box.innerHTML = renderNotesListHtml(state, isEinkMode())
+      bindNotesResults(box)
+    }
+    const bindNotesResults = (root = document.getElementById('wr-notes-results') || appEl) => {
+      const prevBtn = root.querySelector('[data-notes-page="prev"]')
+      if (prevBtn) prevBtn.onclick = () => { if (state.notesPage > 0) { state.notesPage--; paintNotesList() } }
+      const nextBtn = root.querySelector('[data-notes-page="next"]')
+      if (nextBtn) nextBtn.onclick = () => { if (state.notesPage < state.notesTotalPages - 1) { state.notesPage++; paintNotesList() } }
+      root.querySelectorAll('[data-jump-note]').forEach(btn => {
+        btn.onclick = () => {
+          const mark = state.bookmarks.find(b => b.id === btn.dataset.jumpNote)
+          if (!mark) return
+          const taskId = mark.source?.id || state.library.documents?.find(d => d.documentId === mark.documentId)?.id
+          if (!taskId) return showToast('未找到书籍')
+          openBook(taskId, mark.selector?.startBlockId || '', mark.selector?.view || 'translation')
+        }
+      })
+      root.querySelectorAll('[data-del-note]').forEach(btn => {
+        btn.onclick = async () => {
+          const id = btn.dataset.delNote
+          const mark = state.bookmarks.find(b => b.id === id)
+          try {
+            await readerApi.postBookmarkAction(state.settings, { remove: id })
+          } catch (err) {
+            if (err?.status !== 404) { showToast(err?.message || '删除失败'); return }
+          }
+          state.bookmarks = state.bookmarks.filter(b => b.id !== id)
+          await offlineDb.saveBookmarks(state.bookmarks)
+          const taskId = mark?.source?.id || state.library.documents?.find(d => d.documentId === mark?.documentId)?.id
+          if (taskId) {
+            const cached = await offlineDb.getMarks(taskId).catch(() => [])
+            if (Array.isArray(cached) && cached.some(m => m.id === id)) {
+              await offlineDb.saveMarks(taskId, cached.filter(m => m.id !== id)).catch(() => {})
+            }
+          }
+          showToast('已删除')
+          render()
+        }
+      })
+    }
+    bindNotesResults()
     const ns = appEl.querySelector('[data-act="search-notes"]')
-    if (ns) ns.oninput = () => { state.noteSearch = ns.value; state.notesPage = 0; render() }
+    if (ns) ns.oninput = () => { state.noteSearch = ns.value; state.notesPage = 0; paintNotesList() }
     const nd = appEl.querySelector('[data-act="filter-note-doc"]')
-    if (nd) nd.onchange = () => { state.noteDocFilter = nd.value; state.notesPage = 0; render() }
-    appEl.querySelector('[data-notes-page="prev"]')?.addEventListener('click', () => { if (state.notesPage > 0) { state.notesPage--; render() } })
-    appEl.querySelector('[data-notes-page="next"]')?.addEventListener('click', () => { if (state.notesPage < state.notesTotalPages - 1) { state.notesPage++; render() } })
-    appEl.querySelectorAll('[data-jump-note]').forEach(btn => {
-      btn.onclick = () => {
-        const mark = state.bookmarks.find(b => b.id === btn.dataset.jumpNote)
-        if (!mark) return
-        const taskId = mark.source?.id || state.library.documents?.find(d => d.documentId === mark.documentId)?.id
-        if (!taskId) return showToast('未找到书籍')
-        openBook(taskId, mark.selector?.startBlockId || '', mark.selector?.view || 'translation')
-      }
-    })
-    appEl.querySelectorAll('[data-del-note]').forEach(btn => {
-      btn.onclick = async () => {
-        const id = btn.dataset.delNote
-        await readerApi.postBookmarkAction(state.settings, { remove: id })
-        state.bookmarks = state.bookmarks.filter(b => b.id !== id)
-        await offlineDb.saveBookmarks(state.bookmarks)
-        showToast('已删除')
-        render()
-      }
-    })
+    if (nd) nd.onchange = () => { state.noteDocFilter = nd.value; state.notesPage = 0; paintNotesList() }
   } else if (state.tab === 'cloud') {
     cloudPanel.bind(appEl)
   } else if (state.tab === 'settings') {

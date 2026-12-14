@@ -340,7 +340,7 @@ export function createMobileLabServer() {
       if (readingMatch && books[readingMatch[1]]) {
         return sendJson(res, 200, books[readingMatch[1]])
       }
-      if (pathname === '/api/paper-reader/progress') {
+      if (pathname === '/api/paper-reader/pipeline/progress' || pathname === '/api/paper-reader/progress') {
         if (req.method === 'POST') {
           let body = ''
           for await (const chunk of req) body += chunk
@@ -351,18 +351,65 @@ export function createMobileLabServer() {
           return sendJson(res, 200, { ok: true })
         }
         const docId = url.searchParams.get('documentId')
-        return sendJson(res, 200, docId ? { progress: progressStore[docId] || null } : { progress: progressStore })
+        return sendJson(res, 200, docId ? { entry: progressStore[docId] || null, progress: progressStore[docId] || null } : { items: progressStore, progress: progressStore })
       }
-      if (pathname === '/api/paper-reader/bookmarks') {
+      if (pathname === '/api/paper-reader/pipeline/highlights') {
+        const id = url.searchParams.get('id') || ''
+        const marks = marksStore
+          .filter(m => !id || m.source?.id === id)
+          .map(m => ({
+            id: m.id,
+            kind: m.kind || 'highlight',
+            view: m.selector?.view || 'translation',
+            blockId: m.selector?.startBlockId || '',
+            quote: m.quote || m.selector?.exact || '',
+            prefix: m.selector?.prefix || '',
+            suffix: m.selector?.suffix || '',
+            style: m.style || 'highlight',
+            color: m.color || 'gold',
+            comment: m.comment || '',
+            tags: m.tags || [],
+          }))
+        return sendJson(res, 200, { marks })
+      }
+      if (pathname === '/api/paper-reader/pipeline/bookmarks' || pathname === '/api/paper-reader/bookmarks') {
         if (req.method === 'POST') {
-          return sendJson(res, 200, { ok: true, id: 'lab-mark-' + Date.now() })
+          let body = ''
+          for await (const chunk of req) body += chunk
+          let parsed = {}
+          try { parsed = JSON.parse(body || '{}') } catch {}
+          if (parsed.remove) {
+            const idx = marksStore.findIndex(m => m.id === parsed.remove)
+            if (idx >= 0) marksStore.splice(idx, 1)
+            return sendJson(res, 200, { ok: true, removed: parsed.remove })
+          }
+          if (parsed.update) {
+            const cur = marksStore.find(m => m.id === parsed.update)
+            if (cur) Object.assign(cur, { comment: parsed.comment ?? cur.comment, style: parsed.style ?? cur.style, color: parsed.color ?? cur.color })
+            return sendJson(res, 200, { ok: true, id: parsed.update })
+          }
+          const created = {
+            id: 'lab-mark-' + Date.now() + '-' + marksStore.length,
+            kind: parsed.kind || 'highlight',
+            source: parsed.source || { kind: 'task', id: sample.id },
+            documentId: books[parsed.source?.id]?.documentId || sample.documentId,
+            document: { title: books[parsed.source?.id]?.title || sample.title },
+            quote: parsed.selection?.exact || parsed.quote || '',
+            comment: parsed.comment || '',
+            style: parsed.style || 'highlight',
+            color: parsed.color || 'gold',
+            tags: parsed.tags || [],
+            selector: parsed.selection || {},
+          }
+          marksStore.push(created)
+          return sendJson(res, 200, { ok: true, id: created.id, bookmark: created })
         }
         return sendJson(res, 200, { bookmarks: marksStore })
       }
       if (pathname === '/api/paper-reader/pipeline/notices') {
         return sendJson(res, 200, { notices: [] })
       }
-      if (pathname === '/api/paper-reader/cloud/live/tasks') {
+      if (pathname === '/api/paper-reader/cloud-pipeline/live/tasks' || pathname === '/api/paper-reader/cloud/live/tasks') {
         return sendJson(res, 200, { tasks: [], activeCount: 0 })
       }
       return sendJson(res, 200, { ok: true })

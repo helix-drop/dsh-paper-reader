@@ -321,6 +321,7 @@ export const readingPublicationMethods = {
         kind: t.kind,
         source: { kind: 'task', id: t.id },
         version: doc.version ?? hash(doc.fingerprint + '|' + (t.translationReport?.targetFingerprint ?? '')),
+        hiddenBlockIds: view === 'original' ? (doc.originalOutline?.hiddenBlocks ?? []) : (doc.hiddenBlocks ?? []),
         blocks: doc.standaloneView === 'translation'
           ? (view === 'original' ? (doc.originalBlocks ?? []) : doc.blocks.map(b => ({ ...b, translation: b.text })))
           : doc.blocks,
@@ -541,7 +542,9 @@ export const readingPublicationMethods = {
     const push = (item, kind) => {
       if (item.selector?.type !== 'TextQuoteSelector') return
       const view = item.selector.view === 'translation' ? 'translation' : 'original'
-      for (const slice of quoteSlices(blocksByView[view], item.selector)) {
+      const slices = quoteSlices(blocksByView[view], item.selector)
+      for (let si = 0; si < slices.length; si++) {
+        const slice = slices[si]
         marks.push({
           id: item.id,
           kind,
@@ -551,6 +554,8 @@ export const readingPublicationMethods = {
           blockId: slice.blockId,
           quote: slice.quote,
           exact: item.quote,
+          prefix: si === 0 ? (item.selector.prefix ?? '') : '',
+          suffix: si === slices.length - 1 ? (item.selector.suffix ?? '') : '',
           comment: item.comment ?? '',
         })
       }

@@ -5,11 +5,44 @@ import {
   WEREAD_SPACING_PRESETS,
   WEREAD_THEMES,
   escapeHtml,
+  plainText,
   renderTapZonePreviewHtml,
+  sliceSelectionMarks,
 } from './reading-core.js'
 import { readerApi } from './api.js'
 import { offlineDb } from './offline-db.js'
 import { svgIcon } from './ui-icons.js'
+
+function positionCapsule(capEl, anchorRect) {
+  if (!capEl || !anchorRect) return
+  const margin = 8
+  const gap = 12
+  const winW = window.innerWidth || 390
+  const winH = window.innerHeight || 844
+  const capW = Math.min(capEl.offsetWidth || 320, Math.max(120, winW - margin * 2))
+  const capH = capEl.offsetHeight || 72
+  const anchorCenterX = (anchorRect.left + anchorRect.right) / 2
+  const maxLeft = Math.max(margin, winW - capW - margin)
+  const left = Math.round(Math.max(margin, Math.min(anchorCenterX - capW / 2, maxLeft)))
+
+  const aboveTop = anchorRect.top - capH - gap
+  const belowTop = anchorRect.bottom + gap
+  const fitsAbove = aboveTop >= margin
+  const fitsBelow = belowTop + capH <= winH - margin
+  const maxTop = Math.max(margin, winH - capH - margin)
+  let top
+  if (fitsAbove) {
+    top = aboveTop
+  } else if (fitsBelow) {
+    top = belowTop
+  } else {
+    const spaceAbove = anchorRect.top - margin
+    const spaceBelow = winH - margin - anchorRect.bottom
+    top = spaceBelow >= spaceAbove ? Math.min(belowTop, maxTop) : Math.max(margin, aboveTop)
+  }
+  capEl.style.left = `${left}px`
+  capEl.style.top = `${Math.round(Math.max(margin, Math.min(top, maxTop)))}px`
+}
 
 export function renderSelectionCapsule(ctrl, host) {
   if (!host) return
@@ -17,24 +50,30 @@ export function renderSelectionCapsule(ctrl, host) {
     host.innerHTML = ''
     return
   }
+  const selNorm = plainText(ctrl.selectionInfo.exact)
   const existing = ctrl.marks.filter(
     m =>
       m.view === ctrl.selectionInfo.view &&
-      m.exact === ctrl.selectionInfo.exact &&
+      plainText(m.exact || m.quote) === selNorm &&
       (m.blockId === ctrl.selectionInfo.startBlockId || m.blockId === ctrl.selectionInfo.endBlockId)
   )
+  const existingIds = new Set(existing.map(m => m.id).filter(Boolean))
   const hasHighlight = existing.length > 0
   const activeColor = existing[0]?.color || ctrl.settings.highlightColor || 'gold'
+  const showPrevPageExtend = Boolean(ctrl.selectionInfo.canExtendPrevPage)
+  const showNextPageExtend = Boolean(ctrl.selectionInfo.canExtendNextPage)
 
   host.innerHTML = `
-    <div class="wr-selectionCapsule wr-capsuleStack" style="left:${ctrl.selectionInfo.left}px;top:${ctrl.selectionInfo.top}px;">
+    <div class="wr-selectionCapsule wr-capsuleStack" style="left:8px;top:8px;">
       <div class="wr-capRow">
+        ${showPrevPageExtend ? '<button type="button" class="wr-capsuleBtn" data-cap="extend-prev">←跨页</button>' : ''}
         ${hasHighlight ? '<button type="button" class="wr-capsuleBtn" data-cap="remove">取消</button>' : ''}
         ${HIGHLIGHT_STYLES.map(st => `<button type="button" class="wr-capsuleBtn" data-cap-style="${st.id}">${st.label}</button>`).join('')}
         <button type="button" class="wr-capsuleBtn" data-cap="note">想法</button>
         <button type="button" class="wr-capsuleBtn" data-cap="original">原文</button>
         <button type="button" class="wr-capsuleBtn" data-cap="correct">纠错</button>
         <button type="button" class="wr-capsuleBtn" data-cap="copy">复制</button>
+        ${showNextPageExtend ? '<button type="button" class="wr-capsuleBtn" data-cap="extend-next">跨页→</button>' : ''}
       </div>
       <div class="wr-capColors">
         ${HIGHLIGHT_COLORS.map(c => `<button type="button" class="wr-capDot ${activeColor === c.id ? 'active' : ''}" data-cap-color="${c.id}" style="background:${c.hex};" title="${c.label}"></button>`).join('')}
@@ -42,53 +81,102 @@ export function renderSelectionCapsule(ctrl, host) {
     </div>
   `
 
+  const capEl = host.querySelector('.wr-selectionCapsule')
+  if (capEl) {
+    positionCapsule(capEl, ctrl.selectionInfo.anchorRect || {
+      left: ctrl.selectionInfo.left,
+      right: ctrl.selectionInfo.left + 80,
+      top: ctrl.selectionInfo.top,
+      bottom: ctrl.selectionInfo.top + 24,
+    })
+    // Prevent slow press / WebView pointerdown from collapsing selection and destroying capsule before click fires
+    const keepSelection = e => {
+      ctrl.holdSelectionCapsule?.()
+      if (e.cancelable) e.preventDefault()
+      e.stopPropagation()
+    }
+    capEl.addEventListener('mousedown', keepSelection)
+    capEl.addEventListener('pointerdown', e => {
+      ctrl.holdSelectionCapsule?.()
+      e.stopPropagation()
+    })
+    capEl.addEventListener('touchstart', e => {
+      ctrl.holdSelectionCapsule?.()
+      e.stopPropagation()
+    }, { passive: true })
+  }
+
   const applyHighlight = async (style, color) => {
     const sel = ctrl.selectionInfo
     if (!sel) return
     ctrl.settings = await ctrl.onSettingsChange({ highlightStyle: style, highlightColor: color })
     const primary = existing[0]
-    if (primary?.id) {
-      await readerApi.postBookmarkAction(ctrl.settings, { updateBookmark: { id: primary.id, style, color } })
-      primary.style = style
-      primary.color = color
-    } else {
-      const created = await readerApi.postBookmarkAction(ctrl.settings, {
-        source: { kind: 'task', id: ctrl.taskId },
-        selection: sel,
-        highlightOnly: true,
-        style,
-        color,
-      })
-      ctrl.marks.push({
-        id: created?.id || 'local-' + Date.now(),
-        kind: 'highlight',
-        style,
-        color,
-        view: sel.view,
-        blockId: sel.startBlockId,
-        quote: sel.exact,
-        exact: sel.exact,
-      })
+    try {
+      if (primary?.id) {
+        await readerApi.postBookmarkAction(ctrl.settings, { updateBookmark: { id: primary.id, style, color } })
+        for (const m of ctrl.marks) {
+          if (m.id === primary.id) {
+            m.style = style
+            m.color = color
+          }
+        }
+      } else {
+        const created = await readerApi.postBookmarkAction(ctrl.settings, {
+          source: { kind: 'task', id: ctrl.taskId },
+          selection: sel,
+          highlightOnly: true,
+          style,
+          color,
+        })
+        const markId = created?.id || 'local-' + Date.now()
+        const slices = sliceSelectionMarks(ctrl.visibleBlocks(), sel, {
+          id: markId,
+          kind: 'highlight',
+          style,
+          color,
+          standaloneView: ctrl.reading?.standaloneView || '',
+        })
+        ctrl.marks.push(...slices)
+      }
+      await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
+      ctrl.clearSelection()
+      ctrl.renderBlocks()
+      ctrl.onToast('已划线')
+    } catch (err) {
+      ctrl.onToast(err?.message || '划线失败，请重新选择')
     }
-    await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
-    ctrl.clearSelection()
-    ctrl.renderBlocks()
-    ctrl.onToast('已划线')
   }
 
+  host.querySelector('[data-cap="extend-prev"]')?.addEventListener('click', () => {
+    ctrl.extendSelectionToPage?.(-1)
+  })
+  host.querySelector('[data-cap="extend-next"]')?.addEventListener('click', () => {
+    ctrl.extendSelectionToPage?.(1)
+  })
+
   host.querySelector('[data-cap="remove"]')?.addEventListener('click', async () => {
-    for (const m of existing) {
-      await readerApi.postBookmarkAction(
-        ctrl.settings,
-        m.kind === 'bookmark' ? { muteHighlight: m.id } : { removeHighlight: m.id }
-      )
+    try {
+      const seen = new Set()
+      for (const m of existing) {
+        if (!m.id || seen.has(m.id)) continue
+        seen.add(m.id)
+        try {
+          await readerApi.postBookmarkAction(
+            ctrl.settings,
+            m.kind === 'bookmark' ? { muteHighlight: m.id } : { removeHighlight: m.id }
+          )
+        } catch (err) {
+          if (err?.status !== 404) throw err
+        }
+      }
+      ctrl.marks = ctrl.marks.filter(m => !existingIds.has(m.id))
+      await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
+      ctrl.clearSelection()
+      ctrl.renderBlocks()
+      ctrl.onToast('已取消')
+    } catch (err) {
+      ctrl.onToast(err?.message || '取消划线失败')
     }
-    const rmIds = new Set(existing.map(m => m.id))
-    ctrl.marks = ctrl.marks.filter(m => !rmIds.has(m.id))
-    await offlineDb.saveMarks(ctrl.taskId, ctrl.marks)
-    ctrl.clearSelection()
-    ctrl.renderBlocks()
-    ctrl.onToast('已取消')
   })
 
   host.querySelectorAll('[data-cap-style]').forEach(btn => {
@@ -529,6 +617,7 @@ export function renderReaderChrome(ctrl, host) {
     let scrubRaf = 0
     const applyScrub = () => {
       scrubRaf = 0
+      if (ctrl.selectionInfo) ctrl.clearSelection()
       ctrl.currentPage = Math.max(0, Math.min(ctrl.totalPages - 1, Number(scrub.value) - 1))
       const spreadW = ctrl.layoutInfo?.spreadWidth || ctrl.viewportEl?.clientWidth || 360
       ctrl.turnEngine.setTrackImmediate(-ctrl.currentPage * spreadW)

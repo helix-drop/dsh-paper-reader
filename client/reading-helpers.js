@@ -1,6 +1,7 @@
 function plainText(text) {
   return String(text ?? '')
     .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\[\^([^\]]+)\](?::\s*)?/g, '')
@@ -28,6 +29,7 @@ function matchQuoteRanges(raw, quote) {
     items.push(...next)
   }
   apply(/^#{1,6}\s+/gm, () => [])
+  apply(/^>\s?/gm, () => [])
   apply(/!\[([^\]]*)\]\([^)]+\)/g, (match, slice) => slice.slice(2, 2 + match[1].length))
   apply(/\[([^\]]+)\]\([^)]+\)/g, (match, slice) => slice.slice(1, 1 + match[1].length))
   apply(/\[\^([^\]]+)\](?::\s*)?/g, () => [])
@@ -136,6 +138,7 @@ function SelectionBookmark({ source, view='original', scope, title, disabled=fal
     if(selectionView!==(end.dataset.bookmarkView??view)){setSelection(null);return}const clean=r=>{const box=document.createElement('div');
     box.append(r.cloneContents());box.querySelectorAll('.rr-originalButton,.rr-blockBookmark,.rr-chapterNo,.rr-blockLabel,.rr-readingBlockActions,.rr-footnoteLink,.rr-footnoteAccordion,.rr-noteBubble').forEach(n=>n.remove());
     box.querySelectorAll(selectionView==='original'?'.rr-bilingualColPrimary':'.rr-bilingualColSource').forEach(n=>n.remove());
+    box.querySelectorAll('br').forEach(n=>n.replaceWith(document.createTextNode(' ')));
     box.querySelectorAll('p,h1,h2,h3,h4,h5,h6,blockquote,li,[data-bookmark-block]').forEach(n=>n.append(document.createTextNode(' ')));return box.textContent.replace(/\s+/g,' ').trim()};
     const exact=clean(range);if(!exact||exact.length>20000){setSelection(null);return}const prefixRange=range.cloneRange();
     prefixRange.selectNodeContents(start);prefixRange.setEnd(range.startContainer,range.startOffset);const suffixRange=range.cloneRange();
@@ -143,8 +146,8 @@ function SelectionBookmark({ source, view='original', scope, title, disabled=fal
     const anchorRect={left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom}
     const initPos=measurePopupPosition(start,anchorRect,{preferAbove:true,gap:10,margin:12,fallbackWidth:360,fallbackHeight:84})
     setSelection({exact,prefix:clean(prefixRange).slice(-80),suffix:clean(suffixRange).slice(0,80),startBlockId:start.dataset.bookmarkBlock,endBlockId:end.dataset.bookmarkBlock,view:selectionView,anchorRect,left:initPos.left,top:initPos.top,below:initPos.below});
-    setCapsulePos(initPos);setError('')};document.addEventListener('mouseup',pick);document.addEventListener('keyup',pick);return()=>{document.removeEventListener('mouseup',pick);
-    document.removeEventListener('keyup',pick)}},[editing,source?.id,source?.kind,view,scope,disabled])
+    setCapsulePos(initPos);setError('')};let selTimer=null;const onSelChange=()=>{clearTimeout(selTimer);selTimer=setTimeout(pick,180)};document.addEventListener('mouseup',pick);document.addEventListener('keyup',pick);document.addEventListener('selectionchange',onSelChange);return()=>{clearTimeout(selTimer);document.removeEventListener('mouseup',pick);
+    document.removeEventListener('keyup',pick);document.removeEventListener('selectionchange',onSelChange)}},[editing,source?.id,source?.kind,view,scope,disabled])
   useEffect(()=>{
     if(!selection||editing)return
     const sync=()=>{

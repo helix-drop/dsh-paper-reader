@@ -1720,3 +1720,53 @@ test('LAN Fast-Transfer server serves PIN-protected 3-way concurrent Range PDFs 
     await fs.rm(cloudData, { recursive: true, force: true })
   }
 })
+
+test('sync-server correctReading accepts distinct sourceBlockId in original view & api outbox drops permanent 4xx', async () => {
+  const { readerApi } = await import('../mobile-app/www/js/api.js')
+  const { offlineDb } = await import('../mobile-app/www/js/offline-db.js')
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dsh-corr-outbox-'))
+  const { server: srv, token, store } = await createSyncServer({ dataDir: dir, token: 'test-secret-token' })
+  await new Promise(r => srv.listen(0, '127.0.0.1', r))
+  const serverUrl = `http://127.0.0.1:${srv.address().port}`
+  const restoreDb = installMemoryIndexedDb()
+  try {
+    const taskId = '66666666-6666-4666-8666-666666666666'
+    await store.pushBundle({
+      libraryEntry: { id: taskId, documentId: `document:${taskId}`, name: '双语源块勘误测试', kind: 'book', ready: true },
+      reading: {
+        documentId: `document:${taskId}`,
+        title: '双语源块勘误测试',
+        version: 'v1',
+        blocks: [
+          { id: 'b_trans_1', sourceBlockId: 'b_orig_1', type: 'paragraph', text: 'Original source text here.', translation: '这是译文段落。' },
+        ],
+      },
+    })
+    const updated = await store.correctReading(taskId, {
+      blockId: 'b_orig_1',
+      view: 'original',
+      version: 'v1',
+      text: 'Corrected original source text here.',
+      reason: 'fix typo',
+    })
+    assert.equal(updated.blocks[0].text, 'Corrected original source text here.')
+
+    const settings = { serverUrl, token }
+    await offlineDb.enqueueOutbox({
+      type: 'bookmark',
+      payload: { source: { kind: 'task', id: taskId }, selection: { startBlockId: 'MISSING', endBlockId: 'MISSING', view: 'translation', exact: 'nope' } },
+    })
+    await offlineDb.enqueueOutbox({
+      type: 'progress',
+      payload: { documentId: `document:${taskId}`, blockId: 'b_trans_1', percent: 50, updatedAt: Date.now() },
+    })
+    const flushRes = await readerApi.flushOutbox(settings)
+    assert.equal(flushRes.dropped, 1)
+    assert.equal(flushRes.flushed, 1)
+    assert.equal(flushRes.remaining, 0)
+  } finally {
+    restoreDb()
+    srv.close()
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})

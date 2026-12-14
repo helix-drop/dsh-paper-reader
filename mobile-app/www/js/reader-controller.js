@@ -8,6 +8,7 @@ import { nativeBridge } from './native-bridge.js'
 import { renderReaderChrome, renderSelectionCapsule } from './reader-menus.js'
 import { renderReaderSheet } from './reader-sheets.js'
 import { PageTurnEngine, bindViewportInteractions } from './page-turn-engine.js'
+import { extendReaderSelectionToPage, inspectReaderSelection } from './selection-engine.js'
 import { svgIcon } from './ui-icons.js'
 
 function nowClock() {
@@ -64,6 +65,8 @@ export class ReaderController {
     this.touchStart = null
     this.lastSwipeAt = 0
     this.lastSelectionDismissAt = 0
+    this.capsuleHoldUntil = 0
+    this._pdfReqEpoch = 0
     this.lastChapterJump = null
     this.turnEngine = new PageTurnEngine(this)
   }
@@ -78,6 +81,7 @@ export class ReaderController {
     })
 
     this.marks = await offlineDb.getMarks(this.taskId).catch(() => [])
+    if (this.destroyed) return
     this.render()
     this.bindGlobalEvents()
     void this.refreshRemoteInBackground()
@@ -90,13 +94,18 @@ export class ReaderController {
       if (this.destroyed || !Array.isArray(remoteMarks)) return
       if (JSON.stringify(remoteMarks) !== JSON.stringify(this.marks)) {
         this.marks = remoteMarks
-        this.renderBlocks()
+        const sel = window.getSelection()
+        if (!this.selectionInfo && (!sel || sel.isCollapsed)) {
+          this.renderBlocks()
+        }
       }
     } catch {}
   }
 
   destroy() {
     this.destroyed = true
+    this._pdfReqEpoch++
+    this._revokePdfUrls()
     this.turnEngine?.destroy()
     clearTimeout(this.saveTimer)
     clearTimeout(this.selectionTimer)
@@ -260,6 +269,10 @@ export class ReaderController {
   }
 
   render() {
+    if (this.selectionInfo) {
+      this.selectionInfo = null
+      this.capsuleHoldUntil = 0
+    }
     this.applyTypographyVars()
     const isScroll = this.settings.pageMode === 'scroll'
     this.root.innerHTML = `
@@ -429,7 +442,10 @@ export class ReaderController {
         const mainText = this.viewMode === 'original' ? (b.sourceText ?? b.text) : this.reading.standaloneView === 'translation' ? b.text : (b.translation ?? b.text)
         const origBlockId = b.sourceBlockId || b.id
         const blockMarks = (marksByBlock.get(b.id) ?? []).filter(m => m.view === (this.viewMode === 'original' ? 'original' : 'translation'))
-        const bubble = renderBlockCommentsBubbleHtml([...(marksByBlock.get(b.id) ?? []), ...(origBlockId !== b.id ? (marksByBlock.get(origBlockId) ?? []) : [])].filter(m => m.comment))
+        const commentPool = [...(marksByBlock.get(b.id) ?? []), ...(origBlockId !== b.id ? (marksByBlock.get(origBlockId) ?? []) : [])].filter(m => m.comment)
+        const seenCommentIds = new Set()
+        const uniqueComments = commentPool.filter(m => { const k = m.id || m.comment; if (seenCommentIds.has(k)) return false; seenCommentIds.add(k); return true })
+        const bubble = renderBlockCommentsBubbleHtml(uniqueComments)
         const showSrcRef = Boolean(this.settings.showInlineSourceRef)
         const body = renderBlockBodyHtml(mainText, b, {
           view: this.viewMode === 'original' ? 'original' : 'translation',
@@ -464,7 +480,11 @@ export class ReaderController {
           if (this.destroyed) return
           img.src = url
           this.turnEngine.syncMirrorImage(ref, url)
-          img.onload = () => this.recomputeLayout(true)
+          img.onload = () => {
+            if (this.destroyed) return
+            clearTimeout(this.resizeTimer)
+            this.resizeTimer = setTimeout(() => { if (!this.destroyed) this.recomputeLayout(true) }, 60)
+          }
         })
         .catch(() => {
           img.alt = `[图片暂不可用: ${ref}]`
@@ -494,7 +514,8 @@ export class ReaderController {
       this.columnsEl.style.columnWidth = ''
       this.trackEl.style.transform = ''
       if (this.pendingBlockId) {
-        const target = this.columnsEl.querySelector(`[data-block-id="${CSS.escape(this.pendingBlockId)}"]`)
+        const esc = CSS.escape(this.pendingBlockId)
+        const target = this.columnsEl.querySelector(`[data-block-id="${esc}"]`) || this.columnsEl.querySelector(`[data-bookmark-block="${esc}"]`)
         if (target) target.scrollIntoView({ block: 'start' })
         this.pendingBlockId = ''
       }
@@ -518,7 +539,8 @@ export class ReaderController {
     this.totalPages = Math.max(1, Math.ceil((totalWidth - 4) / spreadW))
 
     if (anchorBlock) {
-      const el = this.columnsEl.querySelector(`[data-block-id="${CSS.escape(anchorBlock)}"]`)
+      const esc = CSS.escape(anchorBlock)
+      const el = this.columnsEl.querySelector(`[data-block-id="${esc}"]`) || this.columnsEl.querySelector(`[data-bookmark-block="${esc}"]`)
       if (el) {
         const colIdx = Math.max(0, Math.min(this.totalPages - 1, Math.floor((el.offsetLeft + 4) / spreadW)))
         this.currentPage = colIdx
@@ -625,6 +647,7 @@ export class ReaderController {
   }
 
   prevPage() {
+    if (this.selectionInfo) this.clearSelection()
     this.lastChapterJump = null
     if (this.settings.pageMode === 'scroll') {
       const delta = Math.round((this.viewportEl?.clientHeight || 500) * 0.85)
@@ -645,6 +668,7 @@ export class ReaderController {
   }
 
   nextPage() {
+    if (this.selectionInfo) this.clearSelection()
     this.lastChapterJump = null
     if (this.settings.pageMode === 'scroll') {
       const delta = Math.round((this.viewportEl?.clientHeight || 500) * 0.85)
@@ -665,15 +689,30 @@ export class ReaderController {
   }
 
   jumpToBlock(blockId, viewMode, opts = {}) {
+    if (this.selectionInfo) this.clearSelection()
     if (!opts.fromChapter) this.lastChapterJump = null
     if (viewMode && viewMode !== this.viewMode && (viewMode === 'original' || this.hasTranslation)) {
       this.viewMode = viewMode
-      this.pendingBlockId = blockId
+      const mapped = this.activeBlocks().find(b => b.id === blockId || b.sourceBlockId === blockId)
+      this.pendingBlockId = mapped?.id || blockId
       this.render()
       return
     }
-    this.pendingBlockId = blockId
+    const mapped = this.activeBlocks().find(b => b.id === blockId || b.sourceBlockId === blockId)
+    this.pendingBlockId = mapped?.id || blockId
     this.recomputeLayout(false)
+    this.scheduleSaveProgress()
+  }
+
+  jumpToSearchMatch(blockId, viewMode) {
+    if (this.selectionInfo) this.clearSelection()
+    if (viewMode && viewMode !== this.viewMode && (viewMode === 'original' || this.hasTranslation)) {
+      this.jumpToBlock(blockId, viewMode)
+      return
+    }
+    const mapped = this.activeBlocks().find(b => b.id === blockId || b.sourceBlockId === blockId)
+    this.pendingBlockId = mapped?.id || blockId
+    this.renderBlocks()
     this.scheduleSaveProgress()
   }
 
@@ -767,58 +806,21 @@ export class ReaderController {
     setTimeout(() => el.remove(), 900)
   }
 
+  holdSelectionCapsule(ms = 900) {
+    this.capsuleHoldUntil = Date.now() + ms
+    clearTimeout(this.selectionTimer)
+  }
+
   inspectSelection() {
-    const sel = window.getSelection()
-    if (!sel || sel.isCollapsed || !sel.rangeCount) {
-      if (this.selectionInfo) {
-        this.selectionInfo = null
-        this.lastSelectionDismissAt = Date.now()
-        this.renderCapsule()
-      }
-      return
-    }
-    const range = sel.getRangeAt(0)
-    const elOf = n => (n.nodeType === 1 ? n : n.parentElement)
-    const startEl = elOf(range.startContainer)?.closest?.('[data-bookmark-block]')
-    const endEl = elOf(range.endContainer)?.closest?.('[data-bookmark-block]')
-    if (!startEl || !endEl || !this.columnsEl?.contains(startEl) || !this.columnsEl?.contains(endEl)) return
+    return inspectReaderSelection(this)
+  }
 
-    const view = startEl.dataset.bookmarkView === 'original' ? 'original' : 'translation'
-    if (view !== (endEl.dataset.bookmarkView === 'original' ? 'original' : 'translation')) return
-
-    const clean = r => {
-      const box = document.createElement('div')
-      box.append(r.cloneContents())
-      box.querySelectorAll('.wr-blockTrigger, .wr-fnRef, .wr-noteBubble').forEach(n => n.remove())
-      box.querySelectorAll(view === 'original' ? '.wr-bilingualPrimary' : '.wr-bilingualSource').forEach(n => n.remove())
-      box.querySelectorAll('p,h1,h2,h3,h4,blockquote,[data-bookmark-block]').forEach(n => n.append(document.createTextNode(' ')))
-      return box.textContent.replace(/\s+/g, ' ').trim()
-    }
-    const exact = clean(range)
-    if (!exact || exact.length > 20000) return
-
-    const prefixRange = range.cloneRange()
-    prefixRange.selectNodeContents(startEl)
-    prefixRange.setEnd(range.startContainer, range.startOffset)
-    const suffixRange = range.cloneRange()
-    suffixRange.selectNodeContents(endEl)
-    suffixRange.setStart(range.endContainer, range.endOffset)
-    const rect = range.getBoundingClientRect()
-
-    this.selectionInfo = {
-      exact,
-      prefix: clean(prefixRange).slice(-80),
-      suffix: clean(suffixRange).slice(0, 80),
-      startBlockId: startEl.dataset.bookmarkBlock,
-      endBlockId: endEl.dataset.bookmarkBlock,
-      view,
-      left: Math.max(10, Math.min(rect.left, window.innerWidth - 290)),
-      top: rect.top > 72 ? rect.top - 48 : Math.min(window.innerHeight - 60, rect.bottom + 10),
-    }
-    this.renderCapsule()
+  extendSelectionToPage(delta) {
+    return extendReaderSelectionToPage(this, delta)
   }
 
   clearSelection() {
+    this.capsuleHoldUntil = 0
     this.selectionInfo = null
     this.lastSelectionDismissAt = Date.now()
     try {
@@ -845,7 +847,8 @@ export class ReaderController {
   }
 
   openBilingualDrawer(blockId) {
-    const block = this.activeBlocks().find(b => b.id === blockId)
+    if (this.selectionInfo) this.clearSelection()
+    const block = this.activeBlocks().find(b => b.id === blockId || b.sourceBlockId === blockId)
     if (!block) return
     this.activeSheet = 'drawer'
     this.sheetData = { block }
@@ -853,6 +856,7 @@ export class ReaderController {
   }
 
   openFootnoteSheet(fnId, view, originBlockId) {
+    if (this.selectionInfo) this.clearSelection()
     const isTrans = view === 'translation' && !this.reading.standaloneView
     const blocks = isTrans ? this.reading.blocks : (this.reading.originalBlocks ?? this.reading.blocks)
     const idx = buildFootnoteIndex(blocks, isTrans)
@@ -870,7 +874,8 @@ export class ReaderController {
   }
 
   openCorrectionSheet(blockId, view) {
-    const block = this.activeBlocks().find(b => b.id === blockId)
+    if (this.selectionInfo) this.clearSelection()
+    const block = this.activeBlocks().find(b => b.id === blockId || b.sourceBlockId === blockId)
     if (!block) return
     const raw =
       view === 'original'
@@ -883,7 +888,20 @@ export class ReaderController {
     this.renderSheet()
   }
 
+  _revokePdfUrls() {
+    if (this.pdfState?.imgUrl?.startsWith('blob:')) {
+      try { URL.revokeObjectURL(this.pdfState.imgUrl) } catch {}
+      this.pdfState.imgUrl = ''
+    }
+    if (this.pdfState?.fallbackPdfUrl?.startsWith('blob:')) {
+      try { URL.revokeObjectURL(this.pdfState.fallbackPdfUrl) } catch {}
+      this.pdfState.fallbackPdfUrl = ''
+    }
+  }
+
   async openPdfViewer(page = 1) {
+    if (this.selectionInfo) this.clearSelection()
+    this._revokePdfUrls()
     this.activeSheet = 'pdf'
     this.pdfState = {
       page: Math.max(1, Number(page) || 1),
@@ -898,6 +916,8 @@ export class ReaderController {
   }
 
   async loadPdfPage(page) {
+    const epoch = ++this._pdfReqEpoch
+    this._revokePdfUrls()
     this.pdfState.page = Math.max(1, Number(page) || 1)
     this.pdfState.loading = true
     this.pdfState.error = ''
@@ -909,9 +929,16 @@ export class ReaderController {
         this.pdfState.page,
         this.settings.theme === 'eink' ? 200 : 180
       )
-      if (this.destroyed || this.activeSheet !== 'pdf') return
+      if (this.destroyed || this.activeSheet !== 'pdf' || epoch !== this._pdfReqEpoch) {
+        if (res?.url?.startsWith('blob:')) { try { URL.revokeObjectURL(res.url) } catch {} }
+        return
+      }
       if (res.fallback === 'pdf') {
         const pdfUrl = await readerApi.downloadFullPdf(this.settings, this.taskId)
+        if (this.destroyed || this.activeSheet !== 'pdf' || epoch !== this._pdfReqEpoch) {
+          if (pdfUrl?.startsWith('blob:')) { try { URL.revokeObjectURL(pdfUrl) } catch {} }
+          return
+        }
         this.pdfState.fallbackPdfUrl = pdfUrl
         this.pdfState.loading = false
       } else {
@@ -919,15 +946,21 @@ export class ReaderController {
         this.pdfState.loading = false
       }
     } catch (err) {
+      if (epoch !== this._pdfReqEpoch) return
       this.pdfState.loading = false
       this.pdfState.error = err.message || '加载 PDF 页面失败'
     }
     this.renderSheet()
   }
 
-  openSearchSheet() { this.activeSheet = 'search'; this.renderSheet() }
-  openMarkDetail(ids) { this.activeSheet = 'markDetail'; this.sheetData = { ids }; this.renderSheet() }
+  openSearchSheet() { if (this.selectionInfo) this.clearSelection(); this.activeSheet = 'search'; this.renderSheet() }
+  openMarkDetail(ids) { if (this.selectionInfo) this.clearSelection(); this.activeSheet = 'markDetail'; this.sheetData = { ids }; this.renderSheet() }
   closeSheet() {
+    if (this.activeSheet === 'pdf') {
+      this._pdfReqEpoch++
+      this._revokePdfUrls()
+    }
+    if (this.activeSheet === 'toc') this.tocSearch = ''
     this.activeSheet = null
     this.sheetData = null
     this.renderSheet()
@@ -942,6 +975,9 @@ export class ReaderController {
   }
 
   renderSheet() {
+    if (this.activeSheet && this.selectionInfo) this.clearSelection()
+    const editingText = this.activeSheet === 'noteEditor' || this.activeSheet === 'correction' || this.activeSheet === 'search' || this.activeSheet === 'markDetail'
+    void nativeBridge.setSelectionMenuDisabled(!editingText)
     renderReaderSheet(this, this.root.querySelector('[data-role="sheet"]'))
   }
 }

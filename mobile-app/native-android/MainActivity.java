@@ -96,26 +96,40 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public ActionMode onWindowStartingActionMode(ActionMode.Callback callback, int type) {
-        if (ReaderNativePlugin.selectionMenuDisabled) {
+        if (ReaderNativePlugin.selectionMenuDisabled && callback != null) {
             return super.onWindowStartingActionMode(new ActionMode.Callback2() {
                 @Override
                 public boolean onCreateActionMode(ActionMode mode, Menu menu) {
-                    return true;
+                    boolean created = callback.onCreateActionMode(mode, menu);
+                    if (menu != null) menu.clear();
+                    return created;
                 }
 
                 @Override
                 public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                    boolean prepared = callback.onPrepareActionMode(mode, menu);
                     if (menu != null) menu.clear();
-                    return true;
+                    return prepared;
                 }
 
                 @Override
                 public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
-                    return false;
+                    return callback.onActionItemClicked(mode, item);
                 }
 
                 @Override
-                public void onDestroyActionMode(ActionMode mode) {}
+                public void onDestroyActionMode(ActionMode mode) {
+                    callback.onDestroyActionMode(mode);
+                }
+
+                @Override
+                public void onGetContentRect(ActionMode mode, View view, android.graphics.Rect outRect) {
+                    if (callback instanceof ActionMode.Callback2) {
+                        ((ActionMode.Callback2) callback).onGetContentRect(mode, view, outRect);
+                    } else {
+                        super.onGetContentRect(mode, view, outRect);
+                    }
+                }
             }, type);
         }
         return super.onWindowStartingActionMode(callback, type);

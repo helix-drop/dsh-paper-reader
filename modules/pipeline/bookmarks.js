@@ -1,21 +1,50 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-export const plainText=text=>String(text??'').replace(/^#{1,6}\s+/gm,'').replace(/!\[([^\]]*)\]\([^)]+\)/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\[\^([^\]]+)\](?::\s*)?/g,'').replace(/\[footnote-\d+\]\\[^\s]+\s*/g,'').replace(/[*`_]/g,'').replace(/\s+/g,' ').trim()
+export const plainText=text=>String(text??'').replace(/^#{1,6}\s+/gm,'').replace(/^>\s?/gm,'').replace(/!\[([^\]]*)\]\([^)]+\)/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\[\^([^\]]+)\](?::\s*)?/g,'').replace(/\[footnote-\d+\]\\[^\s]+\s*/g,'').replace(/[*`_]/g,'').replace(/\s+/g,' ').trim()
+function matchBlockId(block, id, view){
+  const target=String(id??'')
+  if(!target||!block)return false
+  if(String(block.id)===target)return true
+  if(view==='original'&&block.sourceBlockId&&String(block.sourceBlockId)===target)return true
+  return false
+}
+function blockTextForView(block, view){
+  if(!block)return ''
+  return view==='translation'?block.translation:(block.sourceText??block.text)
+}
 export function locateSelection(document, selection){
   selection=selection??{}
-  const start=document.blocks.findIndex(b=>String(b.id)===String(selection.startBlockId))
-  const end=document.blocks.findIndex(b=>String(b.id)===String(selection.endBlockId??selection.startBlockId))
   const view=selection.view==='translation'?'translation':'original'
+  const start=document.blocks.findIndex(b=>matchBlockId(b,selection.startBlockId,view))
+  const end=document.blocks.findIndex(b=>matchBlockId(b,selection.endBlockId??selection.startBlockId,view))
   if(start<0||end<start)throw new Error('书签定位段落无效')
-  const texts=document.blocks.slice(start,end+1).map(b=>plainText(view==='translation'?b.translation:b.text))
-  if(texts.some(x=>!x))throw new Error('当前文本版本不可用')
-  const span=texts.join(' '),exact=plainText(selection.exact)
+  const exact=plainText(selection.exact)
   if(!exact||exact.length>20000)throw new Error('请选择不超过两万字的正文')
+  const hiddenSet=new Set(Array.isArray(document.hiddenBlockIds)?document.hiddenBlockIds.map(String):[])
+  const buildSpan=skipHidden=>{
+    const skipped=[],texts=[]
+    for(let i=start;i<=end;i++){
+      const b=document.blocks[i]
+      const bid=String(b.id),srcId=b.sourceBlockId?String(b.sourceBlockId):''
+      if(skipHidden&&i>start&&i<end&&(hiddenSet.has(bid)||(srcId&&hiddenSet.has(srcId)))){skipped.push(bid);continue}
+      texts.push(plainText(blockTextForView(b,view)))
+    }
+    return {skipped,texts,span:texts.join(' ')}
+  }
+  let built=buildSpan(false)
+  if((built.texts.some(x=>!x)||built.span.indexOf(exact)<0)&&hiddenSet.size>0&&end>start){
+    const vis=buildSpan(true)
+    if(!vis.texts.some(x=>!x)&&vis.span.indexOf(exact)>=0)built=vis
+  }
+  if(built.texts.some(x=>!x))throw new Error('当前文本版本不可用')
+  const span=built.span
   let offset=span.indexOf(exact)
   if(offset<0)throw new Error('选中文字与当前文档不一致，请重新选择')
   if(selection.prefix){const match=plainText(selection.prefix);const hits=[];for(let i=span.indexOf(exact);i>=0;i=span.indexOf(exact,i+1))if(plainText(span.slice(0,i)).endsWith(match))hits.push(i);if(hits.length===1)offset=hits[0]}
-  return {view,exact,offset,start,end,span,selector:{type:'TextQuoteSelector',view,startBlockId:String(selection.startBlockId),endBlockId:String(selection.endBlockId??selection.startBlockId),start:offset,end:offset+exact.length,exact,prefix:span.slice(Math.max(0,offset-80),offset),suffix:span.slice(offset+exact.length,offset+exact.length+80)}}
+  const selector={type:'TextQuoteSelector',view,startBlockId:String(selection.startBlockId),endBlockId:String(selection.endBlockId??selection.startBlockId),start:offset,end:offset+exact.length,exact,prefix:span.slice(Math.max(0,offset-80),offset),suffix:span.slice(offset+exact.length,offset+exact.length+80)}
+  if(built.skipped.length)selector.skippedBlockIds=built.skipped
+  return {view,exact,offset,start,end,span,selector}
 }
 function sameSpan(item, located, documentId){
   const selector=item?.selector
@@ -23,16 +52,19 @@ function sameSpan(item, located, documentId){
 }
 export function quoteSlices(blocks, selector){
   if(!selector||selector.type!=='TextQuoteSelector'||!Array.isArray(blocks))return []
-  const start=blocks.findIndex(b=>String(b.id)===String(selector.startBlockId))
-  const end=blocks.findIndex(b=>String(b.id)===String(selector.endBlockId??selector.startBlockId))
-  if(start<0||end<start)return []
   const view=selector.view==='translation'?'translation':'original'
+  const start=blocks.findIndex(b=>matchBlockId(b,selector.startBlockId,view))
+  const end=blocks.findIndex(b=>matchBlockId(b,selector.endBlockId??selector.startBlockId,view))
+  if(start<0||end<start)return []
+  const skippedSet=new Set(Array.isArray(selector.skippedBlockIds)?selector.skippedBlockIds.map(String):[])
   let cursor=0
   const slices=[]
   for(let i=start;i<=end;i++){
-    const text=plainText(view==='translation'?blocks[i].translation:blocks[i].text)
+    if(i>start&&i<end&&skippedSet.has(String(blocks[i].id)))continue
+    const text=plainText(blockTextForView(blocks[i],view))
     const from=Math.max(selector.start,cursor),to=Math.min(selector.end,cursor+text.length)
-    if(from<to)slices.push({blockId:String(blocks[i].id),quote:text.slice(from-cursor,to-cursor)})
+    const blockId=String(view==='original'&&blocks[i].sourceBlockId?blocks[i].sourceBlockId:blocks[i].id)
+    if(from<to)slices.push({blockId,quote:text.slice(from-cursor,to-cursor)})
     cursor+=text.length+1
   }
   return slices.filter(s=>s.quote)

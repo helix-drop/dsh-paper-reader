@@ -504,10 +504,75 @@ test('client/reading-helpers.js plainText matches backend plainText across footn
   vm.runInContext(src.slice(fnStart, fnEnd) + '\nthis.plainText = plainText;', ctx)
   const samples = [
     '## 第一章：最差的成功[^cfm1-1]',
+    '> 引文第一行\n> 引文第二行',
     '参见[链接文本](https://example.com)与![配图](img.png)及**加粗**`代码`。',
     '[footnote-14]\\* Antipsychiatry is used here.',
   ]
   for (const s of samples) {
     assert.equal(ctx.plainText(s), plainText(s))
   }
+})
+
+test('locateSelection and quoteSlices support multi-line blockquotes, hidden blocks in between, and bilingual sourceBlockId', async () => {
+  const { locateSelection } = await import('../modules/pipeline/bookmarks.js')
+  const { renderBlockBodyHtml, sliceSelectionMarks } = await import('../mobile-app/www/js/reading-core.js')
+
+  // 1. Multi-line blockquote
+  const bqDoc = {
+    blocks: [{ id: 'q1', text: '> Line one.\n> Line two.', translation: '> 第一行引文。\n> 第二行引文。' }],
+  }
+  const bqLoc = locateSelection(bqDoc, { startBlockId: 'q1', endBlockId: 'q1', view: 'translation', exact: '第一行引文。 第二行引文。' })
+  assert.equal(bqLoc.exact, '第一行引文。 第二行引文。')
+
+  // 2. Hidden block between two visible paragraphs
+  const hidDoc = {
+    hiddenBlockIds: ['h1'],
+    blocks: [
+      { id: 'p1', text: 'First para.', translation: '第一段正文。' },
+      { id: 'h1', text: '[^1]: Hidden note.', translation: '[^1]: 隐藏注释。' },
+      { id: 'p2', text: 'Second para.', translation: '第二段正文。' },
+    ],
+  }
+  const hidLoc = locateSelection(hidDoc, { startBlockId: 'p1', endBlockId: 'p2', view: 'translation', exact: '正文。 第二段' })
+  assert.deepEqual(hidLoc.selector.skippedBlockIds, ['h1'])
+  assert.deepEqual(quoteSlices(hidDoc.blocks, hidLoc.selector), [
+    { blockId: 'p1', quote: '正文。' },
+    { blockId: 'p2', quote: '第二段' },
+  ])
+
+  // 3. Distinct bilingual sourceBlockId
+  const biDoc = {
+    blocks: [{ id: 't1', sourceBlockId: 'orig_1', text: 'Fallback', sourceText: 'Original sentence with foo_bar.', translation: '译文句子。' }],
+  }
+  const biLoc = locateSelection(biDoc, { startBlockId: 'orig_1', endBlockId: 'orig_1', view: 'original', exact: 'sentence with foo_bar' })
+  assert.deepEqual(quoteSlices(biDoc.blocks, biLoc.selector), [{ blockId: 'orig_1', quote: 'sentence with foobar' }])
+
+  // 4. Token-safe mobile highlight rendering (no broken **, *, `, links, underscores, and prefix disambiguation)
+  const boldHtml = renderBlockBodyHtml('前文**制度性收容所**后文', { id: 'b1', type: 'paragraph' }, {
+    view: 'translation',
+    marks: [{ id: 'm1', kind: 'highlight', quote: '文制度性', style: 'highlight', color: 'gold' }],
+  })
+  assert.equal(boldHtml.includes('**'), false)
+  assert.match(boldHtml, /<mark[^>]*>文<\/mark><strong><mark[^>]*>制度性<\/mark>收容所<\/strong>/)
+
+  const dupHtml = renderBlockBodyHtml('了前文，中间也有了一个了字，最后了。', { id: 'b2', type: 'paragraph' }, {
+    view: 'translation',
+    marks: [{ id: 'm2', kind: 'highlight', quote: '了', prefix: '中间也有', suffix: '一个了字', style: 'highlight', color: 'gold' }],
+  })
+  assert.equal((dupHtml.match(/<mark/g) || []).length, 1)
+
+  // 5. Local multi-block slicing for cross-paragraph / cross-page highlights
+  const slices = sliceSelectionMarks(
+    [
+      { id: 'p1', text: 'First para.', translation: '第一段末尾。' },
+      { id: 'p2', text: 'Second para.', translation: '第二段开头。' },
+    ],
+    { startBlockId: 'p1', endBlockId: 'p2', view: 'translation', exact: '末尾。 第二段', prefix: '第一段', suffix: '开头。' },
+    { id: 'm-cross', kind: 'highlight', style: 'wave', color: 'blue' }
+  )
+  assert.equal(slices.length, 2)
+  assert.deepEqual(slices.map(s => ({ blockId: s.blockId, quote: s.quote })), [
+    { blockId: 'p1', quote: '末尾。' },
+    { blockId: 'p2', quote: '第二段' },
+  ])
 })

@@ -2,13 +2,7 @@ import { escapeHtml, WEREAD_THEMES, WEREAD_FONTS } from './reading-core.js'
 import { renderConnectionCardHtml } from './connection-panel.js'
 import { svgIcon } from './ui-icons.js'
 
-export function renderNotesView(state, isEink) {
-  const docsMap = new Map()
-  for (const b of state.bookmarks) {
-    if (b.documentId && !docsMap.has(b.documentId)) {
-      docsMap.set(b.documentId, b.document?.title || b.documentId)
-    }
-  }
+export function renderNotesListHtml(state, isEink) {
   const shown = state.bookmarks.filter(b => {
     if (state.noteDocFilter && b.documentId !== state.noteDocFilter) return false
     if (!state.noteSearch.trim()) return true
@@ -22,15 +16,6 @@ export function renderNotesView(state, isEink) {
   const visible = isEink ? shown.slice(state.notesPage * pageSize, (state.notesPage + 1) * pageSize) : shown
 
   return `
-    <div class="wr-searchRow">
-      <input type="search" class="wr-input" placeholder="搜索笔记" value="${escapeHtml(state.noteSearch)}" data-act="search-notes" />
-    </div>
-    <div style="margin-bottom:10px;">
-      <select class="wr-input" data-act="filter-note-doc">
-        <option value="">全部书籍（${state.bookmarks.length}）</option>
-        ${[...docsMap.entries()].map(([id, title]) => `<option value="${escapeHtml(id)}" ${state.noteDocFilter === id ? 'selected' : ''}>${escapeHtml(title)}</option>`).join('')}
-      </select>
-    </div>
     ${!visible.length ? '<div class="wr-empty">暂无笔记</div>' : visible.map(b => `
       <div class="wr-card wr-noteCard">
         <div class="wr-noteDocTitle">${escapeHtml(b.document?.title || '')}</div>
@@ -52,6 +37,28 @@ export function renderNotesView(state, isEink) {
         <button type="button" class="wr-btnGhost" data-notes-page="next" ${state.notesPage >= state.notesTotalPages - 1 ? 'disabled' : ''}>下一页</button>
       </div>
     `}
+  `
+}
+
+export function renderNotesView(state, isEink) {
+  const docsMap = new Map()
+  for (const b of state.bookmarks) {
+    if (b.documentId && !docsMap.has(b.documentId)) {
+      docsMap.set(b.documentId, b.document?.title || b.documentId)
+    }
+  }
+
+  return `
+    <div class="wr-searchRow">
+      <input type="search" class="wr-input" placeholder="搜索笔记" value="${escapeHtml(state.noteSearch)}" data-act="search-notes" />
+    </div>
+    <div style="margin-bottom:10px;">
+      <select class="wr-input" data-act="filter-note-doc">
+        <option value="">全部书籍（${state.bookmarks.length}）</option>
+        ${[...docsMap.entries()].map(([id, title]) => `<option value="${escapeHtml(id)}" ${state.noteDocFilter === id ? 'selected' : ''}>${escapeHtml(title)}</option>`).join('')}
+      </select>
+    </div>
+    <div id="wr-notes-results">${renderNotesListHtml(state, isEink)}</div>
   `
 }
 
