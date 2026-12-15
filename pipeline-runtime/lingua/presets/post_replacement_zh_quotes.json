@@ -1,0 +1,6 @@
+[
+  { "src": "「", "dst": "“", "info": "直角引号统一为弯引号（简体学术惯例）", "regex": false, "case_sensitive": false },
+  { "src": "」", "dst": "”", "info": "直角引号统一为弯引号", "regex": false, "case_sensitive": false },
+  { "src": "『", "dst": "‘", "info": "嵌套直角引号统一", "regex": false, "case_sensitive": false },
+  { "src": "』", "dst": "’", "info": "嵌套直角引号统一", "regex": false, "case_sensitive": false }
+]

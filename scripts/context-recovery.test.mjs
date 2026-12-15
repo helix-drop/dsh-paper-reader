@@ -22,6 +22,31 @@ test('reading preset does not filter tools during system-prompt assembly', () =>
   apply({inject() {}, on(name, fn) { events[name] = fn }, systemPrompt: {section() {}}, tools: {view: () => ({restrictableNames: ['shell']}), restrict() {}}})
   assert.equal(events['system-prompt/assemble'], undefined)
 })
+test('reading preset works on DSH 0.3 without ctx.tools.view() and denies foreign global tools without hiding preset tools', () => {
+  const restrictions = []
+  const events = {}
+  const globalTools = [{name: 'document_pipeline'}, {name: 'computer_use_click'}, {name: 'french_reader'}, {name: 'run_code'}]
+  apply({
+    inject() {},
+    on(name, fn) { events[name] = fn },
+    systemPrompt: {section() {}},
+    tools: {
+      getAll() { return globalTools },
+      restrict(filter) { restrictions.push(filter) },
+    },
+  })
+  assert.deepEqual(restrictions, [{deny: ['computer_use_click', 'french_reader']}])
+  // Late-registered global tools are denied on agent/created while preset-owned tools stay untouched.
+  globalTools.push({name: 'late_plugin_tool'})
+  events['agent/created']?.()
+  assert.deepEqual(restrictions, [
+    {deny: ['computer_use_click', 'french_reader']},
+    {deny: ['late_plugin_tool']},
+  ])
+  const fsPlugin = definition.plugins.find(p => p.name === '@deepseek-ai/dsh-tool-fs')
+  assert.equal(fsPlugin?.config?.applyPatch, false)
+  assert.ok(definition.plugins.some(p => p.name === '@deepseek-ai/dsh-tool-registry-native'))
+})
 test('overflow recovery requires durable progress and retries at most once per turn',async()=>{
  let calls=0;const events={},agent={session:{surface:{replaceGeneration:0}}}
  installContextRecovery({inject:(_deps,fn)=>fn({compaction:{compactIfNeeded:async()=>{calls++;agent.session.surface.replaceGeneration++}}}),on:(n,fn)=>events[n]=fn,logger:{warn(){}}})

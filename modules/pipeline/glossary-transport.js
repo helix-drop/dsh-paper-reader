@@ -175,7 +175,7 @@ export function glossaryProviderFailure(event){
  const worker=event.source==='engine-worker'&&event.content?.kind==='translation_result',message=worker?(event.content.summary??[]).join(' '):event.source==='engine'&&typeof event.content==='string'?event.content:''
  const isQuota=(/\\?"code\\?"\s*:\s*\\?"RATE_LIMIT\\?"/.test(message)||event.error?.code==='RATE_LIMIT')&&/rate_limit_error|usage\s+limit|\bquota\b/i.test(message)
  if(isQuota)return {reason:'quota',resetHint:extractQuotaResetHint(message),observedVia:'native-log',at:event.created_at,scope:'active-cli-batch'}
- const reason=/Provider finish_reason:\s*content_filter/i.test(message)?'content_filter':/模型请求超时/.test(message)?'timeout':/供应商返回长度截断/.test(message)?'output_limit':null
+ const reason=/Provider finish_reason:\s*content_filter/i.test(message)?'content_filter':/模型请求超时/.test(message)?'timeout':/供应商返回长度截断/.test(message)?'output_limit':/Cannot read properties of|replayState/i.test(message)?'timeout':null
  return reason?{reason,observedVia:'native-log',at:event.created_at,scope:'active-cli-batch'}:null
 }
 

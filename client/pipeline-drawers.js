@@ -39,6 +39,8 @@ function renderPipelineTaskDrawers(ctx) {
     setPublicationAccepted,
     workerChoice,
     setWorkerChoice,
+    workerInputMode,
+    setWorkerInputMode,
     fallback1,
     setFallback1,
     fallback2,
@@ -535,12 +537,13 @@ function renderPipelineTaskDrawers(ctx) {
           'div',
           { className: 'rr-modelCardHead' },
           h('h3', null, '转写引擎 · Vision Worker'),
-          h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层' : '视觉输入')
+          h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层' : workerInputMode === 'pdf' ? '直传 PDF' : '视觉输入')
         ),
         h(
           'div',
           { className: 'rr-modelStatusPill' },
           '当前主模型：' + (task.worker.provider && task.worker.provider !== 'not_required' ? `${task.worker.provider} / ${task.worker.model}` : task.worker.model) +
+            (task.worker?.inputMode === 'pdf' ? ' [PDF]' : '') +
             ((task.worker.fallbacks ?? []).length ? ' · 兜底：' + task.worker.fallbacks.map(f => f.model).join(' → ') : ' · 未设兜底')
         ),
         h('p', { className: 'rr-pipelineNote', style: { margin: '0 0 8px' } }, '主模型失败后依次尝试兜底模型，全部失败才进入 OCR 抄写兜底。'),
@@ -554,6 +557,7 @@ function renderPipelineTaskDrawers(ctx) {
             value: workerChoice,
             onChange: value => {
               setWorkerChoice(value)
+              setWorkerInputMode?.(/muse-ember/i.test(String(value || '')) ? 'pdf' : 'images')
               if (value === fallback1) setFallback1('')
               if (value === fallback2) setFallback2('')
             },
@@ -603,7 +607,7 @@ function renderPipelineTaskDrawers(ctx) {
                 {
                   'aria-label': '转写并发度',
                   className: 'rr-compactEffortSelect',
-                  value: task.transcriptionConcurrency ?? 2,
+                  value: task.transcriptionConcurrency ?? (workerInputMode === 'pdf' && /muse-ember/i.test(String(workerChoice || '')) ? 4 : 2),
                   onChange: e =>
                     act(async () => {
                       await api('/tasks/' + selected + '/concurrency', 'POST', { concurrency: Number(e.target.value) })
@@ -612,8 +616,9 @@ function renderPipelineTaskDrawers(ctx) {
                   disabled: busy || task.state === 'running',
                 },
                 h('option', { value: 1 }, '1 章串行'),
-                h('option', { value: 2 }, '2 章并行（推荐）'),
-                h('option', { value: 3 }, '3 章并行')
+                h('option', { value: 2 }, '2 章并行（PNG 推荐）'),
+                h('option', { value: 3 }, '3 章并行'),
+                h('option', { value: 4 }, '4 章并行（Muse Ember PDF 推荐）')
               )
             )
           : null,
@@ -637,6 +642,25 @@ function renderPipelineTaskDrawers(ctx) {
             ...[1, 2, 4, 6, 8, 12, 16].map(n => h('option', { key: n, value: n }, n === 1 ? '1 页串行' : `${n} 页并行`))
           )
         ),
+        task.input?.type === 'pdf' && task?.profile?.transcription_method !== 'text_layer'
+          ? h(
+              'div',
+              { className: 'rr-inlineFieldRow', style: { marginBottom: 8 } },
+              h('span', { className: 'rr-fieldTitle' }, '转写输入格式'),
+              h(
+                'select',
+                {
+                  'aria-label': '转写输入格式',
+                  className: 'rr-compactEffortSelect',
+                  value: /muse-ember/i.test(String(workerChoice || '')) ? (workerInputMode || 'pdf') : 'images',
+                  onChange: e => setWorkerInputMode?.(e.target.value),
+                  disabled: busy || !!task.legacy || task.state === 'running' || !/muse-ember/i.test(String(workerChoice || '')),
+                },
+                h('option', { value: 'images' }, '页面图像 PNG（单页）'),
+                h('option', { value: 'pdf', disabled: !/muse-ember/i.test(String(workerChoice || '')) }, '直传 PDF（Muse Ember 分批）')
+              )
+            )
+          : null,
         h(
           'div',
           { className: 'rr-rowActions', style: { marginTop: 8 } },
@@ -645,8 +669,9 @@ function renderPipelineTaskDrawers(ctx) {
             () =>
               act(async () => {
                 const fbIds = [fallback1, fallback2].filter(Boolean)
-                await api('/tasks/' + selected + '/worker', 'POST', { workerId: workerChoice, fallbackIds: fbIds })
-                ctx.rememberPrefs?.('transcription', { workerId: workerChoice, fallbackIds: fbIds })
+                const mode = /muse-ember/i.test(String(workerChoice || '')) && workerInputMode === 'pdf' ? 'pdf' : 'images'
+                await api('/tasks/' + selected + '/worker', 'POST', { workerId: workerChoice, inputMode: mode, fallbackIds: fbIds })
+                ctx.rememberPrefs?.('transcription', { workerId: workerChoice, inputMode: mode, fallbackIds: fbIds })
                 setMessage('转写主模型与兜底配置已一并保存；已有成果与已用预算全部保留')
               }),
             'rr-buttonPrimary',

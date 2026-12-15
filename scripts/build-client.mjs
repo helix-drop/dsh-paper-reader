@@ -14,6 +14,7 @@ export const CLIENT_SOURCE_FILES = [
   'styles-reader.css',
   'styles-bookmarks.css',
   'styles-citation.css',
+  'styles-zotero.css',
   'ui-primitives.js',
   'weread-presets.js',
   'reading-helpers.js',
@@ -22,6 +23,8 @@ export const CLIENT_SOURCE_FILES = [
   'reader-board.js',
   'pipeline-drawers.js',
   'cloud-pipeline-ui.js',
+  'cloud-session-viewer.js',
+  'zotero-ui.js',
   'pipeline-workspace.js',
   'task-helpers.js',
   'pipeline-panel.js',
@@ -53,7 +56,9 @@ export async function buildClientSource(clientDir = CLIENT_DIR) {
     '\n' +
     parts['styles-bookmarks.css'] +
     '\n' +
-    parts['styles-citation.css']
+    parts['styles-citation.css'] +
+    '\n' +
+    parts['styles-zotero.css']
   )
     .replace(/\r\n/g, '\n')
     .replace(/\n$/, '')
@@ -87,6 +92,8 @@ export async function buildClientSource(clientDir = CLIENT_DIR) {
     indentBody(parts['reader-board.js']),
     indentBody(parts['pipeline-drawers.js']),
     indentBody(parts['cloud-pipeline-ui.js']),
+    indentBody(parts['cloud-session-viewer.js']),
+    indentBody(parts['zotero-ui.js']),
     indentBody(parts['pipeline-workspace.js']),
     indentBody(parts['task-helpers.js']),
     indentBody(parts['pipeline-panel.js']),

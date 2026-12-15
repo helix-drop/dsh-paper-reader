@@ -4,8 +4,10 @@ node_modules/
 *.log
 .env
 .env.*
+!.env.example
 .pipeline/
 dist/
+*.tgz
 coverage/
 __pycache__/
 *.py[cod]

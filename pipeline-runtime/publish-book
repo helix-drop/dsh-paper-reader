@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# publish-book — 把翻译完成并通过校验的书发布到 Obsidian 库
+# 用法: publish-book <书名> [选项]
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEST_ROOT="${PAPER_READER_PUBLISH_ROOT:-$SCRIPT_DIR/publications}"
+
+usage() {
+  cat <<'EOF'
+用法: publish-book <书名> [选项]
+
+把 Book/<书名>/translation/ZH/ 的全文译文、标准双语版和原文 PDF 发布到
+目标发布目录（默认 $PAPER_READER_PUBLISH_ROOT 或 <工作区>/publications/<文件夹名>/）。
+
+门禁: translation/check_report.md 必须存在且无 ❌，ZH 与 ZH_bilingual 必须都有全文文件，否则拒绝发布。
+
+选项:
+  --title <名>   Obsidian 里的书文件夹名（默认用 <书名>）
+  --replace-bilingual  用流水线产物替换 Vault 中已有的 <中文书名>.bilingual.md
+  --bilingual          兼容旧命令；双语版现在属于标准发布内容，无需再指定
+  --dest <目录>  覆盖默认发布根目录
+
+示例:
+  publish-book Napoleon --title 自以为是拿破仑的人
+  publish-book "Porter - 2002 - Madness a brief history" --title 疯癫简史
+  publish-book "Porter - 2002 - Madness a brief history" --title 疯癫简史 --replace-bilingual
+EOF
+  exit 1
+}
+
+[ $# -ge 1 ] || usage
+BOOK="$1"; shift
+TITLE="$BOOK"
+REPLACE_BILINGUAL=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --title)             TITLE="$2"; shift 2 ;;
+    --replace-bilingual) REPLACE_BILINGUAL=1; shift ;;
+    --bilingual)         shift ;; # 旧命令兼容：双语版现在始终发布
+    --dest)              DEST_ROOT="$2"; shift 2 ;;
+    *) echo "未知选项: $1"; usage ;;
+  esac
+done
+
+BOOK_DIR="$SCRIPT_DIR/Book/$BOOK"
+ZH_DIR="$BOOK_DIR/translation/ZH"
+REPORT="$BOOK_DIR/translation/check_report.md"
+
+[ -d "$ZH_DIR" ] || { echo "✗ 没有译文: $ZH_DIR"; exit 1; }
+[ -f "$REPORT" ] || { echo "✗ 没有校验报告，先跑 translate-book"; exit 1; }
+if grep -q '❌' "$REPORT"; then
+  echo "✗ 校验报告仍有 ❌，修复后再发布（见 $REPORT）"
+  exit 1
+fi
+
+# 交付物是拼装好的全文 md（用户约定:所有书都给全文,不给分章）
+FULL=$(find "$ZH_DIR" -maxdepth 1 -name "*-full.md" | head -1 || true)
+[ -n "$FULL" ] || { echo "✗ $ZH_DIR 下没有 *-full.md 全文译文（旧的分章译文需先拼装）"; exit 1; }
+BFULL=$(find "$BOOK_DIR/translation/ZH_bilingual" -maxdepth 1 -name "*-full.md" 2>/dev/null | head -1 || true)
+[ -n "$BFULL" ] || { echo "✗ 没有全文双语版，先重跑 translate-book 或 check_translation.py --bilingual-dir"; exit 1; }
+
+# 锚点唯一性门禁：分章产物直接拼接会导致脚注 id 重复（全文唯一命名空间），
+# 重复即拒绝发布——见 check_translation.check_footnote_integrity
+python3 - "$FULL" "$BFULL" <<'PYEOF'
+import re, sys
+from collections import Counter
+bad = False
+for path in sys.argv[1:]:
+    ids = re.findall(r'^\[\^([^\]]+)\]:', open(path, encoding='utf-8').read(), re.M)
+    dups = sorted(a for a, c in Counter(ids).items() if c > 1)
+    if dups:
+        print(f"✗ {path}: 脚注定义 id 重复 {dups[:5]} —— 疑似分章产物拼接，禁止发布")
+        bad = True
+sys.exit(1 if bad else 0)
+PYEOF
+
+DEST="$DEST_ROOT/$TITLE"
+mkdir -p "$DEST"
+BDST="$DEST/$TITLE.bilingual.md"
+LEGACY_BDST="$DEST/$TITLE-对照.md"
+ALT_BDST=$(find "$DEST" -maxdepth 1 -type f -name "*.bilingual.md" ! -path "$BDST" | head -1 || true)
+ALT_BDST_COUNT=$(find "$DEST" -maxdepth 1 -type f -name "*.bilingual.md" ! -path "$BDST" | wc -l | tr -d ' ')
+if [ ! -f "$BDST" ] && [ "$REPLACE_BILINGUAL" -eq 0 ] && [ "$ALT_BDST_COUNT" -gt 1 ]; then
+  echo "✗ 目录中存在多个旧双语文件，无法确定迁移来源，请先人工确认"
+  exit 1
+fi
+
+# 目录锚点校正:目录 [[#标题]] 与正文章标题分开翻译可能不一致,按位置对齐重写
+python3 - "$FULL" "$DEST/$TITLE.md" <<'PYEOF'
+import re, sys
+src, dst = sys.argv[1], sys.argv[2]
+text = open(src, encoding="utf-8").read()
+lines = text.splitlines()
+toc_idx = [i for i, l in enumerate(lines) if re.match(r"^- \[\[#[^\]]+\]\]", l)]
+head_idx = [i for i, l in enumerate(lines)
+            if l.startswith("## ") and i >= 2 and lines[i-2].strip() == "---"]
+if len(toc_idx) == len(head_idx) and toc_idx:
+    fixed = 0
+    for t, h in zip(toc_idx, head_idx):
+        title = lines[h][3:].strip()
+        new = re.sub(r"\[\[#[^\]]+\]\]", f"[[#{title}]]", lines[t], count=1)
+        if new != lines[t]:
+            lines[t] = new; fixed += 1
+    if fixed: print(f"  目录锚点校正 {fixed} 处")
+elif toc_idx:
+    print(f"  ⚠ 目录 {len(toc_idx)} 条与章标题 {len(head_idx)} 个数量不符,锚点未校正")
+open(dst, "w", encoding="utf-8").write("\n".join(lines) + ("\n" if text.endswith("\n") else ""))
+PYEOF
+echo "  全文: $TITLE.md"
+
+# 原文 PDF（书目录下的第一个 pdf）
+PDF=$(find "$BOOK_DIR" -maxdepth 1 -name "*.pdf" | head -1 || true)
+if [ -n "$PDF" ]; then
+  cp "$PDF" "$DEST/"
+  echo "  PDF: $(basename "$PDF")"
+else
+  echo "⚠ 书目录下没找到原文 PDF，仅发布 md"
+fi
+
+if [ -f "$BDST" ] && [ "$REPLACE_BILINGUAL" -eq 0 ]; then
+  echo "  双语版: $TITLE.bilingual.md（保留 Vault 独立编辑版）"
+elif [ ! -f "$BDST" ] && [ -n "$ALT_BDST" ] && [ "$REPLACE_BILINGUAL" -eq 0 ]; then
+  cp "$ALT_BDST" "$BDST"
+  echo "  双语版: $TITLE.bilingual.md（从旧版 $(basename "$ALT_BDST") 迁移，旧文件保留）"
+elif [ ! -f "$BDST" ] && [ -f "$LEGACY_BDST" ] && [ "$REPLACE_BILINGUAL" -eq 0 ]; then
+  cp "$LEGACY_BDST" "$BDST"
+  echo "  双语版: $TITLE.bilingual.md（从旧版 $TITLE-对照.md 迁移，旧文件保留）"
+else
+  cp "$BFULL" "$BDST"
+  if [ "$REPLACE_BILINGUAL" -eq 1 ]; then
+    echo "  双语版: $TITLE.bilingual.md（已用流水线产物替换）"
+  else
+    echo "  双语版: $TITLE.bilingual.md"
+  fi
+fi
+
+echo "✓ 已发布: $DEST"

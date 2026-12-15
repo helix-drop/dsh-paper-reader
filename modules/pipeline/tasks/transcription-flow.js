@@ -120,6 +120,7 @@ export async function runTranscriptionStage(manager, t, stage, options = {}) {
       await manager.py(t, vision('gate_check.py'), [doc, '--phase', '2'])
       t.transcriptionPlan = {
         method: 'vision',
+        inputMode: t.worker?.inputMode === 'pdf' ? 'pdf' : 'images',
         referenceType: 'optional_regional_ocr',
         ocrPolicy: 'on_demand_regions',
         worker: { ...t.worker },
@@ -142,6 +143,7 @@ export async function runTranscriptionStage(manager, t, stage, options = {}) {
       if (isVision) {
         t.transcriptionPlan = {
           method: 'vision',
+          inputMode: t.worker?.inputMode === 'pdf' ? 'pdf' : 'images',
           referenceType: 'pdf_text_layer',
           referenceDirectory: reference,
           independentOcr: false,
@@ -174,11 +176,23 @@ export async function runTranscriptionStage(manager, t, stage, options = {}) {
       : allChapters
     if (options.chapterId && !chapterList.length) throw new Error(`未找到章节 ${options.chapterId}`)
 
-    const concurrency = Math.min(3, Math.max(1, Number(options.concurrency ?? t.transcriptionConcurrency ?? 2)))
+    const stageInputMode = options.inputMode === 'pdf'
+      || (options.inputMode === undefined && t.worker?.inputMode === 'pdf')
+      ? 'pdf'
+      : 'images'
+    const useMusePdfBatch = stageInputMode === 'pdf'
+      && /muse-ember/i.test(String(t.worker?.model ?? ''))
+    const defaultChapterConcurrency = useMusePdfBatch ? 4 : 2
+    const concurrency = Math.min(4, Math.max(1, Number(options.concurrency ?? t.transcriptionConcurrency ?? defaultChapterConcurrency)))
     const queue = [...chapterList]
     let firstError = null
     const chapterErrors = []
-    const pageConcurrency = String(t.pageConcurrency ?? (['paper', 'chapter'].includes(t.kind) ? 16 : 8))
+    const rawPageConcurrency = Number(t.pageConcurrency ?? (['paper', 'chapter'].includes(t.kind) ? 16 : 8))
+    const pageConcurrency = String(
+      useMusePdfBatch && concurrency >= 4
+        ? Math.min(rawPageConcurrency, Math.max(2, Math.floor(12 / concurrency)))
+        : rawPageConcurrency,
+    )
 
     const runChapter = async c => {
       if (manager.active.get(t.id)?.cancel) throw new Error('任务已停止')
@@ -215,6 +229,9 @@ export async function runTranscriptionStage(manager, t, stage, options = {}) {
           }
         }
         const retryPages = [...retrySet].sort((a, b) => Number(a) - Number(b))
+        if (useMusePdfBatch) {
+          await manager.requireModel(t.worker, { pdfs: true })
+        }
         await manager.py(t, vision('bounded_chapter.py'), [
           doc,
           '--chapter', c.id,
@@ -223,6 +240,7 @@ export async function runTranscriptionStage(manager, t, stage, options = {}) {
           '--model', t.worker.model,
           '--timeout', String(t.worker.timeout),
           '--concurrency', pageConcurrency,
+          ...(useMusePdfBatch ? ['--input-mode', 'pdf'] : []),
           ...visionFallbackArgs(t.worker),
         ])
       }
@@ -455,7 +473,7 @@ export const transcriptionFlowMethods = {
       const t = await this.get(id)
       if (this.active.has(id)) throw new Error('任务正在运行，不能修改并发度')
       if (concurrency !== undefined) {
-        const val = Math.min(3, Math.max(1, Number(concurrency) || 2))
+        const val = Math.min(4, Math.max(1, Number(concurrency) || 2))
         t.transcriptionConcurrency = val
         t.message = `已将整书转写并发度调整为 ${val} 章并行。`
       }

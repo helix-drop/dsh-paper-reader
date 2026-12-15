@@ -1,3 +1,85 @@
+function renderWorkbenchSettings({
+  setServices, api, setMessage, cloudStatus, setCloudStatus, config, setConfig,
+  keys, setKeys, act, busy, task, environment,
+}) {
+  return h('section', { className: 'rr-workbenchSettings' },
+    h('div', { className: 'rr-sectionHead' },
+      h('h3', null, '服务设置'),
+      button('关闭设置', () => setServices(false), 'rr-buttonQuiet')
+    ),
+    h(ZoteroConfigCard, { api, setMessage }),
+    h(CloudPipelineConfigCard, { api, cloudStatus, setCloudStatus, setMessage }),
+    h('h3', null, '本地 OCR 服务'),
+    h('div', { className: 'rr-pipelineFields' }, (config?.ocr ?? []).map(s => h('div', { key: s.id },
+      h('strong', null, s.name),
+      h('p', { className: 'rr-pipelineNote' }, s.configured ? '已配置' : '未配置'),
+      h('input', {
+        type: 'password',
+        autoComplete: 'new-password',
+        'aria-label': s.name + ' API key',
+        value: keys[s.id],
+        placeholder: '输入密钥',
+        onChange: e => setKeys({ ...keys, [s.id]: e.target.value }),
+      }),
+      button('保存配置', () => act(async () => {
+        await api('/ocr-credential', 'POST', { service: s.id, apiKey: keys[s.id] })
+        setKeys(prev => ({ ...prev, [s.id]: '' }))
+        setConfig(await api('/configuration'))
+        setMessage('密钥已保存')
+      }), 'rr-buttonQuiet', { disabled: busy || !keys[s.id]?.trim() })
+    ))),
+    h('p', { className: 'rr-pipelineNote' }, '模型与凭证统一在 DSH 设置中管理。'),
+    h('details', null,
+      h('summary', null, '项目维护与状态'),
+      button('重新扫描原项目书籍', () => act(async () => {
+        const result = await api('/legacy-import', 'POST', {})
+        setMessage('已登记 ' + result.imported + ' 本，已有成品 ' + result.library + ' 本')
+      }), 'rr-buttonQuiet'),
+      task?.paperImport?.warnings?.length ? h('p', { className: 'rr-pipelineNote' }, task.paperImport.warnings.join('；')) : null,
+      h('p', { className: 'rr-pipelineNote' }, '角色拦截：' + (environment?.guardEnabled ? '已安装 (' + environment.guardVersion + ')' : '未安装')),
+      h('div', { className: 'rr-pipelineEntries' }, (environment?.entries ?? []).map(e => h('div', { key: e.stage },
+        h('strong', null, e.stage),
+        h('span', null, e.entry)
+      )))
+    )
+  )
+}
+
+function renderSplitPdfCompare({
+  selected, reading, pdfPage, pdfManualPage, setPdfManualPage, pdfDisplayPage, setPdfDisplayPage,
+  pdfPageFallback, setPdfPageFallback, pdfPageError, setPdfPageError, pdfImageLoadedRef,
+  paperWidth, renderReaderBoard,
+}) {
+  const shownPdfPage = pdfManualPage ?? pdfDisplayPage ?? 1
+  const pdfSrc = '/api/paper-reader/pipeline/tasks/' + selected + '/source' + (shownPdfPage ? '#page=' + shownPdfPage + '&view=FitH' : '')
+  return h('div', { className: 'rr-splitPdfCompare' },
+    h('div', { className: 'rr-splitPdfPane' },
+      h('div', { className: 'rr-pdfLocation', role: 'status' },
+        h('span', null, pdfManualPage != null
+          ? ('原 PDF 第 ' + pdfManualPage + ' 页（手动' + (pdfPage ? ' · 正文第 ' + pdfPage + ' 页' : '') + '）')
+          : (pdfPage ? '原 PDF 第 ' + pdfPage + ' 页' : (reading.pdfLocationWarning ?? ('当前段落暂无可靠页码（显示第 ' + shownPdfPage + ' 页）')))),
+        h('div', { style: { display: 'flex', gap: 4, alignItems: 'center' } },
+          button('‹ 上一页', () => { setPdfPageError(false); setPdfManualPage(Math.max(1, shownPdfPage - 1)) }, 'rr-buttonQuiet', { disabled: shownPdfPage <= 1 }),
+          button('下一页 ›', () => { setPdfPageError(false); setPdfManualPage(shownPdfPage + 1) }, 'rr-buttonQuiet'),
+          pdfManualPage != null && pdfPage ? button('跟随正文', () => { setPdfPageError(false); setPdfManualPage(null); setPdfDisplayPage(pdfPage) }, 'rr-buttonQuiet') : null,
+          h('a', { className: 'rr-button rr-buttonQuiet', href: pdfSrc, target: '_blank', rel: 'noopener noreferrer' }, '完整 PDF')
+        )
+      ),
+      pdfPageFallback
+        ? h('iframe', { key: selected + ':' + shownPdfPage, src: pdfSrc, title: '原 PDF 对照 · 第 ' + shownPdfPage + ' 页' })
+        : pdfPageError
+          ? h('div', { className: 'rr-splitPdfImgWrap' }, h('p', { style: { color: '#fff', padding: 24 } }, '原 PDF 第 ' + shownPdfPage + ' 页暂不可用（可能已超出总页数）。'))
+          : h('div', { className: 'rr-splitPdfImgWrap' }, h('img', {
+            src: '/api/paper-reader/pipeline/tasks/' + selected + '/pdf-page/' + shownPdfPage + '?dpi=150',
+            alt: '原 PDF 第 ' + shownPdfPage + ' 页',
+            onLoad: () => { pdfImageLoadedRef.current = true; setPdfPageError(false) },
+            onError: () => { if (!pdfImageLoadedRef.current) setPdfPageFallback(true); else setPdfPageError(true) },
+          }))
+    ),
+    h('div', { className: 'rr-splitReaderPane' }, renderReaderBoard({ padding: 0, '--rr-paper-width': paperWidth + 'px' }))
+  )
+}
+
 function renderPipelineWorkspace(ctx) {
   const {
     filteredTasks,
@@ -62,6 +144,7 @@ function renderPipelineWorkspace(ctx) {
     startSupplementalReview,
     act,
     api,
+    onOpenZoteroLink,
   } = ctx
 
   const activeTasks = filteredTasks.filter(t => !isReadableTask(t))
@@ -105,6 +188,9 @@ function renderPipelineWorkspace(ctx) {
         h(
           'span',
           { style: { display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 } },
+          t.zotero?.itemKey
+            ? h('span', { className: `rr-zotBadge ${t.zotero.pendingSync ? 'rr-zotBadgePending' : ''}`, title: t.zotero.lastSyncedTag ? `Zotero：${t.zotero.lastSyncedTag}` : '已关联 Zotero' }, t.zotero.citekey ? 'Z' : 'Z')
+            : null,
           t.executionTarget === 'cloud' ? h('span', { className: 'rr-cloudBadge' }, '☁ 云端') : null,
           h('span', { className: `rr-taskCardStatusTag ${tagClass}` }, statusBadge)
         )
@@ -351,6 +437,14 @@ function renderPipelineWorkspace(ctx) {
                   )
                 )
             ),
+            h(ZoteroTaskBar, {
+              task,
+              api,
+              setTask,
+              setMessage,
+              setServices,
+              onOpenLinkPicker: onOpenZoteroLink,
+            }),
             !task.legacy
               ? h(CloudTaskExecutionBar, {
                   task,
@@ -673,7 +767,14 @@ function renderPipelineWorkspace(ctx) {
                   null,
                   task.worker.provider && task.worker.provider !== 'not_required' ? `${task.worker.provider} · ${task.worker.model}` : task.worker.model,
                   task.input.type !== 'markdown'
-                    ? h('span', { className: 'rr-concurrencyTag' }, ['paper', 'chapter'].includes(task.kind) ? `${task.pageConcurrency ?? 16} 页并发` : `${task.transcriptionConcurrency ?? 2} 章 × ${task.pageConcurrency ?? 8} 页并发`)
+                    ? h('span', { className: 'rr-concurrencyTag' }, (() => {
+                        const isMusePdf = task.worker?.inputMode === 'pdf' && /muse-ember/i.test(String(task.worker?.model ?? ''))
+                        if (['paper', 'chapter'].includes(task.kind)) return `${task.pageConcurrency ?? 16} 页并发`
+                        const chConc = task.transcriptionConcurrency ?? (isMusePdf ? 4 : 2)
+                        const rawPg = task.pageConcurrency ?? 8
+                        const effPg = isMusePdf && chConc >= 4 ? Math.min(rawPg, Math.max(2, Math.floor(12 / chConc))) : rawPg
+                        return `${chConc} 章 × ${effPg} ${isMusePdf ? '批' : '页'}并发`
+                      })())
                     : null,
                   (task.worker.fallbacks ?? []).length ? h('span', { className: 'rr-concurrencyTag rr-fallbackTag' }, '兜底 ' + task.worker.fallbacks.map(f => f.model).join(' → ')) : null
                 )

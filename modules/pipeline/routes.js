@@ -37,6 +37,17 @@ import { cachedFileSha256, lanTransferRoutes } from './lan-transfer.js'
 import { hash } from './markdown.js'
 import { TaskManager, STAGES } from './tasks.js'
 import { openLinguaGacha, adapterStatus, startSubscriptionAdapter } from './linguagacha.js'
+import {
+  zoteroStatus,
+  saveZoteroSettings,
+  saveZoteroWebConfig,
+  listZoteroCollections,
+  listZoteroItems,
+  importZoteroAttachment,
+  syncTaskToZotero,
+  linkTaskToZotero,
+  syncPendingZoteroTasks,
+} from './zotero.js'
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024
 const MAX_TRANSLATION_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -56,6 +67,16 @@ async function body(req, limit = MAX_JSON_BODY_BYTES) {
 async function payload(req) {
   try {
     return JSON.parse((await body(req)).toString('utf8'))
+  } catch {
+    throw new Error('任务请求格式无效')
+  }
+}
+
+async function optionalPayload(req) {
+  const raw = (await body(req)).toString('utf8').trim()
+  if (!raw) return {}
+  try {
+    return JSON.parse(raw)
   } catch {
     throw new Error('任务请求格式无效')
   }
@@ -305,6 +326,79 @@ export function taskRoutes(manager, registerSession) {
       },
     },
 
+    // --- Zotero bridge (read via local API + BBT, write via Web API v3) ---
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/zotero\/status$/,
+      handler: async (_req, res, url) => send(res, await zoteroStatus(manager, {
+        verifyWeb: url.searchParams.get('verifyWeb') !== '0',
+      })),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/zotero\/config$/,
+      handler: async (req, res) => {
+        const b = await payload(req)
+        let webResult = null
+        if (typeof b.apiKey === 'string' && b.apiKey.trim()) {
+          webResult = await saveZoteroWebConfig(manager, {
+            apiKey: b.apiKey,
+            userId: b.userId ?? '',
+          })
+        }
+        const settingsPatch = {}
+        for (const k of ['autoSync', 'tagProcessing', 'tagTranscribed', 'tagTranslated', 'writeExtraPointer']) {
+          if (b[k] !== undefined) settingsPatch[k] = b[k]
+        }
+        const settings = Object.keys(settingsPatch).length
+          ? await saveZoteroSettings(manager.root, settingsPatch)
+          : undefined
+        const status = await zoteroStatus(manager)
+        send(res, { ...status, ...(webResult ? { webSaved: webResult } : {}), ...(settings ? { settings } : {}) })
+      },
+    },
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/zotero\/collections$/,
+      handler: async (_req, res) => send(res, { collections: await listZoteroCollections(manager) }),
+    },
+    {
+      method: 'GET',
+      pattern: /^\/pipeline\/zotero\/items$/,
+      handler: async (_req, res, url) => send(res, await listZoteroItems(manager, {
+        collection: url.searchParams.get('collection') ?? '',
+        q: url.searchParams.get('q') ?? '',
+        limit: url.searchParams.get('limit') ?? '40',
+        onlyPdf: url.searchParams.get('onlyPdf') ?? '1',
+      })),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/zotero\/import$/,
+      handler: async (req, res) => send(res, await importZoteroAttachment(manager, await payload(req))),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/zotero\/sync-pending$/,
+      handler: async (_req, res) => send(res, await syncPendingZoteroTasks(manager)),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/zotero\/tasks\/([^/]+)\/sync$/,
+      handler: async (_req, res, _url, m) => send(
+        res,
+        await syncTaskToZotero(manager, m[1], { silent: false, force: true }),
+      ),
+    },
+    {
+      method: 'POST',
+      pattern: /^\/pipeline\/zotero\/tasks\/([^/]+)\/link$/,
+      handler: async (req, res, _url, m) => send(
+        res,
+        await linkTaskToZotero(manager, m[1], await payload(req)),
+      ),
+    },
+
     // --- Cloud pipeline execution (optional remote server worker) ---
     {
       method: 'GET',
@@ -350,7 +444,7 @@ export function taskRoutes(manager, registerSession) {
     {
       method: 'POST',
       pattern: /^\/pipeline\/tasks\/([^/]+)\/cloud\/pull$/,
-      handler: async (req, res, _url, m) => send(res, await pullCloudTaskResult(manager, m[1], await payload(req))),
+      handler: async (req, res, _url, m) => send(res, await pullCloudTaskResult(manager, m[1], await optionalPayload(req))),
     },
     {
       method: 'GET',
@@ -585,7 +679,9 @@ export function taskRoutes(manager, registerSession) {
       handler: async (req, res, _url, m) => {
         const b = await payload(req)
         let out = null
-        if (b.workerId) out = await manager.updateWorker(m[1], b.workerId)
+        if (b.workerId || b.inputMode !== undefined) {
+          out = await manager.updateWorker(m[1], b.workerId, { inputMode: b.inputMode })
+        }
         if (Array.isArray(b.fallbackIds)) out = await manager.updateFallbacks(m[1], b.fallbackIds)
         if (!out) out = await manager.updateWorker(m[1], b.workerId)
         return send(res, out)

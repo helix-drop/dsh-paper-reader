@@ -33,7 +33,7 @@ test('asset endpoint reads migrated copies for escaped absolute paths and reject
  }finally{await fs.rm(root,{recursive:true,force:true})}
 })
 test('observer image validation supports migrated roots while retaining foreign paths for rejection',()=>{
- const base='/Users/hao/Library/Application Support/DSH/PaperReader/.pipeline/tasks/id/document/ai_convert/page_images'
+ const base='/mock/user/Library/Application Support/DSH/PaperReader/.pipeline/tasks/id/document/ai_convert/page_images'
  assert.deepEqual(observationImagePaths('Inspect "'+base+'/page_001.png"',base),[base+'/page_001.png'])
  assert.deepEqual(observationImagePaths(base+'/page_001.png\n/tmp/other/page_002.png',base),[base+'/page_001.png','/tmp/other/page_002.png'])
 })

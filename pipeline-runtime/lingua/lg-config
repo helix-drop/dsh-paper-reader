@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Portable entrypoint forwarding to runtime/lg_config.py."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+here = Path(__file__).resolve()
+candidates = []
+env_dir = os.environ.get("DSH_PAPER_READER_RUNTIME", "").strip()
+if env_dir:
+    candidates.append(Path(env_dir))
+for idx in (1, 2):
+    if len(here.parents) > idx:
+        candidates.append(here.parents[idx] / "runtime")
+
+for cand in candidates:
+    if (cand / "lg_config.py").is_file():
+        sys.path.insert(0, str(cand))
+        break
+
+from lg_config import main
+
+if __name__ == "__main__":
+    main()

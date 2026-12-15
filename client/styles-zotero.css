@@ -1,0 +1,318 @@
+/* Zotero integration UI styles — picker modal, settings card, and task badges */
+.rr-zotBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(185, 28, 28, 0.08);
+  color: #b91c1c;
+  border: 1px solid rgba(185, 28, 28, 0.22);
+  white-space: nowrap;
+}
+.rr-zotBadgePending {
+  background: rgba(217, 119, 6, 0.1);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.3);
+}
+.rr-zotBadgeOk {
+  background: rgba(4, 120, 87, 0.09);
+  color: #047857;
+  border-color: rgba(4, 120, 87, 0.24);
+}
+.rr-zotNewSourceRow {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+.rr-zotNewSourceRow .rr-dropSource {
+  flex: 1;
+  margin-bottom: 0;
+}
+.rr-zotPickTrigger {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 156px;
+  padding: 12px 14px;
+  border: 1px dashed rgba(185, 28, 28, 0.4);
+  border-radius: 10px;
+  background: rgba(185, 28, 28, 0.04);
+  color: #991b1b;
+  cursor: pointer;
+  font-size: 12px;
+  text-align: center;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.rr-zotPickTrigger:hover:not(:disabled) {
+  background: rgba(185, 28, 28, 0.09);
+  border-color: rgba(185, 28, 28, 0.65);
+}
+.rr-zotPickTrigger strong {
+  font-size: 13px;
+}
+.rr-zotSelectedBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: rgba(185, 28, 28, 0.05);
+  border: 1px solid rgba(185, 28, 28, 0.2);
+  font-size: 12px;
+}
+.rr-zotSelectedMeta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rr-zotSelectedMeta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rr-zotSelectedMeta span {
+  color: var(--dsw-alias-label-secondary, #71717a);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rr-zotTaskBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l1, #e4e4e7);
+  background: var(--dsw-alias-bg-layer-2, #fafafa);
+  font-size: 12px;
+}
+.rr-zotTaskBarMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 180px;
+}
+.rr-zotTaskBarActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.rr-zotTaskBarLink {
+  color: #b91c1c;
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 12px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(185, 28, 28, 0.25);
+  background: rgba(185, 28, 28, 0.04);
+}
+.rr-zotTaskBarLink:hover {
+  background: rgba(185, 28, 28, 0.1);
+}
+
+.rr-zotPickerDialog {
+  width: min(920px, 94vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+.rr-zotPickerSearchRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.rr-zotPickerSearchRow input[type="search"] {
+  flex: 1;
+  min-width: 200px;
+}
+.rr-zotPickerBody {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 12px;
+  min-height: 320px;
+  max-height: 58vh;
+  overflow: hidden;
+}
+.rr-zotColList {
+  border: 1px solid var(--dsw-alias-border-l1, #e4e4e7);
+  border-radius: 8px;
+  padding: 6px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rr-zotColBtn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+.rr-zotColBtn:hover {
+  background: var(--dsw-alias-bg-layer-2, #f4f4f5);
+}
+.rr-zotColBtnActive {
+  background: rgba(185, 28, 28, 0.1);
+  color: #991b1b;
+  font-weight: 600;
+}
+.rr-zotColCount {
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, #71717a);
+  flex-shrink: 0;
+}
+.rr-zotItemList {
+  border: 1px solid var(--dsw-alias-border-l1, #e4e4e7);
+  border-radius: 8px;
+  padding: 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rr-zotItemCard {
+  border: 1px solid var(--dsw-alias-border-l1, #e4e4e7);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+}
+.rr-zotItemTitle {
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.rr-zotItemMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, #71717a);
+}
+.rr-zotItemTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rr-zotTagPill {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2, #f4f4f5);
+  color: var(--dsw-alias-label-secondary, #52525b);
+}
+.rr-zotTagPillDsh {
+  background: rgba(4, 120, 87, 0.1);
+  color: #047857;
+  font-weight: 500;
+}
+.rr-zotAttRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 2px;
+}
+.rr-zotAttBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  background: rgba(37, 99, 235, 0.06);
+  color: #1d4ed8;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 100%;
+}
+.rr-zotAttBtn:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.14);
+}
+.rr-zotAttBtn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 380px;
+}
+
+.rr-zotConfigCard {
+  border: 1px solid var(--dsw-alias-border-l1, #e4e4e7);
+  border-radius: 10px;
+  padding: 14px;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rr-zotStatusGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+.rr-zotStatusTile {
+  border: 1px solid var(--dsw-alias-border-l1, #e4e4e7);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rr-zotStatusOk {
+  color: #047857;
+  font-weight: 600;
+}
+.rr-zotStatusWarn {
+  color: #b45309;
+  font-weight: 600;
+}
+.rr-zotStatusErr {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .rr-zotNewSourceRow {
+    flex-direction: column;
+  }
+  .rr-zotPickerBody {
+    grid-template-columns: 1fr;
+  }
+  .rr-zotColList {
+    max-height: 140px;
+  }
+}

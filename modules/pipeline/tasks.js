@@ -3,6 +3,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mapWorkspacePath, readWorkspaceMigration } from '../../shared/workspace.js'
+import { resolvePythonBin, resolvePublishRoot } from '../../shared/runtime-env.js'
 import { PipelineIndex, fileStamp } from './storage.js'
 import { importLegacyBooks } from './legacy.js'
 import { importLegacyPapers } from './papers.js'
@@ -18,6 +19,7 @@ import { commitPublication } from './publication.js'
 import { taskCoverMeta } from './cover.js'
 import { assertPhaseApproved, transcriptionComplete } from './phases.js'
 import { publishTaskNotice } from './notices.js'
+import { syncTaskToZotero } from './zotero.js'
 import {
   STAGES,
   validId,
@@ -52,7 +54,6 @@ export {
   reopenStuckBudget,
 }
 
-const DEFAULT_PUBLISH_ROOT = '/Users/hao/Documents/obsidian/obsidian/MD书籍'
 const SOURCE_CATALOG_IGNORE_BASENAME = /check_report|audit|README|report|manifest|REMAINING|HANDOFF|^目录\.pdf$/i
 const SOURCE_CATALOG_IGNORE_DIR = /(?:[\\/])(?:ocr|runs|llm_traces|logs|ai_convert|reference)[\\/]/i
 
@@ -64,8 +65,8 @@ export class TaskManager {
     this.base = path.join(root, '.pipeline/tasks')
     this.active = new Map()
     this.locks = new Map()
-    this.publishRoot = options.publishRoot ?? DEFAULT_PUBLISH_ROOT
-    this.python = options.python ?? '/opt/homebrew/bin/python3'
+    this.publishRoot = resolvePublishRoot(root, options.publishRoot)
+    this.python = resolvePythonBin(options.python)
     this.bookmarkStore = new BookmarkStore(path.join(root, '.pipeline/bookmarks-v1.json'))
     this.progressStore = new ReadingProgressStore(path.join(root, '.pipeline/reading-progress-v1.json'))
     this.deletedTasks = new DeletedTasksStore(root)
@@ -73,6 +74,7 @@ export class TaskManager {
     this.cliExecutable = options.cliExecutable ?? LINGUAGACHA_CLI
     this.cliStatus = options.cliStatus ?? (() => cliStatus(this.root))
     this.fetch = options.fetch ?? fetch
+    this.zoteroOptions = options.zoteroOptions ?? {}
     this.index = new PipelineIndex(root)
     this.indexReady = null
   }
@@ -339,12 +341,43 @@ export class TaskManager {
       throw new Error('文档类型无效')
     }
 
+    const zoteroBinding = args.zotero?.itemKey
+      ? {
+        itemKey: String(args.zotero.itemKey).trim(),
+        attachmentKey: args.zotero.attachmentKey ? String(args.zotero.attachmentKey).trim() : null,
+        attachmentFilename: args.zotero.attachmentFilename ? String(args.zotero.attachmentFilename) : null,
+        citekey: args.zotero.citekey ? String(args.zotero.citekey) : null,
+        itemType: args.zotero.itemType ? String(args.zotero.itemType) : '',
+        title: args.zotero.title ? String(args.zotero.title) : '',
+        creators: args.zotero.creators ? String(args.zotero.creators) : '',
+        year: args.zotero.year ? String(args.zotero.year) : '',
+        doi: args.zotero.doi ? String(args.zotero.doi) : null,
+        collectionKeys: Array.isArray(args.zotero.collectionKeys) ? args.zotero.collectionKeys : [],
+        bibliography: args.zotero.bibliography && typeof args.zotero.bibliography === 'object'
+          ? args.zotero.bibliography
+          : null,
+        syncedStatus: null,
+        lastSyncedTag: null,
+        lastSyncedAt: null,
+        pendingSync: true,
+        lastError: null,
+      }
+      : null
+
     const fingerprint = hash(await fs.readFile(source.path))
     if (args.forceNew !== true) {
       const existing = (await this.list()).find(
         t => t.kind === args.kind && t.input.fingerprint === fingerprint,
       )
-      if (existing && await exists(existing.path)) return { ...existing, reused: true }
+      if (existing && await exists(existing.path)) {
+        if (zoteroBinding && !existing.zotero?.itemKey) {
+          existing.zotero = zoteroBinding
+          const updated = await this.save(existing)
+          void this.syncTaskToZotero(updated.id, { silent: true })
+          return { ...updated, reused: true }
+        }
+        return { ...existing, reused: true }
+      }
     }
 
     const executionTarget = args.executionTarget === 'cloud' ? 'cloud' : 'local'
@@ -399,9 +432,18 @@ export class TaskManager {
       bookmarks: [],
       log: [],
       lgUrl: '',
+      ...(zoteroBinding ? { zotero: zoteroBinding } : {}),
     }
     await fs.mkdir(this.dir(t.id), { recursive: true })
-    return this.save(t)
+    const saved = await this.save(t)
+    if (saved.zotero?.itemKey) {
+      void this.syncTaskToZotero(saved.id, { silent: true })
+    }
+    return saved
+  }
+
+  async syncTaskToZotero(idOrTask, opts = {}) {
+    return syncTaskToZotero(this, idOrTask, opts)
   }
 
   async detectSource(sourceId) {
@@ -466,6 +508,7 @@ export class TaskManager {
         name: t.documentTitle ?? t.name,
         kind: t.kind,
         ready: true,
+        ...(t.zotero?.itemKey ? { zotero: t.zotero } : {}),
         ...taskCoverMeta(t),
         ...(t.paperImport
           ? {
@@ -503,8 +546,13 @@ export class TaskManager {
     const t = await this.get(id)
     const source = t.legacy?.artifacts?.sourcePdf ?? (t.input.type === 'pdf' ? t.path : null)
     if (!source || !await exists(source)) throw new Error('未找到该任务对应的原 PDF 文件')
+    const opener = process.platform === 'darwin'
+      ? ['open', [source]]
+      : process.platform === 'win32'
+        ? ['cmd', ['/c', 'start', '', source]]
+        : ['xdg-open', [source]]
     return new Promise((resolve, reject) => {
-      execFile('open', [source], err => {
+      execFile(opener[0], opener[1], err => {
         if (err) reject(new Error('调用系统预览失败: ' + err.message))
         else resolve({ ok: true, path: source })
       })
@@ -647,6 +695,7 @@ export class TaskManager {
           if (currentStage === 'normalize' && !t.profile?.confirmed) {
             await this.autoConfirmProfileAndScope(t)
           }
+          t.stage = currentStage
           if (currentStage === 'prepare' && ['book', 'collection'].includes(t.kind) && !t.structureConfirmed && !t.observationConfirmed) {
             await this.autoConfirmChapterStructure(t)
           }
@@ -701,6 +750,9 @@ export class TaskManager {
             t.stages[currentStage] = { state: 'done', at: new Date().toISOString() }
           }
           await this.save(t)
+          if (t.zotero?.itemKey && ['assemble', 'translationCheck', 'publish'].includes(currentStage)) {
+            void this.syncTaskToZotero(t.id, { silent: true })
+          }
 
           if (active.cancel) {
             t.state = 'paused'
@@ -713,6 +765,9 @@ export class TaskManager {
             assertPhaseApproved(t, 'publish')
             t.publication = await commitPublication(this, t, true)
             await this.save(t)
+            if (t.zotero?.itemKey) {
+              void this.syncTaskToZotero(t.id, { silent: true })
+            }
           }
         }
 

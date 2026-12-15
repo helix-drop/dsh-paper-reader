@@ -370,3 +370,139 @@ test('ensureTextLayerReference passes --force and --raw-only, copies curated str
     await f.close()
   }
 })
+
+test('autoConfirmChapterStructure rejects empty candidates for books instead of writing a 1-chapter fallback', async () => {
+  const f = await setup()
+  try {
+    f.manager.py = async (_t, script, args = []) => {
+      if (script === 'document_pipeline.py' && args[0] === 'structure') {
+        return JSON.stringify({ total_pages: 372, has_toc: false, candidates: [], source_page_map: [] })
+      }
+      return '{}'
+    }
+    const docDir = f.manager.docDir(f.task)
+    await fs.mkdir(docDir, { recursive: true })
+    await fs.writeFile(path.join(docDir, 'source.pdf'), 'norm pdf')
+    await fs.writeFile(path.join(docDir, 'document_profile.json'), '{}')
+    f.task.scope = { pages: 372 }
+
+    await assert.rejects(
+      f.manager.autoConfirmChapterStructure(f.task),
+      /书籍无法自动提取目录/,
+    )
+    assert.equal(f.task.structureConfirmed, undefined)
+  } finally {
+    await f.close()
+  }
+})
+
+test('resolveEndnotes previews and applies note_pages before transcribe, and migrateEndnotes archives Notes delivery', async () => {
+  const f = await setup()
+  try {
+    const docDir = f.manager.docDir(f.task)
+    const aiDir = f.manager.aiDir(f.task)
+    await fs.mkdir(aiDir, { recursive: true })
+    await fs.writeFile(path.join(docDir, 'source.pdf'), 'norm pdf')
+    await fs.writeFile(path.join(aiDir, 'chapters.json'), JSON.stringify([
+      { id: '001', title: 'Introduction', start_page: 1, end_page: 10, note_pages: null },
+      { id: '002', title: 'Notes', start_page: 11, end_page: 12, note_pages: null },
+    ]))
+    await fs.writeFile(path.join(aiDir, 'toc.json'), JSON.stringify([
+      { title: 'Introduction', printed_start: 1, target_pdf_page: 1, offset: 0, role_hint: 'chapter' },
+      { title: 'Notes', printed_start: 11, target_pdf_page: 11, offset: 0, role_hint: 'back_matter' },
+    ]))
+
+    const calls = []
+    f.manager.command = async (_t, _cmd, args) => {
+      calls.push(args)
+      if (String(args[0]).endsWith('resolve_endnotes.py')) {
+        return JSON.stringify([
+          { id: '001', title: 'Introduction', start_page: 1, end_page: 10, note_pages: [11, 12] },
+          { id: '002', title: 'Notes', start_page: 11, end_page: 12, note_pages: null, role_hint: 'notes' },
+        ])
+      }
+      if (String(args[0]).endsWith('migrate_book_endnotes.py')) {
+        return JSON.stringify({ migrated: { '001': { adopted: 5, note_pages: [11, 12] } }, archived_notes_chapter: '002' })
+      }
+      return '{}'
+    }
+
+    // Dry-run resolveEndnotes leaves chapters.json untouched
+    const preview = await f.manager.resolveEndnotes(f.task.id, { apply: false })
+    assert.equal(preview.applied, false)
+    assert.deepEqual(preview.chapters, [{ id: '001', title: 'Introduction', start_page: 1, end_page: 10, note_pages: [11, 12] }])
+    assert.equal(JSON.parse(await fs.readFile(path.join(aiDir, 'chapters.json'), 'utf8')).length, 2)
+
+    // Apply writes note_pages, strips Notes from chapters.json, updates toc role_hint -> endnotes
+    const applied = await f.manager.resolveEndnotes(f.task.id, { apply: true })
+    assert.equal(applied.applied, true)
+    const savedCh = JSON.parse(await fs.readFile(path.join(aiDir, 'chapters.json'), 'utf8'))
+    assert.deepEqual(savedCh, [{ id: '001', title: 'Introduction', start_page: 1, end_page: 10, note_pages: [11, 12] }])
+    const savedToc = JSON.parse(await fs.readFile(path.join(aiDir, 'toc.json'), 'utf8'))
+    assert.equal(savedToc[1].role_hint, 'endnotes')
+
+    // Once transcribe has started, apply=true is refused and directs to migrate_endnotes
+    const cur = await f.manager.get(f.task.id)
+    cur.stages.transcribe = { state: 'blocked' }
+    cur.transcriptionDeliveries = { '001': { quality: 'pending' }, '002': { quality: 'pending' } }
+    await f.manager.save(cur)
+    await assert.rejects(
+      f.manager.resolveEndnotes(f.task.id, { apply: true }),
+      /migrate_endnotes/,
+    )
+
+    // migrateEndnotes invokes migrate_book_endnotes.py and cleans archived Notes chapter from transcriptionDeliveries
+    const mig = await f.manager.migrateEndnotes(f.task.id, { notesChapterId: '002' })
+    assert.equal(mig.ok, true)
+    assert.equal(mig.archived_notes_chapter, '002')
+    const afterMig = await f.manager.get(f.task.id)
+    assert.equal('002' in (afterMig.transcriptionDeliveries ?? {}), false)
+  } finally {
+    await f.close()
+  }
+})
+
+test('autoConfirmChapterStructure failure during prepare chain marks prepare blocked, not images', async () => {
+  const f = await setup()
+  try {
+    f.manager.py = async (_t, script, args = []) => {
+      if (script === 'document_pipeline.py' && args[0] === 'structure') {
+        return JSON.stringify({ total_pages: 313, has_toc: false, candidates: [], source_page_map: [] })
+      }
+      return '{}'
+    }
+    const docDir = f.manager.docDir(f.task)
+    await fs.mkdir(docDir, { recursive: true })
+    await fs.writeFile(path.join(docDir, 'source.pdf'), 'norm pdf')
+    await fs.writeFile(path.join(docDir, 'document_profile.json'), '{}')
+
+    f.task.inspection = { fingerprint: f.task.input.fingerprint, verdict: 'IMAGE_WITH_TEXT', pages: 313 }
+    f.task.profile = {
+      document_type: 'book',
+      language: 'en',
+      book_type: 'endnote_only',
+      note_numbering: 'per_chapter',
+      note_location: 'book_end_notes',
+      layout: 'single',
+      start_page: 1,
+      end_page: 313,
+      confirmed: true,
+      source_fingerprint: f.task.input.fingerprint,
+    }
+    f.task.scope = { pages: 313, fingerprint: hash('norm pdf'), profileFingerprint: hash('{}') }
+    f.task.stages = { inspect: { state: 'done' }, normalize: { state: 'done' } }
+    await f.manager.save(f.task)
+
+    f.manager.perform = async () => {}
+    await f.manager.start(f.task.id, 'transcription')
+    await f.manager.active.get(f.task.id)?.promise
+
+    const saved = await f.manager.get(f.task.id)
+    assert.equal(saved.state, 'blocked')
+    assert.equal(saved.stage, 'prepare')
+    assert.equal(saved.stages.images?.state, 'done')
+    assert.equal(saved.stages.prepare?.state, 'blocked')
+  } finally {
+    await f.close()
+  }
+})

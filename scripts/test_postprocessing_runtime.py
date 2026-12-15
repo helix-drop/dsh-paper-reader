@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from contextlib import ExitStack
 
-RUNTIME = Path('/Users/hao/Library/Application Support/DSH/PaperReader/.kimi-code/skills/fnm-ai-convert/scripts')
+RUNTIME = Path(__file__).resolve().parents[1] / 'pipeline-runtime/.kimi-code/skills/fnm-ai-convert/scripts'
 sys.path.insert(0, str(RUNTIME))
 import assemble_chapter as chapter
 import assemble_book as book
@@ -576,5 +576,103 @@ class PostprocessingTests(unittest.TestCase):
             )
             bounded.merge_attempt(root, cand, '005', 66)
             self.assertEqual((root / 'ai_convert/edits/notes/chapter_005.json').read_text(encoding='utf-8'), newer_notes)
+
+    def test_underscore_front_matter_title_allows_paratext_and_ocr_fallback_retains_issue_receipt(self):
+        import fitz
+        import gate_check as gc
+        import page_json_schema as schema
+        import verify_page_json as verifier
+        import worker_call as worker
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'book'
+            def write(rel, data):
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+            write('ai_convert/chapters.json', [
+                {'id': '001', 'title': 'Front Matter', 'start_page': 1, 'end_page': 1},
+                {'id': '002', 'title': 'Copyright_page', 'start_page': 2, 'end_page': 3},
+                {'id': '003', 'title': 'Introduction', 'start_page': 4, 'end_page': 5},
+            ])
+            write('ai_convert/toc.json', [
+                {'title': 'Front Matter', 'target_pdf_page': 1, 'role_hint': 'front_matter'},
+                {'title': 'Copyright_page', 'target_pdf_page': 2, 'role_hint': 'chapter'},
+                {'title': 'Introduction', 'target_pdf_page': 4, 'role_hint': 'chapter'},
+            ])
+            write('ai_convert/book_analysis.json', {
+                'title': 'Sample', 'document_type': 'book', 'language': 'en',
+                'book_type': 'no_notes', 'note_location': 'none',
+            })
+            p2 = {
+                'schema_version': 2, 'book_page': 2, 'chapter_id': '002', 'mode': 'vision',
+                'reason_fallback': None, 'regions': ['paratext'], 'paragraphs': [],
+                'metadata': {'header_removed': None, 'issues': ['paratext_omitted: publisher blurb']},
+            }
+            p3 = {
+                'schema_version': 2, 'book_page': 3, 'chapter_id': '002', 'mode': 'vision',
+                'reason_fallback': None, 'regions': ['paratext'], 'paragraphs': [],
+                'metadata': {'header_removed': None, 'issues': ['paratext_omitted: copyright page']},
+            }
+            for pg in (p2, p3):
+                schema.normalize_body_page(pg)
+                write(f"ai_convert/edits/body/page_{pg['book_page']:03d}.json", pg)
+            write('ai_convert/edits/notes/chapter_002.json', {'schema_version': 2, 'chapter_id': '002', 'definitions': []})
+            ok, errs = verifier.verify_body_page(str(root / 'ai_convert/edits/body/page_002.json'), '002', book_dir=str(root))
+            self.assertTrue(ok, errs)
+            self.assertEqual(worker._audit_body_page(p2, {}, {'id': '002', 'start_page': 2, 'end_page': 3}, str(root), False, 'none'), [])
+            ch_errs, failed = verifier.verify_chapter(str(root), '002')
+            self.assertEqual(failed, 0, ch_errs)
+            self.assertEqual([e for e in ch_errs if 'BLOCKED' in e], [], ch_errs)
+
+            # OCR fallback writes immutable baseline snapshot so gap_waived preserves receipt,
+            # skips CID/PUA garbage PDF text layers, and keeps top-22% short blocks intact.
+            pdf_path = root / 'source.pdf'
+            doc = fitz.open()
+            pg1 = doc.new_page(width=432, height=646)
+            pg1.insert_text((72, 70), 'First series entry', fontsize=10)
+            pg1.insert_text((72, 90), 'Second series entry', fontsize=10)
+            doc.new_page(width=432, height=646)
+            doc.save(str(pdf_path))
+            doc.close()
+
+            folder = Path(tmp) / 'delivery'
+            (folder / 'ocr-backup/pages').mkdir(parents=True)
+            (folder / 'ocr-backup/pages/page_001.json').write_text(json.dumps({'selected_text': ''}), encoding='utf-8')
+            (folder / 'ocr-backup/pages/page_002.json').write_text(json.dumps({'selected_text': ''}), encoding='utf-8')
+
+            rebuilt1 = bounded.backfill_page_from_ocr(root, '001', 1, 'all_vision_attempts_failed', folder)
+            self.assertIsNotNone(rebuilt1)
+            combined = ' '.join(p['text'] for p in rebuilt1['paragraphs'])
+            self.assertIn('First series entry', combined)
+            self.assertIn('Second series entry', combined)
+            body1_path = root / 'ai_convert/edits/body/page_001.json'
+            body1 = json.loads(body1_path.read_text(encoding='utf-8'))
+            body1['metadata']['issues'].append('gap_waived: verified boundary')
+            body1_path.write_text(json.dumps(body1, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            self.assertTrue(bounded.authorized_fallback_page(root, 1))
+            self.assertEqual(gc.check_body_provenance(str(root), [{'id': '001', 'start_page': 1, 'end_page': 1}]), [])
+
+            class _FakeRect:
+                width = 432
+                height = 646
+
+            class _FakePage:
+                rect = _FakeRect()
+                def get_text(self, mode):
+                    return [(72, 120, 300, 135, 'Garbled \uf76e\uf769\uf763\uf76f\uf76c\uf761\uf769 text\n', 0, 0)]
+
+            class _FakeDoc:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+                def __len__(self):
+                    return 2
+                def __getitem__(self, idx):
+                    return _FakePage()
+
+            with patch('pymupdf.open', return_value=_FakeDoc()):
+                rebuilt2 = bounded.backfill_page_from_ocr(root, '001', 2, 'all_vision_attempts_failed', folder)
+            self.assertIsNone(rebuilt2)
 
 if __name__ == '__main__':unittest.main()

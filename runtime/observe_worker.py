@@ -20,12 +20,16 @@ def emit(event, **data):
         sys.stdout.flush()
 
 
-def observed(config, prompt, images):
+def observed(config, prompt, images, *args, pdf_paths=None, **kwargs):
     identity = str(uuid.uuid4())
     model = str(config.get('model', 'unknown'))
-    emit('request_started', requestId=identity, model=model, images=[Path(p).name for p in images], prompt=str(prompt)[:4000])
+    started_extra = {'files': [Path(p).name for p in pdf_paths]} if pdf_paths else {}
+    emit('request_started', requestId=identity, model=model, images=[Path(p).name for p in (images or [])], **started_extra, prompt=str(prompt)[:4000])
     try:
-        result = original(config, prompt, images)
+        if pdf_paths is not None:
+            result = original(config, prompt, images, *args, pdf_paths=pdf_paths, **kwargs)
+        else:
+            result = original(config, prompt, images, *args, **kwargs)
     except Exception as error:
         emit('request_failed', requestId=identity, model=model, errorType=type(error).__name__, errorCode=getattr(error, 'code', None), errorMessage=getattr(error, 'safe_message', None))
         raise

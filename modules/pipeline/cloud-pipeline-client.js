@@ -436,7 +436,11 @@ export async function pullCloudTaskResult(manager, taskId, { switchToLocal = fal
       : switchToLocal
         ? '已拉回本地并切换为「本地 DSH」模式，可直接点击下一步启动本地 agy 审校与发布'
         : '已从云端拉回当前阶段产物到本地工作区'
-    return manager.save(t)
+    const saved = await manager.save(t)
+    if (saved?.zotero?.itemKey) {
+      void manager.syncTaskToZotero?.(saved.id, { silent: true })
+    }
+    return saved
   })
 }
 

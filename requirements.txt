@@ -1,0 +1,5 @@
+# Python dependencies for DSH Paper Reader PDF inspection, rendering, and transcription pipeline
+pymupdf>=1.24.0
+pypdfium2>=4.30.0
+pillow>=10.0.0
+requests>=2.31.0

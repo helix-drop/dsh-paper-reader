@@ -2,8 +2,9 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { defaultPipelineWorkspace } from '../shared/workspace.js'
 const plugin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const root = path.resolve(process.argv[2] ?? '/Users/hao/K-PdfToMd')
+const root = path.resolve(process.argv[2] ?? defaultPipelineWorkspace())
 const dirs = async p => fs.readdir(p, {withFileTypes:true}).catch(() => [])
 await fs.access(path.join(root,'.pipeline/tasks'))
 const counts = {}, refs = new Map(), tasks = [], broken = []

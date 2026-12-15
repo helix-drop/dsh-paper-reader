@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-RUNTIME = Path('/Users/hao/Library/Application Support/DSH/PaperReader/.kimi-code/skills/fnm-ai-convert/scripts')
+RUNTIME = Path(__file__).resolve().parents[1] / 'pipeline-runtime/.kimi-code/skills/fnm-ai-convert/scripts'
 sys.path.insert(0, str(RUNTIME))
 import bounded_chapter as bounded
 import mechanical_repairs as repairs
@@ -724,6 +724,583 @@ class EndnoteRecoveryTests(unittest.TestCase):
             self.assertEqual(gc.accepted_hashes(book)[1]['019'], hashlib.sha256(npath.read_bytes()).hexdigest())
             report = me.review_chapter(book, '019', persist=False)
             self.assertEqual(report['status'], 'clear', report['conflicts'])
+
+    def test_attempt_provenance_and_concurrent_round2_note_merge(self):
+        import bounded_chapter as bc
+        import gate_check as gc
+        import provenance_bytes as pb
+
+        with tempfile.TemporaryDirectory() as tmp:
+            delivery = Path(tmp) / 'chapter_001'
+            book = delivery / 'selected/book'
+            att1_p7 = delivery / 'attempts/page_007_round_1/book'
+            att1_p8 = delivery / 'attempts/page_008_round_1/book'
+            att2_p7 = delivery / 'attempts/page_007_round_2/book'
+            att2_p8 = delivery / 'attempts/page_008_round_2/book'
+            att2_p13 = delivery / 'attempts/page_013_round_2/book'
+            for root in (book, att1_p7, att1_p8, att2_p7, att2_p8, att2_p13):
+                (root / 'ai_convert/edits/body').mkdir(parents=True)
+                (root / 'ai_convert/edits/notes').mkdir(parents=True)
+
+            # Seed Round 1 merged notes on selected/book and att2_p13
+            d7 = {'anchor': '[^1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Note seven.', 'source_page': 7, 'anchor_page': None}
+            d8 = {'anchor': '[^2]', 'kind': 'endnote_num', 'displayed_number': '2', 'text': 'Note eight’s old.', 'source_page': 8, 'anchor_page': None}
+            n7_r1 = json.dumps({'schema_version': 2, 'chapter_id': '001', 'definitions': [d7]}, ensure_ascii=False, indent=2) + '\n'
+            n8_r1 = json.dumps({'schema_version': 2, 'chapter_id': '001', 'definitions': [d8]}, ensure_ascii=False, indent=2) + '\n'
+            h7_r1 = hashlib.sha256(n7_r1.encode()).hexdigest()
+            h8_r1 = hashlib.sha256(n8_r1.encode()).hexdigest()
+            (att1_p7 / 'ai_convert/edits/notes/chapter_001.json').write_text(n7_r1, encoding='utf-8')
+            (att1_p8 / 'ai_convert/edits/notes/chapter_001.json').write_text(n8_r1, encoding='utf-8')
+
+            merged_r1 = json.dumps({'schema_version': 2, 'chapter_id': '001', 'definitions': [d7, d8]}, ensure_ascii=False, indent=2) + '\n'
+            h_merged_r1 = hashlib.sha256(merged_r1.encode()).hexdigest()
+            merge_row = {
+                'task': 'merged_notes_attempts', 'input_policy': 'merged_notes_attempts_v1', 'status': 'repaired',
+                'chapter': '001', 'notes_before_json': n8_r1, 'notes_after_json': merged_r1,
+                'notes_sha256': h_merged_r1, 'sources': [{'sha256': h7_r1}, {'sha256': h8_r1}],
+            }
+            audit_r1 = ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in (
+                {'task': 'body', 'status': 'ok', 'chapter': '001', 'pages': [7], 'notes_sha256': h7_r1},
+                {'task': 'body', 'status': 'ok', 'chapter': '001', 'pages': [8], 'notes_sha256': h8_r1},
+                merge_row,
+            ))
+
+            # 1. provenance_bytes resolves sibling attempt snapshots from inside attempts/*/book
+            (att2_p13 / 'ai_convert/edits/notes/chapter_001.json').write_text(merged_r1, encoding='utf-8')
+            (att2_p13 / 'ai_convert/worker_audit.jsonl').write_text(audit_r1, encoding='utf-8')
+            self.assertEqual(pb.text_for_sha(att2_p13, 'chapter_001.json', h7_r1, notes=True, audit_keys=('notes_before_json', 'notes_after_json')), n7_r1)
+            self.assertEqual(gc.accepted_hashes(att2_p13)[1]['001'], h_merged_r1)
+
+            # 2. Concurrent Round 2: page 8 updates [^2], page 7 updates [^1]; merge_attempt preserves both
+            (book / 'ai_convert/edits/notes/chapter_001.json').write_text(merged_r1, encoding='utf-8')
+            (book / 'ai_convert/worker_audit.jsonl').write_text(audit_r1, encoding='utf-8')
+            b13 = json.dumps({'book_page': 13, 'paragraphs': [{'pid': 'p013_1', 'kind': 'body', 'text': 'Same.'}]}, indent=2) + '\n'
+            (book / 'ai_convert/edits/body/page_013.json').write_text(b13, encoding='utf-8')
+            (att2_p13 / 'ai_convert/edits/body/page_013.json').write_text(b13, encoding='utf-8')
+
+            d8_new = dict(d8, text="Note eight's new.")
+            d7_new = dict(d7, text='Note seven fixed.')
+            n8_r2 = json.dumps({'schema_version': 2, 'chapter_id': '001', 'definitions': [d7, d8_new]}, ensure_ascii=False, indent=2) + '\n'
+            n7_r2 = json.dumps({'schema_version': 2, 'chapter_id': '001', 'definitions': [d7_new, d8]}, ensure_ascii=False, indent=2) + '\n'
+            h8_r2 = hashlib.sha256(n8_r2.encode()).hexdigest()
+            h7_r2 = hashlib.sha256(n7_r2.encode()).hexdigest()
+            (att2_p8 / 'ai_convert/edits/notes/chapter_001.json').write_text(n8_r2, encoding='utf-8')
+            (att2_p7 / 'ai_convert/edits/notes/chapter_001.json').write_text(n7_r2, encoding='utf-8')
+            (att2_p8 / 'ai_convert/worker_audit.jsonl').write_text(
+                audit_r1 + json.dumps({'task': 'body', 'status': 'ok', 'chapter': '001', 'pages': [8], 'notes_sha256': h8_r2}, ensure_ascii=False) + '\n',
+                encoding='utf-8',
+            )
+            (att2_p7 / 'ai_convert/worker_audit.jsonl').write_text(
+                audit_r1 + json.dumps({'task': 'body', 'status': 'ok', 'chapter': '001', 'pages': [7], 'notes_sha256': h7_r2}, ensure_ascii=False) + '\n',
+                encoding='utf-8',
+            )
+            bc.merge_attempt(book, att2_p8, '001', 8)
+            bc.merge_attempt(book, att2_p7, '001', 7)
+
+            final_notes_path = book / 'ai_convert/edits/notes/chapter_001.json'
+            final_defs = {d['anchor']: d['text'] for d in json.loads(final_notes_path.read_text(encoding='utf-8'))['definitions']}
+            self.assertEqual(final_defs['[^1]'], 'Note seven fixed.')
+            self.assertEqual(final_defs['[^2]'], "Note eight's new.")
+            self.assertEqual(gc.accepted_hashes(book)[1]['001'], hashlib.sha256(final_notes_path.read_bytes()).hexdigest())
+
+            # 3. No-op attempt on page 13 stays no_content_change even though book notes moved forward
+            selected, reason = bc.select_attempt(book, att2_p13, '001', 'body', 13, [], [], initial_notes_sha=h_merged_r1)
+            self.assertFalse(selected)
+            self.assertEqual(reason, 'no_content_change')
+
+    def test_resolve_endnotes_part_grouped_notes_to_pages_and_ocr_parte(self):
+        import importlib.util
+        import fitz
+
+        re_path = Path(__file__).resolve().parents[1] / 'runtime' / 'resolve_endnotes.py'
+        re_spec = importlib.util.spec_from_file_location('resolve_endnotes_mod', re_path)
+        re_mod = importlib.util.module_from_spec(re_spec)
+        re_spec.loader.exec_module(re_mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path = Path(tmp) / 'source.pdf'
+            doc = fitz.open()
+            for _ in range(21):
+                doc.new_page(width=500, height=750)
+            # Body pages 5..16 carry printed page numbers offset by 4 (p5->1 .. p16->12)
+            for pno in range(5, 17):
+                doc[pno - 1].insert_text((420, 30), str(pno - 4), fontsize=10)
+            # Notes pages 17..21: Part-grouped (Introduction + PARTE Great Britain) with NOTES TO PAGES headers
+            doc[16].insert_text((60, 100), 'Notes', fontsize=16)
+            doc[16].insert_text((60, 140), 'Introduction', fontsize=13)
+            doc[16].insert_text((60, 170), '1 Note one.', fontsize=10)
+            doc[17].insert_text((60, 28), 'NOTES TO PAGES 1-4', fontsize=10)
+            doc[17].insert_text((60, 80), '2 Note two.', fontsize=10)
+            doc[18].insert_text((60, 28), 'NOTES TO PAGES 5-7', fontsize=10)
+            doc[18].insert_text((60, 60), 'continuation of intro note 2.', fontsize=10)
+            doc[18].insert_text((60, 110), 'PARTE Great Britain', fontsize=13)
+            doc[18].insert_text((60, 140), '1 Part I note.', fontsize=10)
+            doc[19].insert_text((60, 28), 'NOTES TO PAGE 8', fontsize=10)
+            doc[19].insert_text((60, 80), '20 Ch1 end note.', fontsize=10)
+            doc[20].insert_text((60, 28), 'NOTES TO PAGES 9-12', fontsize=10)
+            doc[20].insert_text((60, 80), '21 Ch2 note.', fontsize=10)
+            doc.save(str(pdf_path))
+            doc.close()
+
+            chapters = [
+                {'id': '001', 'title': 'Front Matter', 'start_page': 1, 'end_page': 4, 'note_pages': None},
+                {'id': '002', 'title': 'Introduction', 'start_page': 5, 'end_page': 8, 'note_pages': None},
+                {'id': '003', 'title': '1 First Chapter', 'start_page': 9, 'end_page': 12, 'note_pages': None},
+                {'id': '004', 'title': '2 Second Chapter', 'start_page': 13, 'end_page': 16, 'note_pages': None},
+                {'id': '005', 'title': 'Notes', 'start_page': 17, 'end_page': 21, 'note_pages': None},
+            ]
+            resolved = re_mod.resolve_endnotes(str(pdf_path), chapters)
+            by_id = {c['id']: c.get('note_pages') for c in resolved}
+            self.assertIsNone(by_id['001'])
+            self.assertEqual(by_id['002'], [17, 19])
+            self.assertEqual(by_id['003'], [19, 20])
+            self.assertEqual(by_id['004'], [21, 21])
+            self.assertEqual(resolved[4].get('role_hint'), 'notes')
+
+    def test_gate_phase2_blocks_book_end_notes_missing_note_pages_or_standalone_notes(self):
+        import gate_check as gc
+        import fitz
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp)
+            ai = book / 'ai_convert'
+            (ai / 'page_images').mkdir(parents=True)
+            (ai / 'ocr-policy.json').write_text(json.dumps({'mode': 'on-demand-regions'}), encoding='utf-8')
+            doc = fitz.open()
+            for pno in range(1, 7):
+                doc.new_page(width=200, height=300)
+                (ai / 'page_images' / f'page_{pno:03d}.png').write_bytes(b'png')
+            doc.save(str(book / 'source.pdf'))
+            doc.close()
+            (ai / 'book_analysis.json').write_text(json.dumps({
+                'book_type': 'endnote_only',
+                'note_location': 'book_end_notes',
+                'note_numbering': 'per_chapter',
+                'language': 'en',
+            }), encoding='utf-8')
+            (ai / 'toc.json').write_text(json.dumps([
+                {'title': 'Chapter 1', 'printed_start': 1, 'target_pdf_page': 1, 'offset': 0, 'role_hint': 'chapter'},
+                {'title': 'Notes', 'printed_start': 5, 'target_pdf_page': 5, 'offset': 0, 'role_hint': 'endnotes'},
+            ]), encoding='utf-8')
+            (ai / 'chapters.json').write_text(json.dumps([
+                {'id': '001', 'title': 'Chapter 1', 'start_page': 1, 'end_page': 4, 'note_pages': None},
+                {'id': '002', 'title': 'Notes', 'start_page': 5, 'end_page': 6, 'note_pages': None},
+            ]), encoding='utf-8')
+
+            errs = gc.gate_phase2(str(book))
+            self.assertTrue(any('不能将尾注区' in e and e.startswith('BLOCKED:') for e in errs), errs)
+            self.assertTrue(any('均未设置 note_pages' in e and e.startswith('BLOCKED:') for e in errs), errs)
+
+            (ai / 'chapters.json').write_text(json.dumps([
+                {'id': '001', 'title': 'Chapter 1', 'start_page': 1, 'end_page': 4, 'note_pages': [5, 6]},
+            ]), encoding='utf-8')
+            errs_ok = gc.gate_phase2(str(book))
+            self.assertFalse(any(e.startswith('BLOCKED:') for e in errs_ok), errs_ok)
+
+    def test_build_notes_prompt_includes_shared_boundary_instructions(self):
+        import worker_call as wc
+
+        prompt = wc.build_notes_prompt(
+            [312, 313, 314],
+            '003',
+            '[^N]',
+            chapter_title='1 The Sequestration of Irrationality',
+            chapter_info={'start_page': 27, 'end_page': 41, 'note_pages': [312, 314]},
+            prev_title='Introduction',
+            next_title='2 Industrial Revolution',
+        )
+        self.assertIn('【起始边界提示】', prompt)
+        self.assertIn('【结束边界提示】', prompt)
+        self.assertIn('Introduction', prompt)
+        self.assertIn('2 Industrial Revolution', prompt)
+
+    def test_migrate_book_endnotes_preserves_provenance_and_initial_adoption(self):
+        import importlib.util
+        import fitz
+        import gate_check as gc
+
+        mbe_path = Path(__file__).resolve().parents[1] / 'runtime' / 'migrate_book_endnotes.py'
+        spec = importlib.util.spec_from_file_location('migrate_book_endnotes_mod', mbe_path)
+        mbe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mbe)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            doc_dir = Path(tmp) / 'document'
+            ai = doc_dir / 'ai_convert'
+            (ai / 'page_images').mkdir(parents=True)
+            (ai / 'ocr-policy.json').write_text(json.dumps({'mode': 'on-demand-regions'}), encoding='utf-8')
+            pdf_doc = fitz.open()
+            for pno in range(1, 7):
+                pdf_doc.new_page(width=400, height=600)
+                if pno <= 4:
+                    pdf_doc[pno - 1].insert_text((350, 25), str(pno), fontsize=10)
+                (ai / 'page_images' / f'page_{pno:03d}.png').write_bytes(b'png')
+            pdf_doc[4].insert_text((50, 25), 'NOTES TO PAGES 1-2', fontsize=10)
+            pdf_doc[4].insert_text((50, 80), 'Introduction', fontsize=12)
+            pdf_doc[5].insert_text((50, 25), 'NOTES TO PAGES 3-4', fontsize=10)
+            pdf_doc[5].insert_text((50, 80), 'PART I: Britain', fontsize=12)
+            pdf_doc.save(str(doc_dir / 'source.pdf'))
+            pdf_doc.close()
+
+            (ai / 'book_analysis.json').write_text(json.dumps({
+                'book_type': 'endnote_only', 'note_location': 'book_end_notes',
+                'note_numbering': 'per_chapter', 'language': 'en',
+            }), encoding='utf-8')
+            (ai / 'toc.json').write_text(json.dumps([
+                {'title': 'Introduction', 'printed_start': 1, 'target_pdf_page': 1, 'offset': 0, 'role_hint': 'chapter'},
+                {'title': '1 Chapter One', 'printed_start': 3, 'target_pdf_page': 3, 'offset': 0, 'role_hint': 'chapter'},
+                {'title': 'Notes', 'printed_start': 5, 'target_pdf_page': 5, 'offset': 0, 'role_hint': 'back_matter'},
+            ]), encoding='utf-8')
+            chapters = [
+                {'id': '001', 'title': 'Introduction', 'start_page': 1, 'end_page': 2, 'note_pages': None},
+                {'id': '002', 'title': '1 Chapter One', 'start_page': 3, 'end_page': 4, 'note_pages': None},
+                {'id': '003', 'title': 'Notes', 'start_page': 5, 'end_page': 6, 'note_pages': None},
+            ]
+            (ai / 'chapters.json').write_text(json.dumps(chapters), encoding='utf-8')
+
+            def seed_delivery(cid, page_objs):
+                deliv = ai / 'delivery' / f'chapter_{cid}'
+                book = deliv / 'selected/book'
+                (book / 'ai_convert/edits/body').mkdir(parents=True)
+                (book / 'ai_convert/page_images').mkdir(parents=True)
+                (book / 'ai_convert/chapters.json').write_text(json.dumps(chapters), encoding='utf-8')
+                (book / 'ai_convert/book_analysis.json').write_text((ai / 'book_analysis.json').read_text(), encoding='utf-8')
+                audit_lines = []
+                for pno, obj in page_objs.items():
+                    (book / f'ai_convert/page_images/page_{pno:03d}.png').write_bytes(b'png')
+                    raw = json.dumps(obj, ensure_ascii=False, indent=2) + '\n'
+                    (book / f'ai_convert/edits/body/page_{pno:03d}.json').write_text(raw, encoding='utf-8')
+                    audit_lines.append(json.dumps({
+                        'task': 'body', 'status': 'ok', 'chapter': cid, 'pages': [pno],
+                        'input_policy': 'image_first_no_ocr_v1',
+                        'body_hashes': {f'page_{pno:03d}.json': hashlib.sha256(raw.encode()).hexdigest()},
+                    }, ensure_ascii=False))
+                (book / 'ai_convert/worker_audit.jsonl').write_text('\n'.join(audit_lines) + '\n', encoding='utf-8')
+                (deliv / 'state.json').write_text(json.dumps({
+                    'source': str(doc_dir), 'chapter': cid, 'book': str(book), 'finished': True,
+                    'source_hashes': {'ai_convert/chapters.json': hashlib.sha256((ai / 'chapters.json').read_bytes()).hexdigest()},
+                }), encoding='utf-8')
+
+            seed_delivery('001', {
+                1: {'schema_version': 2, 'book_page': 1, 'chapter_id': '001', 'mode': 'vision', 'regions': ['body'],
+                    'paragraphs': [{'pid': 'p001_1', 'kind': 'body', 'text': 'Intro[^1].', 'markers': [{'anchor': '[^1]', 'kind': 'endnote_num', 'raw_glyph': '¹'}], 'continues_from_prev': False, 'continues_to_next': False}],
+                    'notes_definitions': [], 'metadata': {'issues': []}},
+                2: {'schema_version': 2, 'book_page': 2, 'chapter_id': '001', 'mode': 'vision', 'regions': ['body'],
+                    'paragraphs': [{'pid': 'p002_1', 'kind': 'body', 'text': 'End.', 'markers': [], 'continues_from_prev': False, 'continues_to_next': False}],
+                    'notes_definitions': [], 'metadata': {'issues': []}},
+            })
+            seed_delivery('002', {
+                3: {'schema_version': 2, 'book_page': 3, 'chapter_id': '002', 'mode': 'vision', 'regions': ['body'],
+                    'paragraphs': [{'pid': 'p003_1', 'kind': 'body', 'text': 'Ch1[^1].', 'markers': [{'anchor': '[^1]', 'kind': 'endnote_num', 'raw_glyph': '¹'}], 'continues_from_prev': False, 'continues_to_next': False}],
+                    'notes_definitions': [], 'metadata': {'issues': []}},
+                4: {'schema_version': 2, 'book_page': 4, 'chapter_id': '002', 'mode': 'vision', 'regions': ['body'],
+                    'paragraphs': [{'pid': 'p004_1', 'kind': 'body', 'text': 'Fin.', 'markers': [], 'continues_from_prev': False, 'continues_to_next': False}],
+                    'notes_definitions': [], 'metadata': {'issues': []}},
+            })
+            seed_delivery('003', {
+                5: {'schema_version': 2, 'book_page': 5, 'chapter_id': '003', 'mode': 'vision', 'regions': ['endnotes'],
+                    'paragraphs': [], 'notes_definitions': [{'anchor': '[^1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Intro note.', 'source_page': 5, 'anchor_page': None}],
+                    'metadata': {'issues': []}},
+                6: {'schema_version': 2, 'book_page': 6, 'chapter_id': '003', 'mode': 'vision', 'regions': ['endnotes'],
+                    'paragraphs': [], 'notes_definitions': [{'anchor': '[^1]', 'kind': 'endnote_num', 'displayed_number': '1', 'text': 'Ch1 note.', 'source_page': 6, 'anchor_page': None}],
+                    'metadata': {'issues': []}},
+            })
+
+            res = mbe.migrate(str(RUNTIME), str(doc_dir), notes_chapter_id='003')
+            self.assertEqual(res['archived_notes_chapter'], '003')
+            self.assertEqual(res['migrated']['001']['adopted'], 1)
+            self.assertEqual(res['migrated']['002']['adopted'], 1)
+            for cid, expected_text in (('001', 'Intro note.'), ('002', 'Ch1 note.')):
+                book = ai / 'delivery' / f'chapter_{cid}/selected/book'
+                notes_data = json.loads((book / f'ai_convert/edits/notes/chapter_{cid}.json').read_text(encoding='utf-8'))
+                self.assertEqual(notes_data['definitions'][0]['text'], expected_text)
+                self.assertEqual(gc.check_body_provenance(str(book), json.loads((book / 'ai_convert/chapters.json').read_text()), {cid}), [])
+            self.assertFalse(any(e.startswith('BLOCKED:') for e in gc.gate_phase2(str(doc_dir))))
+
+    def test_auto_join_notes_continuations_and_page_tagged_issues(self):
+        import gate_check as gc
+        import mechanical_repairs as mr
+        import worker_call as wc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            book = Path(tmp)
+            ai = book / 'ai_convert'
+            (ai / 'edits/notes').mkdir(parents=True)
+            (ai / 'edits/body').mkdir(parents=True)
+            (ai / 'page_images').mkdir(parents=True)
+            (ai / 'page_images/page_309.png').write_bytes(b'img309')
+            (ai / 'page_images/page_310.png').write_bytes(b'img310')
+
+            # Page 309 ends mid-sentence on [^13]
+            wc.append_notes(str(book), '002', [
+                {'anchor': '[^13]', 'kind': 'endnote_num', 'displayed_number': '13',
+                 'text': 'Holds the dual position', 'source_page': 309, 'anchor_page': None},
+            ], source_pages=[309])
+            # Page 310 starts with unnumbered continuation (without page prefix)
+            wc.append_notes(str(book), '002', [
+                {'anchor': '[^14]', 'kind': 'endnote_num', 'displayed_number': '14',
+                 'text': 'Next complete note.', 'source_page': 310, 'anchor_page': None},
+            ], source_pages=[310], issues=['unnumbered continuation at top of footnote area: of both sciences.'])
+
+            notes_path = ai / 'edits/notes/chapter_002.json'
+            raw_before = notes_path.read_text(encoding='utf-8')
+            data_before = json.loads(raw_before)
+            self.assertTrue(any(i.startswith('page 310: unnumbered continuation') for i in data_before.get('issues', [])))
+            (ai / 'worker_audit.jsonl').write_text(json.dumps({
+                'task': 'notes', 'status': 'ok', 'chapter': '002', 'pages': [310],
+                'notes_sha256': hashlib.sha256(raw_before.encode('utf-8')).hexdigest(),
+            }) + '\n', encoding='utf-8')
+
+            joined = mr._auto_join_notes_continuations(book, '002')
+            self.assertEqual(joined, 1)
+            data_after = json.loads(notes_path.read_text(encoding='utf-8'))
+            d13 = next(d for d in data_after['definitions'] if d['anchor'] == '[^13]')
+            self.assertEqual(d13['text'], 'Holds the dual position of both sciences.')
+            self.assertEqual(d13['continued_on_page'], 310)
+            self.assertEqual(
+                gc.accepted_hashes(str(book))[1]['002'],
+                hashlib.sha256(notes_path.read_bytes()).hexdigest(),
+            )
+
+    def test_shared_boundary_notes_filter_and_body_before_notes_order(self):
+        import bounded_chapter as bc
+        import worker_call as wc
+
+        # 1. jobs_for puts body before notes
+        jobs = bc.jobs_for({'start_page': 42, 'end_page': 44, 'note_pages': [314, 315]}, {'note_location': 'book_end_notes'})
+        self.assertEqual(jobs, [('body', 42), ('body', 43), ('body', 44), ('notes', 314), ('notes', 315)])
+
+        chapters = [
+            {'id': '002', 'title': 'Introduction', 'start_page': 9, 'end_page': 26, 'note_pages': [309, 312]},
+            {'id': '003', 'title': '1 Sequestration', 'start_page': 27, 'end_page': 41, 'note_pages': [312, 314]},
+            {'id': '004', 'title': '2 Industrial Rev', 'start_page': 42, 'end_page': 71, 'note_pages': [314, 317]},
+            {'id': '005', 'title': '3 Reform', 'start_page': 72, 'end_page': 104, 'note_pages': [317, 321]},
+        ]
+
+        # 2. Leading shared page (p.314 for ch004, body anchors [^36]..[^99]): drops [^35], keeps [^36], [^69]
+        issues = []
+        p314_defs = [
+            {'anchor': '[^35]', 'source_page': 314, 'text': 'Ch3 last.'},
+            {'anchor': '[^36]', 'source_page': 314, 'text': 'Ch4 first.'},
+            {'anchor': '[^69]', 'source_page': 314, 'text': 'Interior note even if body missed 69.'},
+        ]
+        kept = wc._filter_shared_boundary_definitions(
+            p314_defs, [314], chapters[2], chapters, ['[^36]', '[^99]'], issues
+        )
+        self.assertEqual([d['anchor'] for d in kept], ['[^36]', '[^69]'])
+        self.assertTrue(any('[^35]' in i for i in issues))
+
+        # 3. Trailing shared page (p.317 for ch004): drops [^100]..[^101]
+        issues2 = []
+        p317_defs = [
+            {'anchor': '[^98]', 'source_page': 317, 'text': 'Ch4.'},
+            {'anchor': '[^99]', 'source_page': 317, 'text': 'Ch4 last.'},
+            {'anchor': '[^100]', 'source_page': 317, 'text': 'Ch5 first.'},
+        ]
+        kept2 = wc._filter_shared_boundary_definitions(
+            p317_defs, [317], chapters[2], chapters, ['[^36]', '[^99]'], issues2
+        )
+        self.assertEqual([d['anchor'] for d in kept2], ['[^98]', '[^99]'])
+
+        # 4. Trailing shared page with full-page restart at 1 (p.312 for ch002, body [^1]..[^42]): drops Part I [^1]..[^2]
+        issues3 = []
+        p312_defs = [
+            {'anchor': '[^1]', 'source_page': 312, 'text': 'Part I note 1.'},
+            {'anchor': '[^2]', 'source_page': 312, 'text': 'Part I note 2.'},
+        ]
+        kept3 = wc._filter_shared_boundary_definitions(
+            p312_defs, [312], chapters[0], chapters, ['[^1]', '[^42]'], issues3
+        )
+        self.assertEqual(kept3, [])
+
+        # 5. build_notes_prompt includes expected_anchors and continuation_next_page hints
+        prompt = wc.build_notes_prompt(
+            [314], '004', '[^N]', chapter_title='2 Industrial Rev',
+            chapter_info=chapters[2], prev_title='1 Sequestration', next_title='3 Reform',
+            expected_anchors=['[^36]', '[^99]'], continuation_next_page=315,
+        )
+        self.assertIn('【本章正文已识别的尾注编号范围】[^36]–[^99]', prompt)
+        self.assertIn('【跨页续段参考页】', prompt)
+        self.assertIn('PDF 第 315 页', prompt)
+
+    def test_structure_extraction_classifies_underscore_and_front_abbreviations(self):
+        import importlib.util
+        import fitz
+
+        dp_path = RUNTIME.parents[3] / 'document_pipeline.py'
+        spec = importlib.util.spec_from_file_location('document_pipeline_mod', dp_path)
+        dp_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dp_mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            doc_dir = Path(tmp)
+            pdf_path = doc_dir / 'source.pdf'
+            doc = fitz.open()
+            for _ in range(25):
+                doc.new_page(width=432, height=646)
+            doc.set_toc([
+                [1, 'Copyright_page', 2],
+                [1, 'Epigraph', 8],
+                [1, 'Contents', 10],
+                [1, 'Acknowledgements', 12],
+                [1, 'List of Abbreviations of Works by Heidegger', 14],
+                [1, 'Introduction', 18],
+                [1, 'Bibliography', 22],
+                [1, 'Index', 24],
+            ])
+            doc.save(str(pdf_path))
+            doc.close()
+            (doc_dir / 'document_profile.json').write_text(json.dumps({'source_page_map': []}))
+
+            extracted = dp_mod.extract_structure_candidates(doc_dir)['candidates']
+            roles = {c['title']: c['role_hint'] for c in extracted}
+            self.assertEqual(roles['Front Matter'], 'front_matter')
+            self.assertEqual(roles['Copyright_page'], 'front_matter')
+            self.assertEqual(roles['Epigraph'], 'front_matter')
+            self.assertEqual(roles['Contents'], 'front_matter')
+            self.assertEqual(roles['Acknowledgements'], 'front_matter')
+            self.assertEqual(roles['List of Abbreviations of Works by Heidegger'], 'front_matter')
+            self.assertEqual(roles['Introduction'], 'chapter')
+            self.assertEqual(roles['Bibliography'], 'back_matter')
+            self.assertEqual(roles['Index'], 'back_matter')
+
+    def test_printed_toc_fallback_and_ocr_notes_to_pages_fixes(self):
+        import importlib.util
+        import fitz
+
+        dp_path = RUNTIME.parents[3] / 'document_pipeline.py'
+        dp_spec = importlib.util.spec_from_file_location('document_pipeline_mod2', dp_path)
+        dp_mod = importlib.util.module_from_spec(dp_spec)
+        dp_spec.loader.exec_module(dp_mod)
+
+        re_path = Path(__file__).resolve().parents[1] / 'runtime' / 'resolve_endnotes.py'
+        re_spec = importlib.util.spec_from_file_location('resolve_endnotes_mod2', re_path)
+        re_mod = importlib.util.module_from_spec(re_spec)
+        re_spec.loader.exec_module(re_mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            doc_dir = Path(tmp)
+            pdf_path = doc_dir / 'source.pdf'
+            doc = fitz.open()
+            for _ in range(130):
+                doc.new_page(width=432, height=646)
+            # Contents on page 5 with Roman front matter + Arabic body + Acknowledging chapter title
+            doc[4].insert_text((55, 80), 'Contents', fontsize=14)
+            doc[4].insert_text((55, 110), 'Acknowledgments', fontsize=10)
+            doc[4].insert_text((320, 110), 'vii', fontsize=10)
+            doc[4].insert_text((55, 130), 'Introduction: Shared World', fontsize=10)
+            doc[4].insert_text((320, 130), '1', fontsize=10)
+            doc[4].insert_text((55, 150), '1 Acknowledging the Other', fontsize=10)
+            doc[4].insert_text((320, 150), '11', fontsize=10)
+            doc[4].insert_text((55, 170), '2 Authenticity', fontsize=10)
+            doc[4].insert_text((320, 170), '25', fontsize=10)
+            doc[4].insert_text((55, 190), 'Conclusion', fontsize=10)
+            doc[4].insert_text((320, 190), '41', fontsize=10)
+            doc[4].insert_text((55, 210), 'Notes', fontsize=10)
+            doc[4].insert_text((320, 210), '45', fontsize=10)
+            doc[4].insert_text((55, 230), 'Bibliography', fontsize=10)
+            doc[4].insert_text((320, 230), '50', fontsize=10)
+
+            # Front matter roman page vii = pdf page 7 (offset 0)
+            doc[6].insert_text((55, 60), 'Acknowledgments', fontsize=12)
+            doc[7].insert_text((55, 30), 'viii', fontsize=10)
+            # Body starts at PDF page 11 = printed page 1 (offset 10)
+            doc[10].insert_text((55, 60), 'Introduction: Shared World', fontsize=12)
+            doc[20].insert_text((55, 60), '1 Acknowledging the Other', fontsize=12)
+            doc[34].insert_text((55, 60), '2 Authenticity', fontsize=12)
+            doc[50].insert_text((55, 60), 'Conclusion', fontsize=12)
+            for pno in range(12, 55):
+                doc[pno - 1].insert_text((55, 25), str(pno - 10), fontsize=9)
+            # Notes pages 55..60 (printed 45..50): no section headings, only NOTES TO PAGES + OCR quirks
+            doc[54].insert_text((55, 60), 'Notes', fontsize=13)
+            doc[54].insert_text((55, 100), '1. Intro note.', fontsize=10)
+            doc[55].insert_text((55, 24), 'NOTES TO PAGES 6-14', fontsize=9)
+            doc[55].insert_text((55, 100), '2. Ch1 note.', fontsize=10)
+            doc[56].insert_text((55, 24), 'NOTES TO PAGES 15', fontsize=9)
+            doc[56].insert_text((170, 24), '22', fontsize=9)
+            doc[56].insert_text((55, 100), '3. Ch1 later note.', fontsize=10)
+            # Prose word "conclusion" must NOT trigger a section break
+            doc[56].insert_text((55, 150), 'reaches this conclusion because he assumes too much.', fontsize=10)
+            doc[57].insert_text((55, 24), 'NOTES Ta PAGES 25-32', fontsize=9)
+            doc[57].insert_text((55, 100), '4. Ch2 note.', fontsize=10)
+            doc[58].insert_text((55, 24), 'NOTES TO PAGES 33-40', fontsize=9)
+            doc[58].insert_text((55, 100), '5. Ch2 later note.', fontsize=10)
+
+            # Coarse numeric-only bookmarks ("001", "002", "003") should be ignored so printed Contents wins
+            doc.set_toc([[1, '001', 1], [1, '002', 45], [1, '003', 90]])
+            doc.save(str(pdf_path))
+            doc.close()
+            (doc_dir / 'document_profile.json').write_text(json.dumps({'verdict': 'IMAGE_WITH_TEXT', 'source_page_map': []}))
+
+            res = dp_mod.extract_structure_candidates(doc_dir)
+            extracted = res['candidates']
+            roles = {c['title']: c['role_hint'] for c in extracted}
+            self.assertEqual(roles['Front Matter'], 'front_matter')
+            self.assertEqual(roles['Acknowledgments'], 'front_matter')
+            self.assertEqual(roles['1 Acknowledging the Other'], 'chapter')
+            self.assertEqual(roles['Notes'], 'notes')
+            self.assertEqual(roles['Bibliography'], 'back_matter')
+
+            # Strip role_hint (like saved chapters.json) and pass toc with role_hint
+            stripped = [{'id': c['id'], 'title': c['title'], 'start_page': c['start_page'], 'end_page': c['end_page'], 'note_pages': None} for c in extracted]
+            toc_sim = [{'title': c['title'], 'target_pdf_page': c['start_page'], 'role_hint': ('endnotes' if c['role_hint'] == 'notes' else c['role_hint'])} for c in extracted]
+            resolved = re_mod.resolve_endnotes(str(pdf_path), stripped, toc=toc_sim)
+            by_title = {c['title']: c.get('note_pages') for c in resolved}
+            self.assertIsNone(by_title['Front Matter'])
+            self.assertIsNone(by_title['Acknowledgments'])
+            self.assertEqual(by_title['Introduction: Shared World'], [55, 56])
+            self.assertEqual(by_title['1 Acknowledging the Other'], [56, 57])
+            self.assertEqual(by_title['2 Authenticity'], [58, 59])
+            self.assertIsNone(by_title['Conclusion'])
+            self.assertIsNone(by_title['Bibliography'])
+
+    def test_decimal_subsections_stay_attached_instead_of_exploding_chapters(self):
+        import importlib.util
+        import fitz
+
+        dp_path = RUNTIME.parents[3] / 'document_pipeline.py'
+        spec = importlib.util.spec_from_file_location('document_pipeline_mod_subsec', dp_path)
+        dp_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dp_mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            doc_dir = Path(tmp)
+            pdf_path = doc_dir / 'source.pdf'
+            doc = fitz.open()
+            for _ in range(40):
+                doc.new_page(width=500, height=750)
+            doc.set_toc([
+                [1, 'Danksagung', 3],
+                [1, 'Inhaltsverzeichnis', 4],
+                [1, '1 Einführung', 6],
+                [2, '1.1\tGängige Interpretationslinien', 10],
+                [2, '1.2\tAnnäherung an das Projekt', 14],
+                [1, '2 Die Seinsfrage', 20],
+                [2, '2.1\tFormale Struktur', 22],
+                [2, '2.2\tVorrang der Seinsfrage', 28],
+                [1, 'Literatur', 35],
+                [1, 'Stichwortverzeichnis', 38],
+            ])
+            doc.save(str(pdf_path))
+            doc.close()
+            (doc_dir / 'document_profile.json').write_text(json.dumps({'source_page_map': []}))
+
+            extracted = dp_mod.extract_structure_candidates(doc_dir)['candidates']
+            summary = [(c['title'], c['role_hint'], c['start_page'], c['end_page'], len(c.get('toc_subsections') or [])) for c in extracted]
+            self.assertEqual(summary, [
+                ('Front Matter', 'front_matter', 1, 2, 0),
+                ('Danksagung', 'front_matter', 3, 3, 0),
+                ('Inhaltsverzeichnis', 'front_matter', 4, 5, 0),
+                ('1 Einführung', 'chapter', 6, 19, 2),
+                ('2 Die Seinsfrage', 'chapter', 20, 34, 2),
+                ('Literatur', 'back_matter', 35, 37, 0),
+                ('Stichwortverzeichnis', 'back_matter', 38, 40, 0),
+            ])
+            ch1 = next(c for c in extracted if c['title'] == '1 Einführung')
+            self.assertEqual(ch1['toc_subsections'], [
+                {'page': 10, 'title': '1.1 Gängige Interpretationslinien'},
+                {'page': 14, 'title': '1.2 Annäherung an das Projekt'},
+            ])
 
 
 if __name__ == '__main__':

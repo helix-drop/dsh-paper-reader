@@ -42,7 +42,8 @@ function pickCitationStr(v) {
 }
 
 function inferTaskCitation(task) {
-  const bib = task.profile?.bibliography ?? {}
+  const zBib = task.zotero?.bibliography ?? {}
+  const bib = { ...zBib, ...(task.profile?.bibliography ?? {}) }
   const meta = task.paperImport?.metadata ?? {}
   const pubObj = meta.publication && typeof meta.publication === 'object' ? meta.publication : null
   const rawTitle = String(task.name ?? meta.title?.zh ?? meta.title?.source ?? '').trim()
@@ -1055,6 +1056,9 @@ export const readingPublicationMethods = {
       const saved = await this.save(t)
       await pruneTaskCaches(this, saved, { mode: 'safe' }).catch(() => {})
       this.scheduleBackgroundSync?.(3000, 'publish')
+      if (saved?.zotero?.itemKey) {
+        void this.syncTaskToZotero?.(saved.id, { silent: true })
+      }
       return saved
     })
   },

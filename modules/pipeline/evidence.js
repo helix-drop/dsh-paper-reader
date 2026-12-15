@@ -67,8 +67,18 @@ export async function evidenceSummary(manager,t,{chapterId,offset=0,limit=8}={})
   const selectedAi=book?path.join(book,'ai_convert'):null,paths={state:statePath,report:reportPath,selectedBook:book}
   for(const [key,relative] of Object.entries({actions:`actions/chapter_${id}.json`,similarity:`similarity_report/chapter_${id}.json`,body:'edits/body',notes:'edits/notes',images:'page_images'}))paths[key]=selectedAi?await existing(directory,path.join(selectedAi,relative)):null
   const chapter=chapterList.find(c=>String(c.id)===id)
-  summaries.push({chapterId:id,title:chapter?.title??null,startPage:chapter?.start_page??null,endPage:chapter?.end_page??null,qualityStatus:report?.quality_status??'report_missing',deliveryStatus:report?.delivery_status??null,executionFinished:state?.finished??false,errorCount:report?.errors?.length??0,errors:(report?.errors??[]).slice(0,8).map(s=>String(s).slice(0,700)),errorsTruncated:(report?.errors?.length??0)>8,paths,pageBudgets:Object.entries(state?.attempts??{}).slice(0,30).map(([page,b])=>({page:Number(page),used:b.used??0,needsRepair:b.needs_repair??false,lastState:b.history?.at(-1)?.state??null,lastOutcome:b.history?.at(-1)?.outcome??null}))})
+  let actions=null
+  if(paths.actions&&report?.quality_status!=='program_checks_passed'){
+   const rawActions=await read(paths.actions)
+   if(rawActions&&typeof rawActions==='object'){
+    actions={
+     ...(Array.isArray(rawActions.pages)?{pages:rawActions.pages.slice(0,30)}:{}),
+     ...(Array.isArray(rawActions.reasons)?{reasons:rawActions.reasons.slice(0,8).map(s=>String(s).slice(0,300))}:{}),
+    }
+   }
+  }
+  summaries.push({chapterId:id,title:chapter?.title??null,startPage:chapter?.start_page??null,endPage:chapter?.end_page??null,qualityStatus:report?.quality_status??'report_missing',deliveryStatus:report?.delivery_status??null,executionFinished:state?.finished??false,errorCount:report?.errors?.length??0,errors:(report?.errors??[]).slice(0,8).map(s=>String(s).slice(0,700)),errorsTruncated:(report?.errors?.length??0)>8,...(actions?{actions}:{}),paths,pageBudgets:Object.entries(state?.attempts??{}).slice(0,30).map(([page,b])=>({page:Number(page),used:b.used??0,needsRepair:b.needs_repair??false,lastState:b.history?.at(-1)?.state??null,lastOutcome:b.history?.at(-1)?.outcome??null}))})
  }
  const failureDiagnostic=t.state==='blocked'?(t.message??(t.log?.at(-1)?.diagnostic??null)):null
- return {taskId:t.id,taskState:t.state,stage:t.stage,message:t.message,failureDiagnostic,taskDirectory:directory,totalChapters:entries.length,definedChapters:chapterList.length,pendingChapterIds,offset,nextOffset:offset+limit<entries.length?offset+limit:null,chapters:summaries,instructions:'paths 只返回实际存在的证据；null 表示不存在。totalChapters 为已生成 delivery 目录的章节数，definedChapters 为 chapters.json 定义的总章节数，pendingChapterIds 为尚未启动 delivery 的章节。报告中的 <book> 指该章节 paths.selectedBook。先看 errors 和质量状态，再读取对应 actions/similarity 的必要部分。需要定位文件时调用 files，需要查询文件时调用 search；禁止猜测文件名。executionFinished 仅表示执行结束，不代表验收通过。'}
+ return {taskId:t.id,taskState:t.state,stage:t.stage,message:t.message,failureDiagnostic,taskDirectory:directory,totalChapters:entries.length,deliveredChapters:allDelivered.length,definedChapters:chapterList.length,pendingChapterIds,offset,nextOffset:offset+limit<entries.length?offset+limit:null,chapters:summaries,instructions:'paths 只返回实际存在的证据；null 表示不存在。totalChapters 为本次返回章节数，deliveredChapters 为已生成 delivery 目录的总章节数，definedChapters 为 chapters.json 定义的总章节数，pendingChapterIds 为尚未启动 delivery 的章节。阻断章已尽量内联 actions({pages,reasons}) 与 errors，优先直接依据它们与 paths.body/report 定位修复，无需再用 search 逐词探测小文件。报告中的 <book> 指该章节 paths.selectedBook。files/search 仅限当前任务目录内；读取工作区 docs/ 请直接用 read。'}
 }

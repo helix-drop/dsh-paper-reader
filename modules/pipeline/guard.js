@@ -2,6 +2,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {spawnSync} from 'node:child_process'
 import { realpathSync, existsSync, statSync, readFileSync } from 'node:fs'
+import { resolvePythonBin } from '../../shared/runtime-env.js'
 export const GUARD_VERSION='2026-10-17.1'
 const PLUGIN_ROOT = path.resolve(fileURLToPath(new URL('../../', import.meta.url)))
 const readOnly=new Set(['read','read_image','glob','grep','document_pipeline','get_goal','todo_write','run_code'])
@@ -14,7 +15,7 @@ export function safeTransport(code){
     if(match[2].length>262144)return false
     // Python PTC uses True/False/None and may use single-quoted strings.
     // literal_eval parses data only; imports, calls and expressions never execute.
-    const checked=spawnSync('/opt/homebrew/bin/python3',['-c','import ast,json,sys; obj=ast.literal_eval(sys.stdin.read()); json.dumps(obj); sys.exit(0 if isinstance(obj,dict) else 2)'],{input:match[2],stdio:['pipe','ignore','ignore'],timeout:2000})
+    const checked=spawnSync(resolvePythonBin(),['-c','import ast,json,sys; obj=ast.literal_eval(sys.stdin.read()); json.dumps(obj); sys.exit(0 if isinstance(obj,dict) else 2)'],{input:match[2],stdio:['pipe','ignore','ignore'],timeout:2000})
     return !checked.error&&checked.status===0
   }
 }

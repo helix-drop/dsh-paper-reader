@@ -1,3 +1,5 @@
+import { resolvePythonBin } from '../shared/runtime-env.js'
+const PYTHON_BIN = resolvePythonBin()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -68,6 +70,28 @@ test('a session that already has a turn is resumed instead of minting another se
   assert.equal(created,0)
   assert.equal((await f.monitor.status(f.task.id)).error??null,null)
   assert.match(f.agents.get(workerId).session.log.at(-1).data.content[0].text,/模型已返回/)
+ }finally{await f.close()}
+})
+test('DSH 0.3 resolveAgent resumes existing session and cancel aborts active session',async()=>{
+ const f=await fixture();try{
+  const {sessions}=await f.monitor.ensure(f.task)
+  const workerId=sessions.worker
+  f.agents.delete(workerId)
+  let created=0,cancelled=null,agentCancelled=false
+  f.host.sessionController.create=async()=>{created++}
+  f.host.sessionController.resolveAgent=async sessionId=>{
+   assert.equal(sessionId,workerId)
+   const ag={cancel:()=>{agentCancelled=true},session:{log:[{type:'turn/start'}],append(type,data,opts){this.log.push({type,data,...opts})}}}
+   f.agents.set(sessionId,ag)
+   return {agent:ag}
+  }
+  f.host.sessionController.cancel=({sessionId})=>{cancelled=sessionId;return {canceled:true}}
+  await f.monitor.record(f.task,'worker','after-resolve-agent','模型已返回')
+  assert.equal(created,0)
+  assert.match(f.agents.get(workerId).session.log.at(-1).data.content[0].text,/模型已返回/)
+  await f.monitor.abortSession(workerId)
+  assert.equal(agentCancelled,true)
+  assert.equal(cancelled,workerId)
  }finally{await f.close()}
 })
 test('a dropped worker agent is reattached by its stored session id before the record is written',async()=>{
@@ -209,9 +233,23 @@ test('Python observer preserves one underlying call, its arguments and return va
   await fs.writeFile(path.join(root,'worker_call.py'),'def call_api(config, prompt, images):\n assert config == {"model": "fixture-model"}\n assert prompt == "fixture-prompt"\n assert images == []\n return "fixture-result"\n')
   const script=path.join(root,'bounded_chapter.py')
   await fs.writeFile(script,'import worker_call\nresult=worker_call.call_api({"model":"fixture-model"}, "fixture-prompt", [])\nassert result == "fixture-result"\nprint("original-completed")\n')
-  const output=execFileSync('/opt/homebrew/bin/python3',[fileURLToPath(new URL('../runtime/observe_worker.py',import.meta.url)),script],{encoding:'utf8'})
+  const output=execFileSync(PYTHON_BIN,[fileURLToPath(new URL('../runtime/observe_worker.py',import.meta.url)),script],{encoding:'utf8'})
   const events=output.split('\n').flatMap(line=>{try{return [JSON.parse(line)]}catch{return []}})
   assert.deepEqual(events.map(e=>e.event),['request_started','response_received']);assert.equal(events[0].requestId,events[1].requestId);assert.equal(events[1].response,'fixture-result');assert.match(output,/original-completed/)
+ }finally{await fs.rm(root,{recursive:true,force:true})}
+})
+test('Python observer forwards pdf_paths keyword argument and records PDF filenames',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'reader-worker-observer-pdf-'))
+ try{
+  await fs.writeFile(path.join(root,'worker_call.py'),'def call_api(config, prompt, images, pdf_paths=None):\n assert config == {"model": "muse-ember-1.1-free"}\n assert prompt == "pdf-prompt"\n assert images == []\n assert pdf_paths == ["/tmp/slice_001_010.pdf"]\n return "pdf-result"\n')
+  const script=path.join(root,'bounded_chapter.py')
+  await fs.writeFile(script,'import worker_call\nresult=worker_call.call_api({"model":"muse-ember-1.1-free"}, "pdf-prompt", [], pdf_paths=["/tmp/slice_001_010.pdf"])\nassert result == "pdf-result"\nprint("pdf-completed")\n')
+  const output=execFileSync(PYTHON_BIN,[fileURLToPath(new URL('../runtime/observe_worker.py',import.meta.url)),script],{encoding:'utf8'})
+  const events=output.split('\n').flatMap(line=>{try{return [JSON.parse(line)]}catch{return []}})
+  assert.deepEqual(events.map(e=>e.event),['request_started','response_received'])
+  assert.deepEqual(events[0].files,['slice_001_010.pdf'])
+  assert.equal(events[1].response,'pdf-result')
+  assert.match(output,/pdf-completed/)
  }finally{await fs.rm(root,{recursive:true,force:true})}
 })
 test('rotateOrchestrator aborts old session and guard tells superseded orchestrator to stop immediately',async()=>{

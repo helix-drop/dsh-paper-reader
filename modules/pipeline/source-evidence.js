@@ -3,6 +3,7 @@ import path from 'node:path'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {fileURLToPath} from 'node:url'
+import {resolvePythonBin} from '../../shared/runtime-env.js'
 import {createHash,randomUUID} from 'node:crypto'
 import {loadSourceMap,fileDigest} from './source-map.js'
 import {markdownBlocks,imageReferences} from './markdown.js'
@@ -82,7 +83,7 @@ export async function prepareSourceEvidence({manager,task,auditDir,packet,issues
  if(cached){await verifySourceEvidence(auditDir,{key,receiptHash:hash(cached)},snapshot.source_sha256);return {...cached,remainingBatches:grouped.batches.length-1,receiptHash:hash(cached),images:cached.pages.map(p=>({page:p.page,file:path.join(base,p.file)})),cached:true}}
  await onState('rendering-source','正在渲染原 PDF 第 '+plan.pages.join('、')+' 页')
  await fs.mkdir(base,{recursive:true})
- await exec(manager.python??'/opt/homebrew/bin/python3',[renderer,map.pdfPath,base,'--pages',JSON.stringify(plan.pages)],{signal,maxBuffer:1024*1024})
+ await exec(manager.python??resolvePythonBin(),[renderer,map.pdfPath,base,'--pages',JSON.stringify(plan.pages)],{signal,maxBuffer:1024*1024})
  if(await fileDigest(map.pdfPath)!==map.pdf.sha256)throw new Error('原 PDF 在核证准备期间发生变化')
  const pages=await Promise.all(plan.pages.map(async page=>{const file='page-'+String(page).padStart(4,'0')+'.png';return {page,file,sha256:await fileDigest(path.join(base,file))}}))
  const input={key,packet,pdf:{path:map.pdfPath,sha256:map.pdf.sha256},sourceHash:hash(text),selection,issues:plan.planned,unavailable:plan.unavailable,pages}

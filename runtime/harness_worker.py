@@ -50,10 +50,18 @@ def get_provider_config(provider, model=None):
     return {'provider': provider, 'model': model, 'default_model': model, 'wire': 'dsh_harness', 'bounded_attempt': True, 'bounded_workflow': True, 'batch_size': 1, 'request_timeout': 600, 'request_deadline': 600}
 
 
-def call_api(cfg, prompt, images):
+def call_api(cfg, prompt, images, pdfs=None):
     if cfg.get('wire') != 'dsh_harness':
         raise RuntimeError('DSH_MODEL_SERVICE_REQUIRED')
-    payload = {'provider': cfg['provider'], 'model': cfg['model'], 'prompt': prompt, 'images': [{'name': Path(p).name, 'mediaType': 'image/png', 'data': base64.b64encode(Path(p).read_bytes()).decode()} for p in images], 'timeout': cfg.get('request_deadline', 600)}
+    payload = {
+        'provider': cfg['provider'],
+        'model': cfg['model'],
+        'prompt': prompt,
+        'images': [{'name': Path(p).name, 'mediaType': 'image/png', 'data': base64.b64encode(Path(p).read_bytes()).decode()} for p in (images or [])],
+        'timeout': cfg.get('request_deadline', 600),
+    }
+    if pdfs:
+        payload['files'] = [{'name': Path(p).name, 'mediaType': 'application/pdf', 'data': base64.b64encode(Path(p).read_bytes()).decode()} for p in pdfs]
     if cfg.get('max_tokens'):
         payload['max_tokens'] = cfg['max_tokens']
     return request('/call', payload, timeout=payload['timeout'] + 15)['text']

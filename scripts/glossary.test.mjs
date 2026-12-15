@@ -298,7 +298,7 @@ test('full names and surnames reconcile across different source keys without rep
 })
 test('a malformed cleaning partition cannot admit terms or release translation',async()=>{
  const f=await setup();try{
-  const command=f.manager.command;f.manager.command=async(...args)=>{await command(...args);const cli=args[2];if(path.basename(cli[cli.indexOf('--input')+1])==='consolidation.txt'){const pair=f.requestLog.at(-1).pairs[0],record=JSON.parse(pair.dst);record.groups.push(record.groups[0]);pair.dst=JSON.stringify(record)}}
+  const command=f.manager.command;f.manager.command=async(...args)=>{await command(...args);const cli=args[2];if(path.basename(cli[cli.indexOf('--input')+1])==='consolidation.txt'){const pair=f.requestLog.at(-1).pairs[0],record=JSON.parse(pair.dst),dup=structuredClone(record.groups[0]);dup.members[0].dst='冲突译名';record.groups.push(dup);pair.dst=JSON.stringify(record)}}
   await assert.rejects(analyseBookGlossary(f.manager,f.task),/遗漏、重复/);await assert.rejects(fs.access(path.join(f.root,'.pipeline/glossaries/common.json')));await assert.rejects(requireBookGlossary(f.manager,f.task),/必须完成/)
  }finally{await f.close()}
 })
@@ -415,7 +415,7 @@ test('mixed review statuses cannot certify public admission',async()=>{
 
 test('provider retry detection ignores source text and informational prompt logs',()=>{
  const event={source:'engine',level:'warning',created_at:'2026-10-16T04:00:00Z',content:'请求失败：Provider finish_reason: content_filter … (Key 1)'}
- assert.equal(glossaryProviderFailure(event).reason,'content_filter');assert.equal(glossaryProviderFailure({...event,content:'请求失败：模型请求超时。 … (Key 1)'}).reason,'timeout');assert.equal(glossaryProviderFailure({...event,level:'info'}),null);assert.equal(glossaryProviderFailure({...event,source:'document'}),null);assert.equal(glossaryProviderFailure({...event,content:'A passage discussing content_filter.'}),null)
+ assert.equal(glossaryProviderFailure(event).reason,'content_filter');assert.equal(glossaryProviderFailure({...event,content:'请求失败：模型请求超时。 … (Key 1)'}).reason,'timeout');assert.equal(glossaryProviderFailure({...event,content:"请求失败：Cannot read properties of undefined (reading 'replayState') … (Key 1)"}).reason,'timeout');assert.equal(glossaryProviderFailure({...event,level:'info'}),null);assert.equal(glossaryProviderFailure({...event,source:'document'}),null);assert.equal(glossaryProviderFailure({...event,content:'A passage discussing content_filter.'}),null)
 })
 test('user cancellation stops provider retries immediately',async()=>{
  const f=await setup();try{
@@ -1677,6 +1677,136 @@ test('echoed input passages in glossary analysis report exact failing unitId and
   assert.equal(done.status,'complete')
  }finally{await f.close()}
 })
+
+test('delta consolidation folds consistent cross-group singleton keeps, duplicate drops, and pre-keep housekeeping drops while rejecting multi-group overlaps and semantic conflicts',()=>{
+ const blocks=markdownBlocks('Socialism, Socialist, positivist, positivists, Weimar classicism, a priori, formal schema, formal indication, epoch, and Absolute.')
+ const structural={
+  terms:[
+   {src:'socialism',dst:'社会主义',category:'concept',sense:'政治思想',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'Socialist',dst:'社会主义',category:'concept',sense:'政治思想',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'positivist',dst:'实证主义',category:'concept',sense:'哲学流派',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'positivists',dst:'实证主义者',category:'concept',sense:'哲学流派',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'Weimar classicism',dst:'魏玛古典主义',category:'concept',sense:'文学运动',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'a priori',dst:'先验',category:'concept',sense:'康德哲学',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'formal schema',dst:'形式图式',category:'method',sense:'现象学方法',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'formal indication',dst:'形式指示',category:'method',sense:'现象学方法',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'epoch',dst:'epoch',category:'concept',sense:'普通词',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]},
+   {src:'Absolute',dst:'绝对者',category:'concept',sense:'形而上学',uncertain:false,evidence:[{blockId:blocks[0].id,quote:blocks[0].text}]}
+  ],
+  dropped:[]
+ }
+ const common={entries:[],ambiguous:[]}
+ const unit=compactCleaningUnits(structural,common,blocks,hash(blocks[0].text),'en')[0]
+ const wire=glossaryTransportUnits('consolidation',[unit])
+ const byName=Object.fromEntries(wire.units[0].entries.map(e=>[e.src,e.id]))
+
+ // Positive cases:
+ // 1. Singleton before multi-member merge (socialism -> {Socialist, socialism})
+ // 2. Multi-member merge before singleton ({positivist, positivists} -> positivists)
+ // 3. Duplicate singleton with housekeeping second copy (Absolute, preserving first publicEligible=true)
+ // 4. Identical multi-member group repeated verbatim ({Weimar classicism, a priori})
+ // 5. Group-exclusion housekeeping drop BEFORE keep (formal schema)
+ // 6. Cross-group duplicate drop (epoch)
+ const okRecord=wire.restore({
+  unitId:'G0001',
+  groups:[
+   {members:[{id:byName.socialism,dst:'社会主义',action:'keep'}],category:'concept',tier:'common',reason:'通用政治概念',uncertain:false,publicEligible:true},
+   {members:[{id:byName.Socialist,dst:'社会主义',action:'keep'},{id:byName.socialism,dst:'社会主义',action:'keep'}],category:'concept',tier:'common',reason:'与 socialism 合并为同一译名',uncertain:false,publicEligible:true},
+   {members:[{id:byName.positivist,dst:'实证主义',action:'keep'},{id:byName.positivists,dst:'实证主义者',action:'keep'}],category:'concept',tier:'common',reason:'哲学流派统一',uncertain:false,publicEligible:true},
+   {members:[{id:byName.positivists,dst:'实证主义者',action:'keep'}],category:'concept',tier:'common',reason:'重复项',uncertain:false,publicEligible:true},
+   {members:[{id:byName.Absolute,dst:'绝对者',action:'keep'}],category:'concept',tier:'domain',domain:'continental-philosophy',reason:'形而上学核心概念',uncertain:false,publicEligible:true},
+   {members:[{id:byName.Absolute,dst:'绝对者',action:'keep'}],category:'concept',tier:'domain',domain:'continental-philosophy',reason:'已在前文处理',uncertain:false,publicEligible:false},
+   {members:[{id:byName['Weimar classicism'],dst:'魏玛古典主义',action:'keep'},{id:byName['a priori'],dst:'先验',action:'keep'}],category:'concept',tier:'local',reason:'德国古典文化概念',uncertain:false,publicEligible:false},
+   {members:[{id:byName['Weimar classicism'],dst:'魏玛古典主义',action:'keep'},{id:byName['a priori'],dst:'先验',action:'keep'}],category:'concept',tier:'local',reason:'重复项已合并',uncertain:false,publicEligible:false},
+   {members:[{id:byName['formal indication'],dst:'形式指示',action:'keep'},{id:byName['formal schema'],dst:'形式图式',action:'drop',reason:'与形式指示不同，保留独立条目'}],category:'method',tier:'domain',domain:'continental-philosophy',reason:'形式指示',uncertain:false,publicEligible:true},
+   {members:[{id:byName['formal schema'],dst:'形式图式',action:'keep'}],category:'method',tier:'local',reason:'本书形式图式方法',uncertain:false,publicEligible:false},
+   {members:[{id:byName.epoch,action:'drop',reason:'普通词'}],category:'concept',tier:'local',reason:'剔除普通词',uncertain:false,publicEligible:false},
+   {members:[{id:byName.epoch,action:'drop',reason:'冗余条目'}],category:'concept',tier:'local',reason:'无需保留',uncertain:false,publicEligible:false}
+  ]
+ })
+ const applied=applyConsolidation(unit,okRecord,{effective:[],overrides:[]},common,'en')
+ assert.equal(applied.effective.length,9)
+ assert.equal(applied.rejected.length,1)
+ assert.equal(applied.rejected[0].src,'epoch')
+ const socGroup=applied.groups.find(g=>g.members.some(m=>m.src==='socialism'))
+ assert.deepEqual(socGroup.members.map(m=>m.src).sort(),['Socialist','socialism'])
+ const absEntry=applied.shared.find(e=>e.src==='Absolute')
+ assert.equal(absEntry.semanticApproval.publicEligible,true)
+ assert.equal(applied.effective.find(e=>e.src==='formal schema').dst,'形式图式')
+
+ // Negative 1: Overlapping multi-member groups with distinct members must still reject (e.g. G0023 error)
+ const badMultiOverlap=wire.restore({
+  unitId:'G0001',
+  groups:[
+   {members:[{id:byName.socialism,dst:'社会主义',action:'keep'},{id:byName['Weimar classicism'],dst:'魏玛古典主义',action:'keep'}],category:'concept',tier:'local',reason:'组1',uncertain:false,publicEligible:false},
+   {members:[{id:byName['a priori'],dst:'先验',action:'keep'},{id:byName['Weimar classicism'],dst:'魏玛古典主义',action:'keep'}],category:'concept',tier:'local',reason:'组2',uncertain:false,publicEligible:false}
+  ]
+ })
+ assert.throws(()=>applyConsolidation(unit,badMultiOverlap,{effective:[],overrides:[]},common,'en'),/G0001\/g-.*Weimar classicism.*条目重复且存在冲突或跨多成员组重叠.*retryErrors=true/)
+
+ // Negative 2: Cross-group keep with differing dst must still reject
+ const badDstConflict=wire.restore({
+  unitId:'G0001',
+  groups:[
+   {members:[{id:byName.socialism,dst:'社会主义',action:'keep'}],category:'concept',tier:'local',reason:'组1',uncertain:false,publicEligible:false},
+   {members:[{id:byName.Socialist,dst:'社会学',action:'keep'},{id:byName.socialism,dst:'社会学',action:'keep'}],category:'concept',tier:'local',reason:'组2',uncertain:false,publicEligible:false}
+  ]
+ })
+ assert.throws(()=>applyConsolidation(unit,badDstConflict,{effective:[],overrides:[]},common,'en'),/G0001\/g-.*socialism.*条目重复/)
+
+ // Negative 3: Cross-group keep with differing uncertain flag must still reject
+ const badUncertainConflict=wire.restore({
+  unitId:'G0001',
+  groups:[
+   {members:[{id:byName.socialism,dst:'社会主义',action:'keep'}],category:'concept',tier:'local',reason:'组1',uncertain:true,publicEligible:false},
+   {members:[{id:byName.Socialist,dst:'社会主义',action:'keep'},{id:byName.socialism,dst:'社会主义',action:'keep'}],category:'concept',tier:'local',reason:'组2',uncertain:false,publicEligible:false}
+  ]
+ })
+ assert.throws(()=>applyConsolidation(unit,badUncertainConflict,{effective:[],overrides:[]},common,'en'),/G0001\/g-.*socialism.*条目重复/)
+
+ // Negative 4: Cross-group keep with differing category must still reject
+ const badCategoryConflict=wire.restore({
+  unitId:'G0001',
+  groups:[
+   {members:[{id:byName.socialism,dst:'社会主义',action:'keep'}],category:'technical',tier:'local',reason:'组1',uncertain:false,publicEligible:false},
+   {members:[{id:byName.Socialist,dst:'社会主义',action:'keep'},{id:byName.socialism,dst:'社会主义',action:'keep'}],category:'concept',tier:'local',reason:'组2',uncertain:false,publicEligible:false}
+  ]
+ })
+ assert.throws(()=>applyConsolidation(unit,badCategoryConflict,{effective:[],overrides:[]},common,'en'),/G0001\/g-.*socialism.*条目重复/)
+
+ // Negative 5: Non-housekeeping duplicate keeps with conflicting promotion policy must still reject
+ const badPolicyConflict=wire.restore({
+  unitId:'G0001',
+  groups:[
+   {members:[{id:byName.Absolute,dst:'绝对者',action:'keep'}],category:'concept',tier:'domain',domain:'continental-philosophy',reason:'形而上学核心概念',uncertain:false,publicEligible:true},
+   {members:[{id:byName.Absolute,dst:'绝对者',action:'keep'}],category:'concept',tier:'local',reason:'本书特定用法',uncertain:false,publicEligible:false}
+  ]
+ })
+ assert.throws(()=>applyConsolidation(unit,badPolicyConflict,{effective:[],overrides:[]},common,'en'),/G0001\/g-.*Absolute.*条目重复/)
+
+ // Positive 7: Verbatim non-housekeeping duplicate singleton and multi-member keeps without conflict fold cleanly
+ const verbatimRepeat=wire.restore({
+  unitId:'G0001',
+  groups:[
+   {members:[{id:byName.Absolute,dst:'绝对者',action:'keep'}],category:'concept',tier:'domain',domain:'continental-philosophy',reason:'standard term',uncertain:false,publicEligible:true},
+   {members:[{id:byName.Absolute,dst:'绝对者',action:'keep'}],category:'concept',tier:'domain',domain:'continental-philosophy',reason:'standard term',uncertain:false,publicEligible:true},
+   {members:[{id:byName['Weimar classicism'],dst:'魏玛古典主义',action:'keep'},{id:byName['a priori'],dst:'先验',action:'keep'}],category:'concept',tier:'local',reason:'哲学固定表达',uncertain:false,publicEligible:false},
+   {members:[{id:byName['Weimar classicism'],dst:'魏玛古典主义',action:'keep'},{id:byName['a priori'],dst:'先验',action:'keep'}],category:'concept',tier:'local',reason:'哲学固定表达',uncertain:false,publicEligible:false}
+  ]
+ })
+ const verbatimApplied=applyConsolidation(unit,verbatimRepeat,{effective:[],overrides:[]},common,'en')
+ assert.equal(verbatimApplied.effective.find(e=>e.src==='Absolute')?.dst,'绝对者')
+ assert.equal(verbatimApplied.shared.find(e=>e.src==='Absolute')?.semanticApproval?.publicEligible,true)
+ assert.equal(verbatimApplied.effective.find(e=>e.src==='Weimar classicism')?.dst,'魏玛古典主义')
+
+ // Negative 6: Unknown entry ID reports exact diagnostic reason
+ const badUnknownId=wire.restore({
+  unitId:'G0001',
+  groups:[{members:[{id:999,dst:'未知',action:'keep'}],category:'concept',tier:'local',reason:'幻觉',uncertain:false,publicEligible:false}]
+ })
+ assert.throws(()=>applyConsolidation(unit,badUnknownId,{effective:[],overrides:[]},common,'en'),/G0001\/g-.*条目 999：未知条目编号/)
+})
+
 
 
 

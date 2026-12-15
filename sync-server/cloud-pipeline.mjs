@@ -16,6 +16,7 @@ import { sourceMapPath, writeSourceMap } from '../modules/pipeline/source-map.js
 import { commitPublication } from '../modules/pipeline/publication.js'
 import { saveOcrCredential } from '../modules/pipeline/configuration.js'
 import { cloneOrCopyFile } from '../modules/pipeline/hygiene.js'
+import { BUNDLED_PIPELINE_RUNTIME_DIR } from '../shared/runtime-env.js'
 import {
   DirectApiModels,
   maskApiKey,
@@ -77,7 +78,10 @@ export class CloudPipelineService {
     this.pipelineRoot = path.resolve(
       pipelineRoot ?? process.env.CLOUD_PIPELINE_WORKSPACE ?? path.join(this.dataDir, 'pipeline-workspace'),
     )
-    this.scriptsDir = scriptsDir ?? process.env.CLOUD_PIPELINE_SCRIPTS_DIR ?? null
+    this.scriptsDir = scriptsDir !== undefined && scriptsDir !== null
+      ? (scriptsDir === false ? null : scriptsDir)
+      : (process.env.CLOUD_PIPELINE_SCRIPTS_DIR?.trim()
+        || (existsSync(BUNDLED_PIPELINE_RUNTIME_DIR) ? BUNDLED_PIPELINE_RUNTIME_DIR : null))
     this.fetchImpl = fetchImpl
     this.autoChains = new Map()
     this.journal = null
@@ -202,15 +206,33 @@ export class CloudPipelineService {
     if (!this.scriptsDir) return
     const srcRoot = path.resolve(this.scriptsDir)
     if (srcRoot === this.pipelineRoot || !existsSync(srcRoot)) return
-    const names = ['document_pipeline.py', 'census_borndigital.py', '.kimi-code', 'lingua', 'book-translation-review']
-    for (const name of names) {
-      const src = path.join(srcRoot, name)
-      const dst = path.join(this.pipelineRoot, name)
-      if (!existsSync(src) || existsSync(dst)) continue
+    const linkEntry = async (src, dst) => {
+      if (!existsSync(src) || existsSync(dst)) return
       try {
+        await fs.mkdir(path.dirname(dst), { recursive: true })
         const st = await fs.stat(src)
         await fs.symlink(src, dst, st.isDirectory() ? 'dir' : 'file')
       } catch {}
+    }
+    for (const name of ['document_pipeline.py', 'census_borndigital.py', 'AGENTS.md', 'publish-book', 'lingua', 'book-translation-review']) {
+      await linkEntry(path.join(srcRoot, name), path.join(this.pipelineRoot, name))
+    }
+    // Keep .kimi-code/skills/fnm-ai-convert as a writable directory inside pipelineRoot so OCR config.json
+    // is never written back into the bundled read-only pipeline-runtime/ or mounted /pipeline-scripts.
+    const kimiSrc = path.join(srcRoot, '.kimi-code')
+    if (existsSync(kimiSrc)) {
+      const kimiDst = path.join(this.pipelineRoot, '.kimi-code')
+      await fs.mkdir(path.join(kimiDst, 'skills', 'fnm-ai-convert'), { recursive: true })
+      await linkEntry(path.join(kimiSrc, 'AGENTS.md'), path.join(kimiDst, 'AGENTS.md'))
+      await linkEntry(
+        path.join(kimiSrc, 'skills', 'fnm-textlayer-convert'),
+        path.join(kimiDst, 'skills', 'fnm-textlayer-convert'),
+      )
+      const aiSrc = path.join(kimiSrc, 'skills', 'fnm-ai-convert')
+      const aiDst = path.join(kimiDst, 'skills', 'fnm-ai-convert')
+      for (const child of ['SKILL.md', 'AUDIT.md', 'phases', 'scripts', 'config.example.json']) {
+        await linkEntry(path.join(aiSrc, child), path.join(aiDst, child))
+      }
     }
   }
 

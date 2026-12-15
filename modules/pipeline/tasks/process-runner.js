@@ -23,7 +23,8 @@ function formatWorkerRecordText(e) {
     response_received: '模型已返回，等待结果校验',
     request_failed: '模型请求失败',
   }[e.event]
-  const images = e.images ? `图片：${e.images.join('、')}\n` : ''
+  const images = e.images?.length ? `图片：${e.images.join('、')}\n` : ''
+  const files = e.files?.length ? `PDF：${e.files.join('、')}\n` : ''
   const prompt = e.prompt ? `输入提示：\n${e.prompt}\n` : ''
   const response = e.response
     ? `模型响应（共 ${e.responseCharacters} 字符，最多展示 16000 字符）：\n${e.response}`
@@ -31,7 +32,7 @@ function formatWorkerRecordText(e) {
   const errType = e.errorType ? `失败类型：${e.errorType}` : ''
   const errCode = /^[A-Za-z][A-Za-z0-9_]{0,80}$/.test(e.errorCode ?? '') ? `；失败代码：${e.errorCode}` : ''
   const errMsg = e.errorMessage ? `；原因：${modelFailure({ message: e.errorMessage }).message}` : ''
-  return `状态：${label}；模型：${e.model}；请求编号：${e.requestId}\n${images}${prompt}${response}${errType}${errCode}${errMsg}`
+  return `状态：${label}；模型：${e.model}；请求编号：${e.requestId}\n${images}${files}${prompt}${response}${errType}${errCode}${errMsg}`
 }
 
 function extractCommandDiagnostic(output) {
@@ -75,7 +76,7 @@ function extractCommandDiagnostic(output) {
 export const processRunnerMethods = {
   async requireModel(choice, options = {}) {
     if (choice?.provider === 'agy') {
-      if (options?.images) throw new Error('Antigravity CLI 模型不能作为图像转写模型')
+      if (options?.images || options?.pdfs) throw new Error('Antigravity CLI 模型不能作为视觉转写模型')
       const m = AGY_CLI_GROUP.models.find(item => item.id === choice.model)
       if (!m) throw new Error('所选 Antigravity CLI 模型不在可用列表中')
       if (choice.reasoningEffort && !m.reasoning.efforts.some(e => e.id === choice.reasoningEffort)) {
@@ -150,7 +151,8 @@ export const processRunnerMethods = {
           restore = await projectTranslationLease(this, t, lease)
         }
       }
-      const pythonPath = path.dirname(ANALYZER) + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : '')
+      const runtimeDir = path.dirname(ANALYZER)
+      const pythonPath = runtimeDir + (process.env.PYTHONPATH ? path.delimiter + process.env.PYTHONPATH : '')
       return await this.rawCommand(t, execCmd, execArgs, {
         ...io,
         isTranslationCli,
@@ -159,6 +161,7 @@ export const processRunnerMethods = {
           ...lease.env,
           ...extraEnv,
           DSH_SELECTED_PROVIDER: selections[0]?.provider ?? t.worker?.provider ?? '',
+          DSH_PAPER_READER_RUNTIME: runtimeDir,
           PYTHONPATH: pythonPath,
         },
       })

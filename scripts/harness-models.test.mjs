@@ -1,3 +1,5 @@
+import { resolvePythonBin } from '../shared/runtime-env.js'
+const PYTHON_BIN = resolvePythonBin()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -29,6 +31,45 @@ test('catalog and default reflect Harness changes without local aliases',async()
  await assert.rejects(service.validate({provider:'dynamic',model:'new-model'}),/目录/)
  assert.equal((await service.workers())[0].default,true)
 })
+test('catalog supports DSH 0.3 modelController (direct or ctx.get) and direct llm fallback when sessionController.modelCatalog is absent',async()=>{
+ const sampleCatalog={default:{provider:'p03',model:'m03'},routableProviders:['p03'],groups:[{id:'p03',name:'Provider 0.3',models:[{id:'m03',name:'Model 0.3',reasoning:{efforts:[{id:'low',name:'Low'}]}}]}],failures:[]}
+ // 1) Direct host.modelController.catalog()
+ const s1=new HarnessModels({sessionController:{},modelController:{catalog:async()=>sampleCatalog}})
+ assert.deepEqual(await s1.catalog(),sampleCatalog)
+ // 2) Real Cordis-style Proxy host where uninjected properties throw "without inject", resolved via ctx.get()
+ const cordisLike=new Proxy({
+  sessionController:{},
+  get:k=>k==='modelController'?{catalog:async()=>sampleCatalog}:undefined,
+ },{
+  get(target,prop,receiver){
+   if(prop in target)return Reflect.get(target,prop,receiver)
+   throw new Error(`cannot get property "${String(prop)}" without inject`)
+  },
+ })
+ const s2=new HarnessModels(cordisLike)
+ assert.deepEqual(await s2.catalog(),sampleCatalog)
+ // 3) Real Cordis-style Proxy host falling back to ctx.llm when modelController is not mounted yet
+ const cordisFallback=new Proxy({
+  sessionController:{},
+  get:k=>k==='agentDefaultModel'?{currentSelection:()=>({provider:'p03',model:'m03'})}:undefined,
+  llm:{
+   listProviders:()=>[{id:'p03',name:'Provider 0.3'}],
+   listModels:async()=>[{id:'m03',name:'Model 0.3'}],
+   resolveModelInfo:async()=>({reasoning:{efforts:[{id:'low',name:'Low'}],defaultEffort:'low'}}),
+  },
+ },{
+  get(target,prop,receiver){
+   if(prop in target)return Reflect.get(target,prop,receiver)
+   throw new Error(`cannot get property "${String(prop)}" without inject`)
+  },
+ })
+ const s3=new HarnessModels(cordisFallback)
+ const built=await s3.catalog()
+ assert.deepEqual(built.default,{provider:'p03',model:'m03'})
+ assert.deepEqual(built.routableProviders,['p03'])
+ assert.equal(built.groups[0].models[0].id,'m03')
+ assert.equal(built.groups[0].models[0].reasoning.defaultEffort,'low')
+})
 test('lease requires authentication, bounds models, and retains exact prepared config',async()=>{
  const {state,service}=fixture(),lease=await service.openLease([{provider:'dynamic',model:'new-model',timeout:600,fallbacks:[]}])
  try{
@@ -51,7 +92,7 @@ test('text-only model cannot silently discard images',async()=>{
 test('Python worker invokes a newly registered Harness provider without vendor config',async()=>{
  const {state,service}=fixture(),lease=await service.openLease([{provider:'dynamic',model:'new-model'}])
  try{
-  const {stdout}=await exec('/opt/homebrew/bin/python3',['-c',"import harness_worker as w; c=w.get_provider_config('dynamic','new-model'); assert 'api_key' not in c and 'api_base' not in c; print(w.call_api(c,'source',[]))"],{env:{...process.env,...lease.env,PYTHONPATH:runtime}})
+  const {stdout}=await exec(PYTHON_BIN,['-c',"import harness_worker as w; c=w.get_provider_config('dynamic','new-model'); assert 'api_key' not in c and 'api_base' not in c; print(w.call_api(c,'source',[]))"],{env:{...process.env,...lease.env,PYTHONPATH:runtime}})
   assert.equal(stdout.trim(),'Harness result');assert.equal(state.calls.length,1)
  }finally{await lease.close()}
 })
@@ -80,7 +121,7 @@ except RuntimeError: pass
 else: raise AssertionError('overwrote concurrent edit')
 assert c.read_text()=='changed concurrently' and b.exists()
 print('passed')`
-  assert.equal((await exec('/opt/homebrew/bin/python3',['-c',code],{env:{...process.env,PYTHONPATH:runtime}})).stdout.trim(),'passed')
+  assert.equal((await exec(PYTHON_BIN,['-c',code],{env:{...process.env,PYTHONPATH:runtime}})).stdout.trim(),'passed')
  }finally{await fs.rm(root,{recursive:true,force:true})}
 })
 test('Harness review processes only pending packets with a concrete catalog model',async()=>{
@@ -117,7 +158,7 @@ test('terminal provider failure retains safe diagnostics through the lease and P
  service.host.llm.prepareCall=async()=>({config:{},stream:async function*(){yield {type:'finish',reason:{kind:'error',failure:{code:'INVALID_REQUEST',status:400,message:'MissingSessionID: missing x-opencode-session; Authorization: Bearer synthetic-secret; api_key="private-value"; sk-syntheticprivate'}}}}})
  const lease=await service.openLease([{provider:'dynamic',model:'new-model'}],{directory:root,sessionId:'paper-reader-test'})
  try{
-  const {stdout}=await exec('/opt/homebrew/bin/python3',['-c',`import json,harness_worker as w
+  const {stdout}=await exec(PYTHON_BIN,['-c',`import json,harness_worker as w
 try: w.call_api(w.get_provider_config('dynamic','new-model'),'test',[])
 except w.HarnessRequestError as e: print(json.dumps(dict(code=e.code,status=e.status,message=e.safe_message)))
 else: raise AssertionError('expected failure')`],{env:{...process.env,...lease.env,PYTHONPATH:runtime}})
@@ -666,6 +707,13 @@ test('openLease detects echoed glossary input payloads (passages/entries) and pe
      yield { type: 'finish', reason: { kind: 'stop' } }
      return
     }
+    for (const msg of req.messages) {
+     if (msg.role === 'assistant') {
+      assert.equal(msg.source.replayState, undefined)
+      assert.equal(msg.source.provider, 'dynamic')
+      assert.equal(msg.source.model, 'new-model')
+     }
+    }
     const lastUserText = req.messages.at(-1).content[0].text
     assert.match(lastUserText, /echoed input "passages"/i)
     assert.match(lastUserText, /A0647/)
@@ -732,6 +780,13 @@ test('openLease detects leaked or missing dsh-block markers in JSONLINE translat
      yield { type: 'text-delta', text: leakedReply }
      yield { type: 'finish', reason: { kind: 'stop' } }
      return
+    }
+    for (const msg of req.messages) {
+     if (msg.role === 'assistant') {
+      assert.equal(msg.source.replayState, undefined)
+      assert.equal(msg.source.provider, 'dynamic')
+      assert.equal(msg.source.model, 'new-model')
+     }
     }
     const hint = req.messages.at(-1).content[0].text
     assert.match(hint, /block markers mismatch/i)

@@ -49,9 +49,9 @@ docker compose up -d --build
 ### 2. 如需云端直接转写 PDF（完整 15 阶段）
 
 - Markdown 任务、已转写原文的术语分析 / 段落翻译 / 分包审校与发布**开箱即用**，无需额外依赖。
-- 若需云端直接执行 PDF 视觉转写与文字层提取：
-  1. 在 `.env` 中设置 `ENABLE_PDF_PIPELINE=1`（构建镜像时自动安装 `pymupdf`）；
-  2. 将本地工作区中的 `document_pipeline.py`、`census_borndigital.py`、`.kimi-code/`、`lingua/` 同步到云主机的 `./pipeline-scripts` 目录，取消 `docker-compose.yml` 中 `/pipeline-scripts:ro` 挂载注释并设置 `CLOUD_PIPELINE_SCRIPTS_DIR=/pipeline-scripts`；
+- 仓库与 Docker 镜像**已内置完整的 `pipeline-runtime/` 脚本**；若需云端直接执行 PDF 视觉转写与文字层提取：
+  1. 在 `.env` 中设置 `ENABLE_PDF_PIPELINE=1`（构建镜像时自动安装 `pymupdf` 与 `requests`）；
+  2. 重新构建并启动：`docker compose up -d --build`（无需手动拷贝或挂载脚本；仅在需要覆盖自定义脚本时，才需挂载 `./pipeline-scripts:/pipeline-scripts:ro` 并设置 `CLOUD_PIPELINE_SCRIPTS_DIR=/pipeline-scripts`）；
   3. 推荐云主机内存 **2 GB 以上**（无需 GPU，模型与 OCR 均走 API 调用）。
 
 ---

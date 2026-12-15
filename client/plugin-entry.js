@@ -121,7 +121,7 @@ function watchPipelineNotices() {
 
 function ReaderIcon({ size = 18, active = false }) { return h('span', { style: { color: active ? 'var(--dsw-alias-brand-primary)' : 'currentColor', display: 'inline-flex' } }, icon('book', size)) }
 return {
-  inject: ['slots', 'locale', 'sessions', 'layout', 'remote', 'remote.session', 'workspaces', 'uiWorkspace'],
+  inject: ['slots', 'locale', 'sessions', 'layout', 'remote', 'remote.session', 'remote.models', 'workspaces', 'uiWorkspace'],
   apply(ctx) {
     ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'paper-reader: dictionaries')
     const t = ctx.locale.bind(NS)
@@ -142,7 +142,8 @@ return {
         const key = SESSION_KEY_PREFIX + file
         const remembered = readStoredSession(key)
         const rememberedRow = remembered ? ctx.sessions.list.getSnapshot()?.byId?.[remembered] : null
-        if (remembered && (!file.startsWith('document:')||rememberedRow?.agentPreset==='reading-document') && face.sessionExists(remembered) && (!rememberedRow?.cwd || rememberedRow.cwd === workspacePath)) {
+        const rememberedPreset = rememberedRow?.agentPreset ?? rememberedRow?.projectionValues?.agentPreset
+        if (remembered && (!file.startsWith('document:')||rememberedPreset==='reading-document') && face.sessionExists(remembered) && (!rememberedRow?.cwd || rememberedRow.cwd === workspacePath)) {
           if (file.startsWith('pipeline:')) await face.renameSession(remembered, sessionTitle(file))
           return { id: remembered, reused: true }
         }
@@ -208,15 +209,18 @@ return {
             const result = await session.prompt([{ type: 'text', text }], 'queue')
             return result?.ok === true
               ? { ok: true }
-              : { ok: false, error: String(result?.error ?? result?.stopReason ?? 'prompt-rejected') }
+              : { ok: false, error: String(result?.error?.message ?? result?.error?.code ?? result?.error ?? result?.stopReason ?? 'prompt-rejected') }
           })
         } catch (error) {
           return { ok: false, error: String(error?.message ?? error) }
         }
       },
-      // 模型目录:宿主当前代际的 provider/model 清单(remote.session.modelCatalog)
+      // 模型目录:宿主当前代际的 provider/model 清单(DSH 0.3+ remote.models.catalog，兼容旧版 remote.session.modelCatalog)
       listModels: async () => {
-        const response = await ctx.remote.session.modelCatalog()
+        const readCatalog = typeof ctx.remote.models?.catalog === 'function'
+          ? () => ctx.remote.models.catalog()
+          : () => ctx.remote.session.modelCatalog()
+        const response = await readCatalog()
         if (response?.ok !== true) {
           throw new Error(`${response?.error?.code ?? 'model-catalog-failed'}: ${response?.error?.message ?? ''}`)
         }

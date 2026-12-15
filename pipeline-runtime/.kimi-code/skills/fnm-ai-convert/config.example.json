@@ -1,0 +1,13 @@
+{
+  "ocr": {
+    "paddle": {
+      "api_key": "",
+      "default_model": "paddleocr-vl-1.6"
+    },
+    "mineru": {
+      "api_key": "",
+      "api_key_env": "MINERU_API_KEY",
+      "model_version": "vlm"
+    }
+  }
+}

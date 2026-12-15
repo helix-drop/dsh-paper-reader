@@ -1,3 +1,5 @@
+import { resolvePythonBin } from '../shared/runtime-env.js'
+const PYTHON_BIN = resolvePythonBin()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -20,7 +22,7 @@ const read=async file=>JSON.parse(await fs.readFile(file,'utf8'))
 async function fixture(pages=1){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'review-hardening-')),source=path.join(root,'source.md'),target=path.join(root,'translated.md'),pdf=path.join(root,'source.pdf')
  const text='Patient C. est stable.\n',translation='患者 C 状况稳定。\n'
- await exec('/opt/homebrew/bin/python3',['-c',"import pymupdf,sys; d=pymupdf.open(); [(lambda p:p.insert_text((50,100),'Patient A. est stable.'))(d.new_page()) for _ in range(int(sys.argv[2]))]; d.save(sys.argv[1])",pdf,String(pages)])
+ await exec(PYTHON_BIN,['-c',"import pymupdf,sys; d=pymupdf.open(); [(lambda p:p.insert_text((50,100),'Patient A. est stable.'))(d.new_page()) for _ in range(int(sys.argv[2]))]; d.save(sys.argv[1])",pdf,String(pages)])
  await write(source,text);await write(target,translation)
  const block=markdownBlocks(text)[0]
  await write(source+'.source-map.json',{schemaVersion:1,view:'original',markdownSha256:hash(text),pdf:{file:'source.pdf',sha256:hash(await fs.readFile(pdf)),totalPages:pages},blocks:[{markdownBlockId:block.id,blockId:'source-1',type:block.type,pdfPages:[1],pdfPageRanges:[[1,1]],sourcePids:[],logicalPages:[1],regions:[]}]})
@@ -166,7 +168,7 @@ test('publication preview and confirmation are separate from model selection and
 
 test('image-only PDF evidence repairs a malformed response once and reuses the validated receipt',async()=>{
  const f=await fixture();try{
-  await exec('/opt/homebrew/bin/python3',['-c',"import pymupdf,sys,os; old=pymupdf.open(sys.argv[1]); pix=old[0].get_pixmap(); d=pymupdf.open(); p=d.new_page(); p.insert_image(p.rect,stream=pix.tobytes('png')); d.save(sys.argv[1]+'.scan'); old.close(); os.replace(sys.argv[1]+'.scan',sys.argv[1]); assert not d[0].get_text()",f.pdf])
+  await exec(PYTHON_BIN,['-c',"import pymupdf,sys,os; old=pymupdf.open(sys.argv[1]); pix=old[0].get_pixmap(); d=pymupdf.open(); p=d.new_page(); p.insert_image(p.rect,stream=pix.tobytes('png')); d.save(sys.argv[1]+'.scan'); old.close(); os.replace(sys.argv[1]+'.scan',sys.argv[1]); assert not d[0].get_text()",f.pdf])
   const map=await read(f.source+'.source-map.json');map.pdf.sha256=hash(await fs.readFile(f.pdf));await write(f.source+'.source-map.json',map)
   let calls=0;const args={manager:f.manager,task:f.task,auditDir:f.audit,packet:'001',issues:[{id:'i',kind:'content',issue:{blockId:'B0001',issue:'核对姓名'}}],selection:{provider:'fixture',model:'model'},onState:async()=>{},request:async(_p,images)=>{calls++;assert.equal(images.length,1);if(calls===1)return {text:'invalid JSON'};return {text:JSON.stringify({findings:[{issueId:'i',verdict:'source_inconsistency',evidence:[{page:1,quote:'Patient A.'}],reason:'图像明确'}]})}}}
   const evidence=await prepareSourceEvidence(args);assert.equal(calls,2);assert.equal((await prepareSourceEvidence(args)).cached,true);assert.equal(calls,2)

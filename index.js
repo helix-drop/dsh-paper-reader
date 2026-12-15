@@ -23,7 +23,7 @@ function sendJson(res, status, body) {
 
 /**
  * @param ctx - Host 上下文
- * @param config - 插件配置；`pipelineWorkspace` 指定 K-PdfToMd 根目录，`workspace` 指定历史论文阅读目录
+ * @param config - 插件配置；支持 `pipelineWorkspace`（文档处理工作区根目录）、`workspace`（历史论文阅读目录）、`publishRoot`（成品发布根目录）、`python`（Python 解释器路径）、`linguaGachaCli`（LinguaGacha CLI 路径）与 `headlessTranslation`（无头翻译开关）
  */
 export function apply(ctx, config) {
   const workspace = pinReadingWorkspace(config)

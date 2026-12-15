@@ -5,8 +5,8 @@ import { cloneOrCopyFile, streamFileSha256 } from './hygiene.js'
 import {loadSourceMap,sourceMapPath,taskSourcePdf,translationMapMatches} from './source-map.js'
 export function bilingualMarkdown(source,target,withParts=false){
   const src=markdownBlocks(source),dst=markdownBlocks(target),headings=new Map()
-  for(const i of src.map((_,i)=>i).sort((a,b)=>(src[a].level===2?0:1)-(src[b].level===2?0:1)))if(src[i].type==='heading'){const a=src[i].text.replace(/^#+\s*/,''),b=dst[i].text.replace(/^#+\s*/,'');const title=b+' | '+a;if(!headings.has(a))headings.set(a,title);if(!headings.has(b))headings.set(b,title)}
-  const rewrite=s=>s.replace(/\[\[#([^\]|]+)(?:\|[^\]]*)?\]\]/g,(_,label)=>`[[#${(headings.get(label)??label).replace(/\|/g,'\\|')}]]`)
+  for(const i of src.map((_,i)=>i).sort((a,b)=>(src[a].level===2?0:1)-(src[b].level===2?0:1)))if(src[i].type==='heading'){const a=src[i].text.replace(/^#+\s*/,''),b=dst[i].text.replace(/^#+\s*/,'');const aClean=a.replace(/\s*\[\^[^\]]+\]/g,'').trim(),bClean=b.replace(/\s*\[\^[^\]]+\]/g,'').trim();const title=bClean+' | '+aClean;for(const k of [a,b,aClean,bClean])if(k&&!headings.has(k))headings.set(k,title)}
+  const rewrite=s=>s.replace(/\[\[#((?:[^\[\]|]|\[\^[^\]]+\]|\[(?!\^))+?)(?:\|(?:[^\[\]]|\[\^[^\]]+\]|\[(?!\^))*?)?\]\]/g,(_,label)=>{const clean=label.replace(/\s*\[\^[^\]]+\]/g,'').trim();return `[[#${(headings.get(label)??headings.get(clean)??clean).replace(/\|/g,'\\|')}]]`})
   const parts=src.map((s,i)=>{
     const d=dst[i]
     if(s.type==='heading')return '#'.repeat(s.level)+' '+d.text.replace(/^#+\s*/,'')+' | '+s.text.replace(/^#+\s*/,'')
@@ -71,7 +71,8 @@ export async function buildPublication(manager,t){
   for(const [name,entry]of assets)files.push({name,...entry})
   const bundle=path.join(manager.dir(t.id),'publication');await fs.mkdir(bundle,{recursive:true})
   const title=t.name.replace(/[\/\\:\0]/g,'_').replace(/^\.+/,'').trim();if(!title)throw new Error('发布目录名称无效')
-  const destination=path.join(manager.publishRoot,title),manifest=[],prevPublished=t.publishedFiles??t.publication?.publishedFiles??{}
+  const existingDest=(t.publication?.published||t.publication?.reuseDestination)&&typeof t.publication?.destination==='string'&&path.resolve(t.publication.destination).startsWith(path.resolve(manager.publishRoot)+path.sep)?path.resolve(t.publication.destination):null
+  const destination=existingDest??path.join(manager.publishRoot,title),manifest=[],prevPublished=t.publishedFiles??t.publication?.publishedFiles??{}
   for(const f of files){
     const output=path.join(bundle,f.name);await fs.mkdir(path.dirname(output),{recursive:true})
     let newHash,byteCount
@@ -80,7 +81,7 @@ export async function buildPublication(manager,t){
     const oldHash=await streamFileSha256(path.join(destination,f.name)).catch(()=>null)
     manifest.push({name:f.name,sha256:newHash,source:f.source,bytes:byteCount,conflict:!!oldHash&&oldHash!==newHash&&oldHash!==prevPublished[f.name]})
   }
-  return {files:manifest,destination,bundle,validated:true,semanticVerified:false,published:false,publishedFiles:prevPublished,message:'阅读成品清单已生成；人工修改的同名文件不会覆盖'}
+  return {files:manifest,destination,reuseDestination:Boolean(existingDest),bundle,validated:true,semanticVerified:false,published:false,publishedFiles:prevPublished,message:'阅读成品清单已生成；人工修改的同名文件不会覆盖'}
 }
 export async function commitPublication(manager,t,accepted){
   if(accepted!==true)throw new Error('请确认已查看校验与审校结论')

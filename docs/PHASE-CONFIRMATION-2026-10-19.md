@@ -19,4 +19,4 @@
 | 模型与发布替身 | 浏览器测试替换了付费处理与发布内容，只验证界面操作、确认保存及阶段调度；没有调用真实模型或发布真实文献。测试替身曾缺少 publication.files 导致完成页报错，补齐替身字段后完成页正常显示 |
 | 宿主范围 | 本轮没有重载正在运行的 DeepSeek Harness，也未验证其进程已加载新模块；需重新加载插件或重启宿主后使用新确认流程 |
 
-实现位于 client.js、modules/pipeline/phases.js、tasks.js、routes.js、session-execution.js、index.js、glossary.js 和 preset.js。运行目录的 .kimi-code/AGENTS.md 已补入同一阶段规则，并保留原规则备份。测试日志、隔离界面事件、截图及修改前快照保存在 /Users/hao/New-Of-DSH/outputs/phase-confirmation-2026-10-19。
+实现位于 client.js、modules/pipeline/phases.js、tasks.js、routes.js、session-execution.js、index.js、glossary.js 和 preset.js。运行目录的 .kimi-code/AGENTS.md 已补入同一阶段规则，并保留原规则备份。测试日志、隔离界面事件、截图及修改前快照保存在本地归档目录（`<outputs>/phase-confirmation-2026-10-19`）。

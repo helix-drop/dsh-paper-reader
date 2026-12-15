@@ -1,6 +1,6 @@
 # 阅读插件迁移结果
 
-2026-10-15，已完成迁移并切换正式 DSH 宿主。当前数据根为 `/Users/hao/Library/Application Support/DSH/PaperReader`，论文库为其 `papers` 子目录。宿主进程已打开该目录下的 `.pipeline/catalog.sqlite`，两个订阅适配服务也已从新目录启动。
+2026-10-15，已完成迁移并切换正式 DSH 宿主。当前数据根为 `~/Library/Application Support/DSH/PaperReader`（macOS 默认托管工作区），论文库为其 `papers` 子目录。宿主进程已打开该目录下的 `.pipeline/catalog.sqlite`，两个订阅适配服务也已从新目录启动。
 
 本次采用兼容目录结构，保留 `Book`、`.pipeline`、`papers` 和处理脚本的相对位置，避免为了改目录层级而同时重写整条流水线。它们现在全部位于独立工作区，插件源码仍单独放在开发项目中。此前方案中的 `documents/tasks/catalog/runtime` 分层尚未实施，不影响当前数据与主要处理入口解除旧目录依赖。
 

@@ -223,7 +223,156 @@ export function compactCleaningUnits(structural,common,blocks,sourceFingerprint,
  return partitionCleaningCandidates(structural,common,blocks,sourceFingerprint,language,maxChars,{...options,enableAutoPass:options.enableAutoPass===true}).units
 }
 
-const HOUSEKEEPING_DROP_RE=/\b(?:duplicate|duplicated|already\s+(?:in|merged|kept|grouped|included|resolved)|merged\s+into|see\s+(?:above|earlier|group))\b|重复|已(?:归并|合并|保留|收录|处理)|并入/iu
+const HOUSEKEEPING_DROP_RE=/\b(?:duplicate|duplicated|already\s+(?:in|merged|kept|grouped|included|resolved|handled|processed)|merged\s+into|see\s+(?:above|earlier|group)|keep\s+separately|separate\s+(?:entry|group))\b|重复|已(?:在?(?:前文|上文|先前|前述|他组|前组))?(?:归并|合并|保留|收录|处理)|并入|保留独立条目|单独(?:保留|处理|成组)|另行(?:保留|处理)/iu
+
+function resolveGroupPolicy(group,entry){
+ const rawTier=String(group?.tier??'').trim().toLowerCase()
+ const promotionDomain=rawTier==='domain'?normalizeGlossaryDomains([group?.domain])[0]??'':''
+ const promotionTier=rawTier==='domain'&&promotionDomain?'domain':rawTier==='local'?'local':'common'
+ const requestedPublic=rawTier==='local'?false:(typeof group?.publicEligible==='boolean'?group.publicEligible:!entry?.bookSpecific)
+ return {promotionTier,promotionDomain,requestedPublic,key:`${promotionTier}|${promotionDomain}|${requestedPublic}`}
+}
+
+function reconcileDeltaGroups(rawGroups,resolveEntry,byId){
+ const resolvedDst=(m,orig,action)=>text(m?.dst)?m.dst.trim():(action==='drop'?orig?.dst??orig?.src??'':orig?.dst??orig?.src??'')
+ const isHousekeeping=(m,group)=>HOUSEKEEPING_DROP_RE.test(`${m?.reason??''} ${group?.reason??''}`)
+ // Phase 1: filter empty groups / placeholder drops and collapse safe intra-group duplicates.
+ let prepared=[]
+ for(const group of rawGroups){
+  if(!Array.isArray(group?.members)||!group.members.length)continue
+  let validMembers=group.members.filter(m=>{
+   const entry=resolveEntry(m)
+   if(!entry&&m?.action==='drop'&&(!text(m?.dst)||m?.reason==='占位'))return false
+   return true
+  })
+  if(!validMembers.length)continue
+  const byEntry=new Map()
+  for(const m of validMembers){const e=resolveEntry(m);if(!e)continue;const list=byEntry.get(e.entryId)??[];list.push(m);byEntry.set(e.entryId,list)}
+  const collapsed=new Map()
+  for(const [eid,list] of byEntry){
+   if(list.length<2)continue
+   const orig=byId.get(eid),keeps=list.filter(m=>(m.action??'keep')==='keep'),drops=list.filter(m=>m.action==='drop')
+   if(keeps.length+drops.length!==list.length)continue
+   if(keeps.length>=1){
+    const keptDsts=[...new Set(keeps.map(m=>resolvedDst(m,orig,'keep')).filter(Boolean))]
+    if(keptDsts.length===1&&drops.every(d=>!text(d.dst)||d.dst.trim()!==keptDsts[0]||isHousekeeping(d,group))){
+     const dropNote=drops.find(d=>text(d.reason))?.reason?.trim()
+     collapsed.set(eid,{...keeps[0],...(text(keeps[0].reason)||!dropNote?{}:{reason:dropNote})})
+    }
+   }else if(drops.length>1){
+    const dropNote=drops.find(d=>text(d.reason))?.reason?.trim()
+    collapsed.set(eid,{...drops[0],...(text(drops[0].reason)||!dropNote?{}:{reason:dropNote})})
+   }
+  }
+  if(collapsed.size){
+   const emitted=new Set()
+   validMembers=validMembers.flatMap(m=>{
+    const e=resolveEntry(m);if(!e||!collapsed.has(e.entryId))return [m]
+    if(emitted.has(e.entryId))return []
+    emitted.add(e.entryId);return [collapsed.get(e.entryId)]
+   })
+  }
+  prepared.push({group,members:validMembers})
+ }
+
+ const buildIndex=list=>{
+  const idx=new Map()
+  for(let gIdx=0;gIdx<list.length;gIdx++){
+   const {group,members}=list[gIdx]
+   for(let mIdx=0;mIdx<members.length;mIdx++){
+    const member=members[mIdx],entry=resolveEntry(member)
+    if(!entry)continue
+    const action=member.action??'keep'
+    const arr=idx.get(entry.entryId)??[]
+    arr.push({gIdx,mIdx,group,member,entry,action,dst:resolvedDst(member,entry,action),uncertain:Boolean(group.uncertain),category:normalizeGlossaryCategory(group.category,normalizeGlossaryCategory(entry.category,'concept'))})
+    idx.set(entry.entryId,arr)
+   }
+  }
+  return idx
+ }
+
+ // Phase 2A: remove cross-group housekeeping drops when a keep exists (in either order)
+ // and deduplicate redundant cross-group drops.
+ const removedA=new Set(),patchedReasonA=new Map()
+ for(const occ of buildIndex(prepared).values()){
+  if(occ.length<2)continue
+  if(new Set(occ.map(o=>o.gIdx)).size<occ.length)continue
+  if(occ.some(o=>!['keep','drop'].includes(o.action)))continue
+  const keeps=occ.filter(o=>o.action==='keep'),drops=occ.filter(o=>o.action==='drop')
+  if(keeps.length>=1&&drops.length>=1){
+   for(const d of drops)if(isHousekeeping(d.member,d.group))removedA.add(`${d.gIdx}:${d.mIdx}`)
+  }else if(keeps.length===0&&drops.length>=2){
+   const note=drops.find(d=>text(d.member.reason))?.member.reason?.trim()
+   if(!text(drops[0].member.reason)&&note)patchedReasonA.set(`${drops[0].gIdx}:${drops[0].mIdx}`,note)
+   for(const d of drops.slice(1))removedA.add(`${d.gIdx}:${d.mIdx}`)
+  }
+ }
+ if(removedA.size||patchedReasonA.size){
+  prepared=prepared.map((item,gIdx)=>({
+   group:item.group,
+   members:item.members.flatMap((m,mIdx)=>{
+    const k=`${gIdx}:${mIdx}`
+    if(removedA.has(k))return []
+    const note=patchedReasonA.get(k)
+    return [note?{...m,reason:note}:m]
+   })
+  })).filter(item=>item.members.length>0)
+ }
+
+ // Phase 2B: fold contradiction-free cross-group duplicate keeps when at least one side
+ // is a singleton or the multi-member groups share the exact same resolved member set.
+ // Overlapping multi-member groups with distinct members, differing dst/uncertain/category,
+ // or genuine keep-vs-drop contradictions remain untouched so validation rejects them.
+ const groupSig=item=>{
+  const ids=[]
+  for(const m of item.members){const e=resolveEntry(m);if(!e)return null;ids.push(e.entryId)}
+  return [...new Set(ids)].sort().join('|')
+ }
+ const removedB=new Set()
+ for(const occ of buildIndex(prepared).values()){
+  if(occ.length<2)continue
+  if(new Set(occ.map(o=>o.gIdx)).size<occ.length)continue
+  if(!occ.every(o=>o.action==='keep'))continue
+  const dsts=new Set(occ.map(o=>o.dst).filter(Boolean))
+  if(dsts.size!==1)continue
+  if(new Set(occ.map(o=>o.uncertain)).size!==1)continue
+  if(new Set(occ.map(o=>o.category)).size!==1)continue
+  const singles=occ.filter(o=>prepared[o.gIdx].members.length===1)
+  const multis=occ.filter(o=>prepared[o.gIdx].members.length>1)
+  const foldNonConflicting=items=>{
+   const keeper=items.find(item=>!isHousekeeping(item.member,item.group))??items[0]
+   const keeperPolicy=resolveGroupPolicy(keeper.group,keeper.entry).key
+   let foldedAll=true
+   for(const item of items){
+    if(item===keeper)continue
+    if(isHousekeeping(item.member,item.group)||resolveGroupPolicy(item.group,item.entry).key===keeperPolicy){
+     removedB.add(`${item.gIdx}:${item.mIdx}`)
+    }else{
+     foldedAll=false
+    }
+   }
+   return foldedAll
+  }
+  if(multis.length===1){
+   for(const s of singles)removedB.add(`${s.gIdx}:${s.mIdx}`)
+  }else if(multis.length===0&&singles.length>=2){
+   foldNonConflicting(singles)
+  }else if(multis.length>=2){
+   const sigs=multis.map(m=>groupSig(prepared[m.gIdx]))
+   if(sigs.every(s=>s&&s===sigs[0])&&foldNonConflicting(multis)){
+    for(const s of singles)removedB.add(`${s.gIdx}:${s.mIdx}`)
+   }
+  }
+ }
+ if(removedB.size){
+  prepared=prepared.map((item,gIdx)=>({
+   group:item.group,
+   members:item.members.filter((_,mIdx)=>!removedB.has(`${gIdx}:${mIdx}`))
+  })).filter(item=>item.members.length>0)
+ }
+
+ return prepared.map(({group,members})=>({...group,members}))
+}
 
 export function applyConsolidation(unit,record,previous,common,language){
  const rawGroups=record?.groups??record?.decisions
@@ -236,51 +385,17 @@ export function applyConsolidation(unit,record,previous,common,language){
 
  const processGroup=(group,isDefault=false)=>{
   if(!Array.isArray(group.members)||!group.members.length){if(deltaMode)return;throw new Error('术语分组缺少含义、范围或公共表准入判定')}
-  let validMembers=group.members.filter(m=>{
-   const entry=resolveEntry(m)
-   if(!entry&&m?.action==='drop'&&(!text(m?.dst)||m?.reason==='占位'))return false
-   return true
-  })
-  if(deltaMode&&!isDefault&&validMembers.length){
-   const byEntry=new Map()
-   for(const m of validMembers){const e=resolveEntry(m);if(!e)continue;const list=byEntry.get(e.entryId)??[];list.push(m);byEntry.set(e.entryId,list)}
-   const collapsed=new Map()
-   for(const [eid,list] of byEntry){
-    if(list.length<2)continue
-    const orig=byId.get(eid),keeps=list.filter(m=>(m.action??'keep')==='keep'),drops=list.filter(m=>m.action==='drop')
-    if(keeps.length+drops.length!==list.length)continue
-    if(keeps.length>=1){
-     const keptDsts=[...new Set(keeps.map(m=>(text(m.dst)?m.dst.trim():(orig?.dst??orig?.src??'')).trim()).filter(Boolean))]
-     if(keptDsts.length===1&&drops.every(d=>!text(d.dst)||d.dst.trim()!==keptDsts[0])){
-      const dropNote=drops.find(d=>text(d.reason))?.reason?.trim()
-      collapsed.set(eid,{...keeps[0],...(text(keeps[0].reason)||!dropNote?{}:{reason:dropNote})})
-     }
-    }else if(drops.length>1){
-     collapsed.set(eid,drops[0])
-    }
-   }
-   if(collapsed.size){
-    const emitted=new Set()
-    validMembers=validMembers.flatMap(m=>{
-     const e=resolveEntry(m);if(!e||!collapsed.has(e.entryId))return [m]
-     if(emitted.has(e.entryId))return []
-     emitted.add(e.entryId);return [collapsed.get(e.entryId)]
-    })
-   }
-   validMembers=validMembers.filter(m=>{
-    const e=resolveEntry(m)
-    if(e&&seen.has(e.entryId)&&translations.has(normalize(e.src))&&m?.action==='drop'&&HOUSEKEEPING_DROP_RE.test(`${m?.reason??''} ${group?.reason??''}`))return false
-    return true
-   })
-  }
+  const validMembers=group.members
   if(!validMembers.length)return
   if(!deltaMode&&!isDefault&&(!categories.has(group.category)||!text(group.reason)||!text(group.scope)||typeof group.uncertain!=='boolean'||typeof group.publicEligible!=='boolean'||!text(group.publicReason)))throw new Error('术语分组缺少含义、范围或公共表准入判定')
   for(const member of validMembers){
    const entry=resolveEntry(member),action=member.action??'keep'
-   if(deltaMode&&action==='drop'&&!text(member.reason))member.reason=text(group.reason)?group.reason.trim():'非核心学术术语'
+   const memberReason=deltaMode&&action==='drop'&&!text(member.reason)?(text(group.reason)?group.reason.trim():'非核心学术术语'):member.reason
    const dst=text(member.dst)?member.dst.trim():(action==='drop'||deltaMode?entry?.dst??entry?.src:'')
-   if(!entry||seen.has(entry.entryId)||!text(dst)||!['keep','drop'].includes(action)||action==='drop'&&!text(member.reason)){
-    const label=`${unit.unitId} 条目 ${member?.id??member?.entryId??'?'}${entry?` (${entry.src})`:''}`
+   const detail=!entry?'未知条目编号':seen.has(entry.entryId)?'条目重复且存在冲突或跨多成员组重叠':!['keep','drop'].includes(action)?`非法 action=${action}`:!text(dst)?'缺少译文 dst':action==='drop'&&!text(memberReason)?'drop 缺少理由':null
+   if(detail){
+    const unitLabel=record?.wireUnitId?`${record.wireUnitId}/${unit.unitId}`:unit.unitId
+    const label=`${unitLabel} 条目 ${member?.id??member?.entryId??'?'}${entry?` (${entry.src})`:''}：${detail}`
     throw new Error(`术语全表归并遗漏、重复或添加了原文之外的条目（${label}；请调用 run 并传 options.retryErrors=true 仅重跑异常分片，切勿手改 records.json）`)
    }
    seen.add(entry.entryId)
@@ -290,14 +405,12 @@ export function applyConsolidation(unit,record,previous,common,language){
   const reason=text(group.reason)?group.reason.trim():(validMembers.find(m=>text(m.reason))?.reason?.trim()||firstEntry?.proposals?.[0]?.meaning||'按原文语境采用')
   const scope=text(group.scope)?group.scope.trim():'本书语境'
   const uncertain=Boolean(group.uncertain)
-  const rawTier=String(group.tier??'').trim().toLowerCase()
-  const promotionDomain=rawTier==='domain'?normalizeGlossaryDomains([group.domain])[0]??'':''
-  const promotionTier=rawTier==='domain'&&promotionDomain?'domain':rawTier==='local'?'local':'common'
-  const requestedPublic=rawTier==='local'?false:(typeof group.publicEligible==='boolean'?group.publicEligible:!firstEntry?.bookSpecific)
+  const {promotionTier,promotionDomain,requestedPublic}=resolveGroupPolicy(group,firstEntry)
   const publicReason=text(group.publicReason)?group.publicReason.trim():(requestedPublic?'术语明确，待联合审校确认':'本书特定用法，保留在本书')
   const members=validMembers.map(m=>{
    const orig=resolveEntry(m),action=m.action??'keep',dst=(text(m.dst)?m.dst:orig.dst).trim()
-   return {...orig,evidence:orig.evidence.map(e=>e.contextId?unit.contexts.find(c=>c.contextId===e.contextId):e),dst,action,...(m.reason?{reason:m.reason}:{})}
+   const mReason=deltaMode&&action==='drop'&&!text(m.reason)?(text(group.reason)?group.reason.trim():'非核心学术术语'):m.reason
+   return {...orig,evidence:orig.evidence.map(e=>e.contextId?unit.contexts.find(c=>c.contextId===e.contextId):e),dst,action,...(mReason?{reason:mReason}:{})}
   })
   const conceptId='concept-'+hash(members.map(m=>m.entryId).sort().join('|')).slice(0,24)
   const groupLocal=!requestedPublic||Boolean(unit.autoPass)||members.some(m=>m.action==='keep'&&(m.bookSpecific||m.publicOptions.some(o=>o.dst!==m.dst)||Boolean(isNonUniversalPublicTerm(m.src,m.dst))))
@@ -323,7 +436,8 @@ export function applyConsolidation(unit,record,previous,common,language){
   }
  }
 
- for(const group of rawGroups)processGroup(group,false)
+ const groupsToProcess=deltaMode?reconcileDeltaGroups(rawGroups,resolveEntry,byId):rawGroups
+ for(const group of groupsToProcess)processGroup(group,false)
  if(deltaMode){
   const defaultMemberReason=unit.autoPass?AUTO_PASS_REASON:'默认保留在本书'
   for(const entry of unit.entries)if(!seen.has(entry.entryId)){

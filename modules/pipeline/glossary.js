@@ -453,7 +453,7 @@ export function glossaryTransportUnits(kind,units){
  })
  const restore=record=>{
   const map=maps.get(record.unitId);if(!map)return record
-  const result=structuredClone(record);result.unitId=map.unit.unitId;if(kind==='consolidation')result.delta=true
+  const result=structuredClone(record);result.unitId=map.unit.unitId;result.wireUnitId=record.unitId;if(kind==='consolidation')result.delta=true
   for(const term of result.terms??[]){if(term.blockId)term.blockId=reverseBlocks.get(term.blockId)??term.blockId;if(term.evidence?.blockId)term.evidence.blockId=reverseBlocks.get(term.evidence.blockId)??term.evidence.blockId}
   for(const group of result.groups??result.decisions??[])for(const member of group.members??[])if(member.entryId)member.entryId=map.entries.get(member.entryId)??member.entryId
   return result
@@ -715,7 +715,19 @@ export async function analyseBookGlossary(manager,t,options={}){
  await atomic(path.join(directory,'structural-cleaned.json'),structural);await atomic(path.join(directory,'cleaning-inventory.json'),{units:cleaningUnits,autoPassCount:partitioned.autoPass.count});await atomic(path.join(directory,'auto-pass.json'),partitioned.autoPass)
  const empty={effective:[],overrides:[]},acceptRecord=(r,u)=>{try{applyConsolidation(u,r,empty,common,language);return true}catch{return false}}
  const groupRecords=await runUnits(manager,t,'consolidation',cleaningUnits,prompts.consolidation,status,{...options,acceptRecord})
- const parts=[...cleaningUnits.map(u=>applyConsolidation(u,groupRecords.find(r=>r.unitId===u.unitId),empty,common,language)),...(partitioned.autoPassUnit?[applyConsolidation(partitioned.autoPassUnit,{unitId:partitioned.autoPassUnit.unitId,delta:true,groups:[]},empty,common,language)]:[])]
+ const parts=[],consolidationErrors=[]
+ for(const u of cleaningUnits){
+  const rec=groupRecords.find(r=>r.unitId===u.unitId)
+  try{parts.push(applyConsolidation(u,rec,empty,common,language))}
+  catch(err){consolidationErrors.push({unit:rec?.wireUnitId??u.unitId,err})}
+ }
+ if(consolidationErrors.length){
+  const first=consolidationErrors[0].err
+  if(consolidationErrors.length===1)throw first
+  const others=consolidationErrors.slice(1).map(x=>x.unit),preview=others.slice(0,5).join('、')+(others.length>5?` 等 ${others.length} 个`:'')
+  throw new Error(`${first.message}；另有 ${others.length} 个异常分片：${preview}`)
+ }
+ if(partitioned.autoPassUnit)parts.push(applyConsolidation(partitioned.autoPassUnit,{unitId:partitioned.autoPassUnit.unitId,delta:true,groups:[]},empty,common,language))
  const result=Object.fromEntries(['shared','overrides','additions','effective','groups','rejected','unresolved'].map(k=>[k,parts.flatMap(p=>p[k])]))
  if(new Set(result.effective.map(e=>normalTerm(e.src))).size!==result.effective.length)throw new Error('合并术语表仍有重复冲突')
  const effectiveKeys=new Set(result.effective.map(e=>normalTerm(e.src))),cleaned={terms:structural.terms.filter(term=>effectiveKeys.has(normalTerm(term.src))),dropped:[...structural.dropped,...result.rejected.map(candidate=>({candidate,reason:candidate.reason,stage:'cleaning'}))]}

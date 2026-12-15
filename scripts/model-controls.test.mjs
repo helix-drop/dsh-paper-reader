@@ -128,7 +128,7 @@ test('one-click create-and-start uses remembered transcription models without op
    if(route.endsWith('/confirm-phase'))return {id:'t-new',reused:false,input:{type:'pdf'},worker:{provider:'fixture',model:'vis'},phaseApproval:{phase:'transcription',orchestratorModel:'fixture/orch'}}
    return {}
   },
-  setSelected(){},setDetailTab(){},setPhase(){},setNewForm(){},setTask(){},setWorkerChoice(){},setFallback1(){},setFallback2(){},setModelKey(){},setOrchestratorEffort(){},setMessage(){},
+  setSelected(){},setDetailTab(){},setPhase(){},setNewForm(){},setTask(){},setWorkerChoice(){},setWorkerInputMode(){},setFallback1(){},setFallback2(){},setModelKey(){},setOrchestratorEffort(){},setMessage(){},
   setPhaseRequest:v=>{openedDialog=v},
   rememberPrefs(){},
   executeStage:async(t,stage,opts)=>{executed={id:t.id,stage,opts}}

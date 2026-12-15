@@ -43,4 +43,4 @@ OCR 按用户补充意见改为按需裁图。编排模型查看原页，向 doc
 
 验证合计 240 项通过，未发起收费模型或云端 OCR 请求。检查没有覆盖宿主界面的完整交互、真实云端响应质量或整本书语义审校；宿主重新加载插件后的运行行为尚未实测。实际使用的脚本已直接更新至独立阅读目录，插件源码位于当前仓库。先前只读审查报告保留为修改前记录，本文件记录本次实施状态。
 
-修改前备份、差异和测试日志位于 [实施证据目录](/Users/hao/New-Of-DSH/outputs/pipeline-simplification-2026-10-19)。[结构修复结果](/Users/hao/New-Of-DSH/outputs/pipeline-simplification-2026-10-19/translation-repair-result.json) 记录本书的五处修复与检查结果，[原生日志恢复回放](/Users/hao/New-Of-DSH/outputs/pipeline-simplification-2026-10-19/native-recovery-replay.json) 记录可复用范围；任务内保存修复前内容及逐段修改依据。备份只用于保存已有工作，不会以 Git 基线覆盖用户本轮之前的修改。
+修改前备份、差异和测试日志保存在本地实施证据目录（`<outputs>/pipeline-simplification-2026-10-19`，含 `translation-repair-result.json` 与 `native-recovery-replay.json`）；任务内保存修复前内容及逐段修改依据。备份只用于保存已有工作，不会以 Git 基线覆盖用户本轮之前的修改。

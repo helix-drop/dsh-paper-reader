@@ -20,9 +20,12 @@ test('evidence resolves isolated selected book instead of guessing document root
  const f=await fixture();try{
   const result=await evidenceSummary(f.manager,f.task),c=result.chapters[0]
   assert.equal(c.paths.selectedBook,f.book);assert.equal(c.paths.actions,path.join(f.book,'ai_convert/actions/chapter_001.json'));assert.equal(c.paths.similarity,null)
+  assert.deepEqual(c.actions,{pages:[1],reasons:['SUSPICIOUS: gap']})
+  assert.equal(result.deliveredChapters,1)
   assert.equal(c.executionFinished,true);assert.equal(c.qualityStatus,'pending');assert.equal(c.pageBudgets[0].used,3)
   assert.ok(!JSON.stringify(result).includes('unneeded detail'));assert.ok(JSON.stringify(result).length<4000)
-  assert.equal((await evidenceSummary(f.manager,f.task,{chapterId:'002'})).chapters.length,0)
+  const filtered=await evidenceSummary(f.manager,f.task,{chapterId:'002'})
+  assert.equal(filtered.chapters.length,0);assert.equal(filtered.deliveredChapters,1)
   assert.deepEqual(await evidenceSummary(f.manager,f.task,{chapterId:'chapter_001'}),await evidenceSummary(f.manager,f.task,{chapterId:'001'}))
   await assert.rejects(evidenceSummary(f.manager,f.task,{chapterId:'chapter_001/../../outside'}),/编号无效/)
   await assert.rejects(evidenceSummary(f.manager,f.task,{chapterId:'../../outside'}),/编号无效/)

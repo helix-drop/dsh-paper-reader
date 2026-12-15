@@ -1,0 +1,51 @@
+[
+  {
+    "src": "\\[\\[[^\\]]+\\]\\]",
+    "dst": "",
+    "info": "Obsidian 双链 [[目标]] — 链接目标是文件名,翻译即断链,必须原样保留",
+    "regex": false,
+    "case_sensitive": false
+  },
+  {
+    "src": "\\[\\^[^\\]\\s]+\\]:?",
+    "dst": "",
+    "info": "脚注引用与定义前缀 [^c001-1] / [^c001-1]:",
+    "regex": false,
+    "case_sensitive": false
+  },
+  {
+    "src": "\\[footnote-\\d+\\](\\\\\\d+)?",
+    "dst": "",
+    "info": "页脚注块前缀 [footnote-158]\\1（fnm 管线的另一种脚注格式）",
+    "regex": false,
+    "case_sensitive": false
+  },
+  {
+    "src": "#{1,6}(?=\\s)",
+    "dst": "",
+    "info": "Markdown 标题前缀 #/##/###",
+    "regex": false,
+    "case_sensitive": false
+  },
+  {
+    "src": ">(?=\\s)",
+    "dst": "",
+    "info": "Markdown 引用块前缀 >",
+    "regex": false,
+    "case_sensitive": false
+  },
+  {
+    "src": "<br>",
+    "dst": "",
+    "info": "换行符 Line break",
+    "regex": false,
+    "case_sensitive": false
+  },
+  {
+    "src": "\\s",
+    "dst": "",
+    "info": "空白符 Whitespace",
+    "regex": false,
+    "case_sensitive": false
+  }
+]

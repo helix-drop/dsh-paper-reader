@@ -1,3 +1,5 @@
+import { resolvePythonBin } from '../shared/runtime-env.js'
+const PYTHON_BIN = resolvePythonBin()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -17,7 +19,7 @@ p2 = doc.new_page(width=595, height=842)
 p2.insert_text((50, 72), 'Notes and References\\n1. Arnaud, C. 2006.\\n2. Grasset publication.')
 doc.save('${filePath}')
 `
-  const res = spawnSync('/opt/homebrew/bin/python3', ['-c', code])
+  const res = spawnSync(PYTHON_BIN, ['-c', code])
   if (res.status !== 0) throw new Error(res.stderr.toString())
 }
 

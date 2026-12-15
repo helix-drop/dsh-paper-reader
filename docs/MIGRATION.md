@@ -10,7 +10,7 @@
 
 | 依赖 | 当前实现 | 迁移要求 |
 |---|---|---|
-| 工作区根 | `modules/pipeline/index.js` 默认使用 `/Users/hao/K-PdfToMd` | 新增独立数据根和处理运行时根，保留明确的旧项目导入入口 |
+| 工作区根 | `modules/pipeline/index.js` 旧版默认使用遗留目录 `<LEGACY_WORKSPACE>` | 新增独立数据根和处理运行时根，保留明确的旧项目导入入口 |
 | 历史书籍 | `legacy.js` 保存原文、译文、PDF、审计和预算的绝对路径 | 把成果及其引用附件复制到独立数据目录，保存原始来源记录 |
 | 新任务 | `tasks.js` 把任务、书签、上传文件和文档版本放在旧项目 `.pipeline` 中 | 整体保留任务 ID、documentId、块 ID、版本记录、书签及预算 |
 | 检索与整理 | `storage.js` 的 SQLite 保存目录、隐藏状态及索引 | 用 SQLite 在线备份取得一致快照；在副本迁移路径，保留目录与隐藏状态 |
@@ -21,7 +21,7 @@
 
 ## 目标布局与实施顺序
 
-建议将长期数据放在 `/Users/hao/Library/Application Support/DSH/PaperReader`，插件源码与可升级的处理运行时分别管理。此路径为方案建议，当前配置未切换。代码升级不应要求移动全部书籍，插件删除也不应连带删除文献。
+建议将长期数据放在 `~/Library/Application Support/DSH/PaperReader`（macOS；Linux/Windows 对应各自标准用户数据目录），插件源码与可升级的处理运行时分别管理。此路径为方案建议，当前配置未切换。代码升级不应要求移动全部书籍，插件删除也不应连带删除文献。
 
 | 目录 | 内容 |
 |---|---|
@@ -56,4 +56,4 @@
 
 文献列表改用分隔线，保留开始阅读，归类、隐藏和删除放入更多菜单。搜索框在外框显示焦点，任务页加强下一步区域的层级，侧栏和导航按容器宽度调整。验证记录见 `UI-VERIFICATION.md`。
 
-只读盘点可在插件目录运行 `node scripts/audit-migration.mjs /Users/hao/K-PdfToMd`；标准输出即 JSON，保存结果不会改动旧项目。盘点结果见 `migration-inventory.json`。
+只读盘点可在插件目录运行 `node scripts/audit-migration.mjs <LEGACY_WORKSPACE>`；标准输出即 JSON，保存结果不会改动旧项目。盘点结果见 `migration-inventory.json`。

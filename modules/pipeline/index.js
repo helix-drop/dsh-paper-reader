@@ -45,7 +45,7 @@ const ENTRY_FILES = {
   'worker 调用': [`${SKILL}/scripts/worker_call.py`],
   '程序校验与装配': ['gate_check.py', 'verify_page_json.py', 'assemble_chapter.py', 'assemble_book.py', 'verify_output.py'].map(f => `${SKILL}/scripts/${f}`),
   '术语管理': [LINGUAGACHA_CLI],
-  '段落翻译': ['/Applications/LinguaGacha.app/Contents/MacOS/LinguaGacha'],
+  '段落翻译': [LINGUAGACHA_CLI],
   '译文检查': ['lingua/check_translation.py'],
   '发布': ['publish-book'],
   '独立语义审校': ['book-translation-review/SKILL.md'],
@@ -115,7 +115,12 @@ export function installPipelineModule(ctx, config) {
   let savedReplaced = []; try { savedReplaced = JSON.parse(readFileSync(replacedSessionFile, 'utf8')) } catch {}
   const replacedSessions = new Set(Array.isArray(savedReplaced) ? savedReplaced.filter(x => typeof x === 'string') : [])
   const authorizationFile=path.join(root,'.pipeline/dsh-task-authorizations.json');let authorizations={};try{authorizations=JSON.parse(readFileSync(authorizationFile,'utf8'))}catch{}
-  const manager = new TaskManager(root, readingWorkspace())
+  const manager = new TaskManager(root, readingWorkspace(), {
+    publishRoot: config?.publishRoot,
+    python: config?.python,
+    cliExecutable: config?.linguaGachaCli,
+    headlessTranslation: config?.headlessTranslation ?? (process.platform !== 'darwin' && !process.env.LINGUAGACHA_CLI),
+  })
   manager.notices = createNoticeStore(path.join(root, '.pipeline/notices.json'))
   manager.requireExecutionSessions=true
   manager.requireHarnessModels=true
@@ -125,21 +130,6 @@ export function installPipelineModule(ctx, config) {
     ctx.on('dispose',()=>{void service.close();if(manager.modelService===service)manager.modelService=null})
   })
   let presetRegistry, presetReady
-  ctx.inject(['agentPresets'], c => {
-    presetRegistry = c.agentPresets
-    const registerPreset = async () => {
-      if (c.agentPresets.definitions?.has(readingPreset.id)) return
-      try {
-        const dispose = await c.agentPresets.register(readingPreset)
-        ctx.on('dispose', () => { try { void dispose() } catch {} })
-      } catch (e) {
-        if (!String(e?.message).includes('Duplicate agent preset')) {
-          ctx.logger?.warn?.('agentPresets.register error: ' + (e?.message || e))
-        }
-      }
-    }
-    presetReady = registerPreset().catch(() => {})
-  })
   const registerTaskSession = async (id, taskId, mode='processing',stage=null) => {
     if (typeof id !== 'string' || !/^[\w-]{8,100}$/.test(id) || inspectSessions.has(id)&&mode!=='inspect') throw new Error('任务会话编号无效或只读会话不能升级')
     if (replacedSessions.delete(id)) await fs.writeFile(replacedSessionFile, JSON.stringify([...replacedSessions]), {mode:0o600}).catch(()=>{})
@@ -185,8 +175,8 @@ export function installPipelineModule(ctx, config) {
   ctx.tools.register({
     name: 'document_pipeline',
     timeoutMs: 24 * 60 * 60 * 1000,
-    description: `证据工具：evidence 返回实际存在的章节 state、report、selectedBook、actions、similarity、body 和 notes 路径及验收错误摘要，可按 chapterId 筛选。files 分页列出当前任务目录，directory 默认任务根；已有文件名片段时用 query 筛选后分页。search 在指定 file 内查询 query 文本，offset 为零起始行号，结果含从 1 开始的行号与后续 nextOffset。probe_page 或 probe 受控探测指定原页（page 或 pages 数组，最多 8 页），提取文本层并渲染原页高清图至 probe-pages 供 read_image 查验。先定位再 read，禁止猜文件路径；大报告先看摘要再按需读取。统一文档编排：inspect 检查环境，task 读取当前会话绑定任务，run 执行当前任务内的处理、验证与恢复；source_edit 与 note_continuation 在目检原页后受控修补章节正文/注号/跨页脚注续段并自动绑定 worker_audit.jsonl 加密回执（严禁用 edit/write 直接手改 paragraphs[].text、paragraph_summary 或 notes definitions）；转写、术语分析与翻译、审校与发布三阶段分别需要用户在面板选模型并确认，阶段完成后必须停止，review_prepare / review_assemble / review_apply 执行译后分包审计准备、汇总门禁校验与受控补丁应用。未绑定会话不能运行任务，不能写密钥或发布。工作目录必须为 ${root}。先核验文档来源、正文范围、页面布局和注释体例。扫描件先按原页图像转写；有疑点时用 ocr 指定 page 和 region [左,上,右,下]，坐标为页宽高的 0 到 1 比例，程序截取该区域后调用 PaddleOCR。同一区域复用已有结果或云端任务，不能反复提交。OCR 返回仅为辅助证据。主模型失败后依次尝试最多两个已配置兜底模型，全部失败才 OCR 抄写。已选定的视觉页不会因后续传输失败被替换。单篇扫描论文/章节可直接由已确认配置生成单章结构并过门禁；整书按结构观察切分章节。P3 调 bounded_chapter.py，不派 P3 子代理。翻译使用 LinguaGacha 官方 CLI 与 MD_V2；任务保存结果和状态，不需要 GUI。检查结果不代表转写或语义验收。sync_profile 在底本物理范围不变时，无损同步 profile.candidate.json/profile.json 到 document_profile.json 与 book_analysis.json，并自动对齐 scope 指纹快照与交付哈希。`,
-    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['inspect', 'task', 'evidence', 'files', 'search', 'probe_page', 'probe', 'ocr', 'run', 'source_edit', 'note_continuation', 'review_prepare', 'review_assemble', 'review_apply', 'reset_transcription', 'sync_profile'] }, page:{type:'integer',minimum:1}, pages:{type:'array',items:{type:'integer',minimum:1},maxItems:8}, region:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:4,maxItems:4}, reason:{type:'string'}, taskId: {type:'string'}, stage: {type:'string'}, chapterId:{type:'string'}, directory:{type:'string'}, file:{type:'string'}, query:{type:'string'}, offset:{type:'integer',minimum:0}, limit:{type:'integer',minimum:1,maximum:100}, review:{type:'object',additionalProperties:true}, options:{type:'object',properties:{reanalyze:{type:'boolean'},retryErrors:{type:'boolean'},singleStep:{type:'boolean'},cleanChapters:{type:'boolean'},chapterId:{type:'string'},textLimit:{type:'integer',minimum:100,maximum:20000},newConversation:{type:'boolean'},resetOrchestrator:{type:'boolean'},concurrency:{type:'integer',minimum:1,maximum:8},force:{type:'boolean'},note:{type:'string'},runAgy:{type:'boolean'},supplemental:{type:'boolean'}},additionalProperties:false} }, required: ['action'], additionalProperties: false },
+    description: `证据工具：evidence 返回实际存在的章节 state、report、selectedBook、actions、similarity、body 和 notes 路径及验收错误摘要，可按 chapterId 筛选。files 分页列出当前任务目录，directory 默认任务根；已有文件名片段时用 query 筛选后分页。search 在指定 file 内查询 query 文本，offset 为零起始行号，结果含从 1 开始的行号与后续 nextOffset。probe_page 或 probe 受控探测指定原页（page 或 pages 数组，最多 8 页），提取文本层并渲染原页高清图至 probe-pages 供 read_image 查验。先定位再 read，禁止猜文件路径；大报告先看摘要再按需读取。统一文档编排：inspect 检查环境，task 读取当前会话绑定任务，run 执行当前任务内的处理、验证与恢复；source_edit 与 note_continuation 在目检原页后受控修补章节正文/注号/跨页脚注续段并自动绑定 worker_audit.jsonl 加密回执（严禁用 edit/write 直接手改 paragraphs[].text、paragraph_summary 或 notes definitions）；resolve_endnotes 为 book_end_notes 书籍解析各章 note_pages（默认只读，options.apply=true 在转写前写回 chapters.json 并移除独立 Notes 章）；migrate_endnotes 在已误转独立 Notes 章时将带视觉指纹的尾注无损拆迁至各正文章节并绑定 adopted_page_definitions_v1 回执；转写、术语分析与翻译、审校与发布三阶段分别需要用户在面板选模型并确认，阶段完成后必须停止，review_prepare / review_assemble / review_apply 执行译后分包审计准备、汇总门禁校验与受控补丁应用。未绑定会话不能运行任务，不能写密钥或发布。工作目录必须为 ${root}。先核验文档来源、正文范围、页面布局和注释体例。扫描件先按原页图像转写；有疑点时用 ocr 指定 page 和 region [左,上,右,下]，坐标为页宽高的 0 到 1 比例，程序截取该区域后调用 PaddleOCR。同一区域复用已有结果或云端任务，不能反复提交。OCR 返回仅为辅助证据。主模型失败后依次尝试最多两个已配置兜底模型，全部失败才 OCR 抄写。已选定的视觉页不会因后续传输失败被替换。单篇扫描论文/章节可直接由已确认配置生成单章结构并过门禁；整书按结构观察切分章节。P3 调 bounded_chapter.py，不派 P3 子代理。翻译使用 LinguaGacha 官方 CLI 与 MD_V2；任务保存结果和状态，不需要 GUI。检查结果不代表转写或语义验收。sync_profile 在底本物理范围不变时，无损同步 profile.candidate.json/profile.json 到 document_profile.json 与 book_analysis.json，并自动对齐 scope 指纹快照与交付哈希。`,
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['inspect', 'task', 'evidence', 'files', 'search', 'probe_page', 'probe', 'ocr', 'run', 'source_edit', 'note_continuation', 'resolve_endnotes', 'migrate_endnotes', 'review_prepare', 'review_assemble', 'review_apply', 'reset_transcription', 'sync_profile'] }, page:{type:'integer',minimum:1}, pages:{type:'array',items:{type:'integer',minimum:1},maxItems:8}, region:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:4,maxItems:4}, reason:{type:'string'}, taskId: {type:'string'}, stage: {type:'string'}, chapterId:{type:'string'}, directory:{type:'string'}, file:{type:'string'}, query:{type:'string'}, offset:{type:'integer',minimum:0}, limit:{type:'integer',minimum:1,maximum:100}, review:{type:'object',additionalProperties:true}, options:{type:'object',properties:{reanalyze:{type:'boolean'},retryErrors:{type:'boolean'},singleStep:{type:'boolean'},cleanChapters:{type:'boolean'},apply:{type:'boolean'},chapterId:{type:'string'},textLimit:{type:'integer',minimum:100,maximum:20000},newConversation:{type:'boolean'},resetOrchestrator:{type:'boolean'},concurrency:{type:'integer',minimum:1,maximum:8},force:{type:'boolean'},note:{type:'string'},runAgy:{type:'boolean'},supplemental:{type:'boolean'}},additionalProperties:false} }, required: ['action'], additionalProperties: false },
     output: { schema: { type: 'object', properties: {}, additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     execute: async (args, exec) => {
       const run = async () => {
@@ -201,10 +191,15 @@ export function installPipelineModule(ctx, config) {
         if(args.action==='files')return evidenceFiles(manager.dir(taskId),resolved)
         if(args.action==='search')return evidenceSearch(manager.dir(taskId),resolved)
         if(args.action==='probe_page'||args.action==='probe')return manager.probePage(taskId,resolved)
-        if(args.action==='task'){const t=await manager.get(taskId),taskDir=manager.dir(t.id);return {...taskSummary(t),fullTaskFile:path.join(taskDir,'task.json'),phaseApproval:t.phaseApproval??null,authorization:authorizations[id]??null,mandatoryManual:'docs/PIPELINE-MANUAL.md',mandatoryInstruction:'首次处理必须阅读 docs/PIPELINE-MANUAL.md；已读且未变时复用，缺少当前阶段规则时按需补读；转写与校验异常先查 §3.3 现有恢复入口。目录三重交叉核验与底本快照冻结规则持续适用。',evidenceTools:{summary:'document_pipeline evidence；可指定 chapterId',locate:'document_pipeline files；directory 为任务内目录，可用 query 按文件名片段筛选后分页',search:'document_pipeline search；file 为明确文件，query 为待查询文本',probe:'document_pipeline probe_page；指定 page 或 pages 提取文本层并渲染原页图至 probe-pages，结合 read_image 查看',diagnosticRule:'已有工具返回的准确路径可直接 read；仅在路径未知时用 evidence/files 定位，禁止把 <book> 当作文档根目录或猜测路径'},evidencePaths:{document:manager.docDir(t),pageImages:path.join(manager.aiDir(t),'page_images'),pageFilePattern:'page_NNN.png',logicalPages:t.scope?.pages??null,logicalPageMeaning:'规范化后的页码从1开始；原PDF页码不能直接用作图片文件编号',originalStartPage:t.profile?.start_page??null,structure:path.join(manager.docDir(t),'ai_convert'),reviewAudit:t.reviewAudit?.auditDir??path.join(taskDir,'review/audit'),reviewInstructions:'先调用 review_prepare，使用返回的 auditDir、manifest 和 pendingPackets 路径'},log:t.log?.slice(-3).map(({stage,command,exitCode,endedAt})=>({stage,command,exitCode,endedAt})),logSummary:'完整运行日志保留在任务中；编排输入只显示最近三次执行摘要'}}
+        if(args.action==='task'){const t=await manager.get(taskId),taskDir=manager.dir(t.id);return {...taskSummary(t),fullTaskFile:path.join(taskDir,'task.json'),phaseApproval:t.phaseApproval??null,authorization:authorizations[id]??null,manualPath:path.join(root,'docs/PIPELINE-MANUAL.md'),manualReadGuide:'按需读取：正常推进（run transcribe/translate）可直接执行，无需先通读整本手册；仅在进入 prepare/diagnose/review 或遇到阻断异常时，用 read 工具（支持 offset/limit）读取 docs/PIPELINE-MANUAL.md 对应小节（异常恢复 §3.3 位于第 120–152 行），严禁用 document_pipeline files/search 读取工作区 docs/。',evidenceTools:{summary:'document_pipeline evidence；可指定 chapterId，阻断章会内联 actions 与 errors',locate:'document_pipeline files；仅限当前任务目录内，不可用于工作区 docs/；已有路径请直接用 read',search:'document_pipeline search；仅限当前任务目录内，小文件请直接用 read',probe:'document_pipeline probe_page；指定 page 或 pages 提取文本层并渲染原页图至 probe-pages，结合 read_image 查看',diagnosticRule:'已有工具返回的准确路径可直接 read；仅在路径未知时用 evidence/files 定位，禁止把 <book> 当作文档根目录或猜测路径'},evidencePaths:{document:manager.docDir(t),pageImages:path.join(manager.aiDir(t),'page_images'),pageFilePattern:'page_NNN.png',logicalPages:t.scope?.pages??null,logicalPageMeaning:'规范化后的页码从1开始；原PDF页码不能直接用作图片文件编号',originalStartPage:t.profile?.start_page??null,structure:path.join(manager.docDir(t),'ai_convert'),reviewAudit:t.reviewAudit?.auditDir??path.join(taskDir,'review/audit'),reviewInstructions:'先调用 review_prepare，使用返回的 auditDir、manifest 和 pendingPackets 路径'},log:t.log?.slice(-3).map(({stage,command,exitCode,endedAt})=>({stage,command,exitCode,endedAt})),logSummary:'完整运行日志保留在任务中；编排输入只显示最近三次执行摘要'}}
         if(session.header.origin==='subagent'||(session.header.delegationDepth??0)>0)throw new Error('观察或审校 worker 不能运行处理或汇总阶段')
         if(args.action==='reset_transcription')return manager.resetTranscription(taskId,{...(args.options??{}),preserveSessionId:id})
         if(args.action==='sync_profile')return manager.syncProfile(taskId)
+        if(args.action==='resolve_endnotes')return manager.resolveEndnotes(taskId,{apply:Boolean(args.options?.apply)})
+        if(args.action==='migrate_endnotes'){
+          if(!guardEnabled)throw new Error('角色拦截未安装，不能迁移章节交付记录')
+          return manager.migrateEndnotes(taskId,{notesChapterId:args.chapterId??args.options?.chapterId??null})
+        }
         if(args.action==='source_edit'||args.action==='note_continuation'){
           if(!guardEnabled)throw new Error('角色拦截未安装，不能修改章节交付记录')
           return manager.applySourceEdit(taskId,{mode:args.action,chapterId:args.chapterId,review:args.review})
@@ -221,6 +216,24 @@ export function installPipelineModule(ctx, config) {
       return JSON.parse(JSON.stringify(await run()))
     },
   })
+  // Register reading-document preset AFTER document_pipeline tool is registered in global scope,
+  // because AgentPresetRegistry.register() mounts the preset immediately and preset.js restricts
+  // inherited tools to ['document_pipeline'].
+  ctx.inject(['agentPresets'], c => {
+    presetRegistry = c.agentPresets
+    const registerPreset = async () => {
+      if (c.agentPresets.definitions?.has(readingPreset.id)) return
+      try {
+        const dispose = await c.agentPresets.register(readingPreset)
+        ctx.on('dispose', () => { try { void dispose() } catch {} })
+      } catch (e) {
+        if (!String(e?.message).includes('Duplicate agent preset')) {
+          ctx.logger?.warn?.('agentPresets.register error: ' + (e?.message || e))
+        }
+      }
+    }
+    presetReady = registerPreset().catch(() => {})
+  })
   return [
     ...taskRoutes(manager, registerTaskSession),
     {method:'GET',pattern:/^\/pipeline\/execution-sessions\/([^/]+)$/,handler:async(_req,res,url,m)=>{
@@ -228,7 +241,8 @@ export function installPipelineModule(ctx, config) {
       if(!taskId){res.end(JSON.stringify({bound:false}));return}
       const t=await manager.get(taskId),monitor=manager.sessionMonitor,binding=await monitor?.status(taskId),role=Object.entries(binding?.sessions??{}).find(([,id])=>id===m[1])?.[0]??'orchestrator'
       const session=monitor?.host.agents.get(m[1])?.session
-      res.end(JSON.stringify({bound:true,role,sessionId:m[1],lastTurn:session?.log.findLast(e=>e.type==='turn/start')?.data.turn,task:{id:t.id,name:t.name,state:t.state,stage:t.stage,message:t.message,worker:t.worker,glossaryProgress:t.glossaryProgress,translationProgress:t.translationProgress},sessions:binding?.sessions,syncError:binding?.error,progress:await transcriptionProgress(t,manager.dir(t.id)),...await executionEvents(manager.dir(t.id),url.searchParams.get('cursor'))}))
+      const events=session?.snapshotEvents?.()??session?.log??[]
+      res.end(JSON.stringify({bound:true,role,sessionId:m[1],lastTurn:events.findLast(e=>e.type==='turn/start')?.data.turn,task:{id:t.id,name:t.name,state:t.state,stage:t.stage,message:t.message,worker:t.worker,glossaryProgress:t.glossaryProgress,translationProgress:t.translationProgress},sessions:binding?.sessions,syncError:binding?.error,progress:await transcriptionProgress(t,manager.dir(t.id)),...await executionEvents(manager.dir(t.id),url.searchParams.get('cursor'))}))
     }},
     {method:'GET',pattern:/^\/pipeline\/presets$/,handler:async(_req,res)=>{await presetReady;res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({presets:await presetRegistry.list(),readingPreset:readingPreset.id}))}},
     { method: 'GET', pattern: /^\/pipeline\/notices$/, handler: async (_req, res) => {

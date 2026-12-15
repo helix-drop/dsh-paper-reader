@@ -171,6 +171,8 @@ function PhaseConfirmationDialog({
   setOrchestratorEffort,
   workerChoice,
   setWorkerChoice,
+  workerInputMode,
+  setWorkerInputMode,
   fallback1,
   setFallback1,
   fallback2,
@@ -305,7 +307,7 @@ function PhaseConfirmationDialog({
               'div',
               { className: 'rr-dialogSectionHead' },
               h('strong', null, '视觉转写引擎 · Vision Worker'),
-              h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层模式' : '仅展示支持图像输入模型')
+              h('span', { className: 'rr-dialogCapabilityTag' }, task?.profile?.transcription_method === 'text_layer' ? '文本层模式' : workerInputMode === 'pdf' ? '直传 PDF 模式' : '仅展示支持图像输入模型')
             ),
             h(
               'div',
@@ -317,6 +319,7 @@ function PhaseConfirmationDialog({
                 value: workerChoice,
                 onChange: val => {
                   setWorkerChoice(val)
+                  setWorkerInputMode?.(/muse-ember/i.test(String(val || '')) ? 'pdf' : 'images')
                   if (val === fallback1) setFallback1('')
                   if (val === fallback2) setFallback2('')
                 },
@@ -325,6 +328,30 @@ function PhaseConfirmationDialog({
                 disabled: busy || workerLocked,
               })
             ),
+            task?.profile?.transcription_method !== 'text_layer'
+              ? h(
+                  'div',
+                  { className: 'rr-inlineFieldRow' },
+                  h(
+                    'div',
+                    { className: 'rr-inlineFieldMeta' },
+                    h('span', { className: 'rr-fieldTitle' }, '转写输入格式'),
+                    h('small', null, /muse-ember/i.test(String(workerChoice || '')) ? 'Muse Ember 默认直传 PDF 分层分批（可切回单页 PNG）' : '仅 Muse Ember 模型启用 PDF 分批；当前模型固定传单页 PNG')
+                  ),
+                  h(
+                    'select',
+                    {
+                      'aria-label': '阶段转写输入格式',
+                      className: 'rr-compactEffortSelect',
+                      value: /muse-ember/i.test(String(workerChoice || '')) ? (workerInputMode || 'pdf') : 'images',
+                      onChange: e => setWorkerInputMode?.(e.target.value),
+                      disabled: busy || workerLocked || !/muse-ember/i.test(String(workerChoice || '')),
+                    },
+                    h('option', { value: 'images' }, 'PNG 图像（单页）'),
+                    h('option', { value: 'pdf', disabled: !/muse-ember/i.test(String(workerChoice || '')) }, 'PDF 直传（Muse Ember 分批）')
+                  )
+                )
+              : null,
             h(
               'div',
               { className: 'rr-fallbackCollapseWrap' },

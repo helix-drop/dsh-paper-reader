@@ -14,6 +14,7 @@ import {
   TEXT,
   ANALYZER,
   RESOLVE_ENDNOTES,
+  MIGRATE_BOOK_ENDNOTES,
   OCR_REGION_SCRIPT,
   PROBE_PAGES_SCRIPT,
   exists,
@@ -42,7 +43,7 @@ export const structureProfileMethods = {
     }
   },
 
-  async updateWorker(id, workerId) {
+  async updateWorker(id, workerId, options = {}) {
     return this.locked(id, async () => {
       const t = await this.get(id)
       if (t.legacy) throw new Error('旧项目模型记录保持只读；请接续现有 Markdown 后再配置后续任务')
@@ -51,8 +52,16 @@ export const structureProfileMethods = {
       }
       if (this.active.has(id) || t.state === 'running') throw new Error('任务正在运行，不能更换转写模型')
 
+      const targetId = workerId || `${t.worker.provider}:${t.worker.model}`
+      if (options.inputMode !== undefined && !['images', 'pdf'].includes(options.inputMode)) {
+        throw new Error('转写输入格式仅支持 images 或 pdf')
+      }
+      const inputMode = options.inputMode !== undefined
+        ? options.inputMode
+        : (t.worker?.inputMode === 'pdf' ? 'pdf' : 'images')
       const needsVision = t.input?.type === 'pdf' && t.profile?.transcription_method !== 'text_layer'
-      const choice = await this.requireModel(parseModelChoice(workerId), needsVision ? { images: true } : {})
+      const capCheck = needsVision ? (inputMode === 'pdf' ? { pdfs: true } : { images: true }) : {}
+      const choice = await this.requireModel(parseModelChoice(targetId), capCheck)
       const kept = (t.worker.fallbacks ?? []).filter(
         item => !(item.provider === choice.provider && item.model === choice.model),
       )
@@ -60,12 +69,19 @@ export const structureProfileMethods = {
         provider: choice.provider,
         model: choice.model,
         timeout: t.worker.timeout ?? 600,
+        ...(inputMode === 'pdf' ? { inputMode: 'pdf' } : {}),
         ...(kept.length ? { fallbacks: kept } : {}),
       }
       if (t.transcriptionPlan) {
-        t.transcriptionPlan = { ...t.transcriptionPlan, worker: structuredClone(t.worker) }
+        t.transcriptionPlan = {
+          ...t.transcriptionPlan,
+          inputMode,
+          worker: structuredClone(t.worker),
+        }
       }
-      t.message = '转写模型已更新；继续前请确认阶段配置，已有成果、处理记录与已用预算保留'
+      t.message = inputMode === 'pdf'
+        ? '转写模型与 PDF 直传选项已更新；继续前请确认阶段配置，已有成果、处理记录与已用预算保留'
+        : '转写模型已更新；继续前请确认阶段配置，已有成果、处理记录与已用预算保留'
       return this.save(t)
     })
   },
@@ -167,11 +183,23 @@ export const structureProfileMethods = {
 
     if (phase === 'transcription' && previous.input.type === 'pdf') {
       if (!choices.workerId) throw new Error('请选择转写模型')
-      if (choices.workerId !== `${previous.worker.provider}:${previous.worker.model}`) {
-        await this.updateWorker(id, choices.workerId)
+      if (choices.inputMode !== undefined && !['images', 'pdf'].includes(choices.inputMode)) {
+        throw new Error('转写输入格式仅支持 images 或 pdf')
+      }
+      const nextInputMode = choices.inputMode !== undefined
+        ? choices.inputMode
+        : (previous.worker?.inputMode !== undefined
+            ? (previous.worker.inputMode === 'pdf' ? 'pdf' : 'images')
+            : (/muse-ember/i.test(String(choices.workerId ?? '')) ? 'pdf' : 'images'))
+      if (
+        choices.workerId !== `${previous.worker.provider}:${previous.worker.model}`
+        || nextInputMode !== (previous.worker?.inputMode === 'pdf' ? 'pdf' : 'images')
+      ) {
+        await this.updateWorker(id, choices.workerId, { inputMode: nextInputMode })
       } else {
         const needsVision = previous.profile?.transcription_method !== 'text_layer'
-        await this.requireModel(parseModelChoice(choices.workerId), needsVision ? { images: true } : {})
+        const capCheck = needsVision ? (nextInputMode === 'pdf' ? { pdfs: true } : { images: true }) : {}
+        await this.requireModel(parseModelChoice(choices.workerId), capCheck)
       }
       if (choices.fallbackIds) await this.updateFallbacks(id, choices.fallbackIds)
     }
@@ -234,6 +262,7 @@ export const structureProfileMethods = {
         orchestratorModel: choices.orchestratorModel,
         orchestratorEffort,
         workerId: `${t.worker.provider}:${t.worker.model}`,
+        ...(t.worker?.inputMode === 'pdf' ? { inputMode: 'pdf' } : {}),
         fallbacks: t.worker.fallbacks ?? [],
         ...(translationModel ? { translationModel } : {}),
         ...(reviewConfig ? { reviewConfig, publishAccepted: false } : {}),
@@ -246,6 +275,7 @@ export const structureProfileMethods = {
           orchestratorModel: choices.orchestratorModel ?? '',
           orchestratorEffort,
           workerId: `${t.worker.provider}:${t.worker.model}`,
+          ...(t.worker?.inputMode === 'pdf' ? { inputMode: 'pdf' } : {}),
           fallbackIds: (t.worker.fallbacks ?? []).map(f => `${f.provider}:${f.model}`),
         }
       } else if (phase === 'translation') {
@@ -339,7 +369,7 @@ export const structureProfileMethods = {
     }
     report = normalizeProfileAnalysis(report)
     const savedProfile = await json(path.join(this.dir(t.id), 'profile.json'), null)
-    const preserveSaved = savedProfile?.confirmed === true
+    const preserveSaved = Boolean(savedProfile && (savedProfile.confirmed === true || t.profile?.confirmed === true))
     t.profile = mergeProfileAnalysis(t, report, { preserveSaved })
     t.profileAnalysis = { ...report, appliedAt: new Date().toISOString(), preservedUserProfile: preserveSaved }
     if (t.input?.type === 'pdf' && t.cover?.source !== 'manual') {
@@ -590,7 +620,10 @@ export const structureProfileMethods = {
     const docPdf = path.join(this.docDir(t), 'source.pdf')
     if (isBookEndNotes && await exists(docPdf)) {
       try {
-        const out = await this.command(t, this.python, [RESOLVE_ENDNOTES, docPdf, JSON.stringify(chapters)])
+        const tocFile = path.join(ai, 'toc.json')
+        const resolveArgs = [RESOLVE_ENDNOTES, docPdf, JSON.stringify(chapters)]
+        if (await exists(tocFile)) resolveArgs.push('--toc', tocFile)
+        const out = await this.command(t, this.python, resolveArgs)
         const parsed = JSON.parse(out.trim().split('\n').at(-1))
         if (Array.isArray(parsed) && parsed.length > 0) resolvedChapters = parsed
       } catch {}
@@ -604,25 +637,36 @@ export const structureProfileMethods = {
     const chapterIds = bodyChapters.map((c, i) => c.id || String(i + 1).padStart(3, '0'))
     if (new Set(chapterIds).size !== chapterIds.length) throw new Error('章节编号重复')
 
-    const chJson = bodyChapters.map((c, idx) => ({
-      id: c.id || String(idx + 1).padStart(3, '0'),
-      title: String(c.title).trim(),
-      start_page: c.start_page,
-      end_page: c.end_page,
-      note_pages: (
-        Array.isArray(c.note_pages)
-        && c.note_pages.length === 2
-        && typeof c.note_pages[0] === 'number'
-        && typeof c.note_pages[1] === 'number'
-      ) ? c.note_pages : null,
-    }))
-    const tocJson = resolvedChapters.map(c => ({
-      title: c.title,
-      printed_start: c.start_page,
-      target_pdf_page: c.start_page,
-      offset: 0,
-      role_hint: isNotesEntry(c) ? 'endnotes' : (c.role_hint || 'chapter'),
-    }))
+    const chJson = bodyChapters.map((c, idx) => {
+      const tocSubsections = Array.isArray(c.toc_subsections)
+        ? c.toc_subsections
+            .filter(s => s && Number.isInteger(s.page) && s.page >= c.start_page && s.page <= c.end_page && String(s.title || '').trim())
+            .map(s => ({ page: s.page, title: String(s.title).trim() }))
+        : []
+      return {
+        id: c.id || String(idx + 1).padStart(3, '0'),
+        title: String(c.title).trim(),
+        start_page: c.start_page,
+        end_page: c.end_page,
+        note_pages: (
+          Array.isArray(c.note_pages)
+          && c.note_pages.length === 2
+          && typeof c.note_pages[0] === 'number'
+          && typeof c.note_pages[1] === 'number'
+        ) ? c.note_pages : null,
+        ...(tocSubsections.length > 0 ? { toc_subsections: tocSubsections } : {}),
+      }
+    })
+    const tocJson = resolvedChapters.map(c => {
+      const printedStart = Number.isInteger(c.printed_start) ? c.printed_start : c.start_page
+      return {
+        title: c.title,
+        printed_start: printedStart,
+        target_pdf_page: c.start_page,
+        offset: c.start_page - printedStart,
+        role_hint: isNotesEntry(c) ? 'endnotes' : (c.role_hint || 'chapter'),
+      }
+    })
 
     const baPath = path.join(ai, 'book_analysis.json')
     const ba = await json(baPath, {})
@@ -674,11 +718,9 @@ export const structureProfileMethods = {
     try {
       candidatesResult = await this.structureCandidates(t.id)
     } catch {}
-    let chapters = candidatesResult?.candidates || []
-    const total = Number(t.scope?.pages ?? t.inspection?.pages ?? 0)
+    const chapters = candidatesResult?.candidates || []
     if (!Array.isArray(chapters) || chapters.length === 0) {
-      const title = String(t.profile?.title || t.name || 'Untitled').trim()
-      chapters = [{ id: '001', title, start_page: 1, end_page: total > 0 ? total : 1, note_pages: null }]
+      throw new Error('书籍无法自动提取目录（缺少 PDF 书签或可靠文本层），请在面板核对确认章节或在 DSH 按三重交叉核验构建 chapters.json 与 toc.json')
     }
     await this.saveChapterStructureData(t, chapters)
   },
@@ -754,6 +796,7 @@ export const structureProfileMethods = {
         end_page: c.end_page,
         role_hint: c.role_hint ?? tocMap.get(c.title) ?? toc[i]?.role_hint ?? 'chapter',
         part_hint: Boolean(c.part_hint),
+        ...(Array.isArray(c.toc_subsections) && c.toc_subsections.length > 0 ? { toc_subsections: c.toc_subsections } : {}),
       }))
       const total = Number(t.scope?.pages ?? t.inspection?.pages ?? candidates.at(-1)?.end_page ?? 0)
       const res = {
@@ -812,6 +855,103 @@ export const structureProfileMethods = {
         return this.save(t)
       }
       return this.saveChapterStructureData(t, args.chapters)
+    })
+  },
+
+  async resolveEndnotes(id, { apply = false } = {}) {
+    return this.locked(id, async () => {
+      const t = await this.get(id)
+      const docPdf = path.join(this.docDir(t), 'source.pdf')
+      const ai = this.aiDir(t)
+      const chPath = path.join(ai, 'chapters.json')
+      const tocPath = path.join(ai, 'toc.json')
+      if (!await exists(docPdf)) throw new Error('请先完成规范化底本处理（缺少 source.pdf）')
+      if (!await exists(chPath)) throw new Error('缺少 chapters.json，请先构建章节目录')
+
+      const args = [RESOLVE_ENDNOTES, docPdf, chPath]
+      if (await exists(tocPath)) args.push('--toc', tocPath)
+      const out = await this.command(t, this.python, args)
+      const resolved = JSON.parse(out.trim().split('\n').at(-1))
+      if (!Array.isArray(resolved) || !resolved.length) {
+        throw new Error('尾注边界解析未返回有效章节列表')
+      }
+
+      const isNotesEntry = c => (
+        c.role_hint === 'notes'
+        || /(?:^|\b)(?:notes?|anmerkungen|endnotes?|annotations?|注释)(?:\b|$)/i.test(String(c.title || ''))
+      )
+      const notesChapter = resolved.find(isNotesEntry) ?? null
+      const bodyChapters = resolved
+        .filter(c => c !== notesChapter)
+        .map(c => ({
+          id: c.id,
+          title: String(c.title).trim(),
+          start_page: c.start_page,
+          end_page: c.end_page,
+          note_pages: (
+            Array.isArray(c.note_pages)
+            && c.note_pages.length === 2
+            && Number.isInteger(c.note_pages[0])
+            && Number.isInteger(c.note_pages[1])
+          ) ? c.note_pages : null,
+        }))
+
+      if (apply) {
+        if (this.active.has(id)) throw new Error('运行中不能修改结构')
+        const auditStat = await fs.stat(path.join(ai, 'worker_audit.jsonl')).catch(() => ({ size: 0 }))
+        if (t.stages?.transcribe || (t.log ?? []).some(l => l.stage === 'transcribe') || auditStat.size > 0) {
+          throw new Error('已尝试转写，不能直接改写章节结构；若已转写独立 Notes 章并需无损拆迁，请使用 document_pipeline migrate_endnotes')
+        }
+        await atomic(chPath, bodyChapters)
+        if (notesChapter && await exists(tocPath)) {
+          const toc = await json(tocPath, [])
+          if (Array.isArray(toc)) {
+            let changed = false
+            for (const entry of toc) {
+              if (
+                entry
+                && typeof entry === 'object'
+                && Number.isInteger(entry.target_pdf_page)
+                && entry.target_pdf_page >= notesChapter.start_page
+                && entry.target_pdf_page <= notesChapter.end_page
+                && isNotesEntry(entry)
+              ) {
+                entry.role_hint = 'endnotes'
+                changed = true
+              }
+            }
+            if (changed) await atomic(tocPath, toc)
+          }
+        }
+        delete t.stages.prepare
+        await this.save(t)
+      }
+
+      return {
+        taskId: t.id,
+        applied: Boolean(apply),
+        notesChapter,
+        chapters: bodyChapters,
+        resolved,
+      }
+    })
+  },
+
+  async migrateEndnotes(id, { notesChapterId = null } = {}) {
+    return this.locked(id, async () => {
+      const t = await this.get(id)
+      if (t.legacy) throw new Error('旧项目记录保持只读')
+      if (this.active.has(id)) throw new Error('运行中不能迁移尾注交付')
+      const args = [MIGRATE_BOOK_ENDNOTES, path.join(this.root, VISION), this.docDir(t)]
+      if (notesChapterId) args.push('--notes-chapter', String(notesChapterId))
+      const out = await this.command(t, this.python, args)
+      const result = JSON.parse(out.trim().split('\n').at(-1))
+      const archivedId = result?.archived_notes_chapter
+      if (archivedId && t.transcriptionDeliveries && archivedId in t.transcriptionDeliveries) {
+        delete t.transcriptionDeliveries[archivedId]
+        await this.save(t)
+      }
+      return { ok: true, taskId: t.id, ...result }
     })
   },
 

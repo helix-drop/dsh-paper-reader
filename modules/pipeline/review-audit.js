@@ -12,6 +12,7 @@ import {loadSourceMap,saveTranslationMap,writeSourceMap} from './source-map.js'
 import {safeText} from './sessions.js'
 import {agyActivity} from './review-feedback.js'
 import {normalizeGlossaryCategory,isNonUniversalPublicTerm,normalizeGlossaryDomains} from './glossary-semantics.js'
+import {inspectDocumentStructure,syncTocBlock} from './toc-audit.js'
 
 const normalize=s=>String(s??'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()
 const termPatterns=new Map(),normalizedBodies=new Map()
@@ -192,13 +193,23 @@ export async function prepareReviewAudit(manager,t,options={}){
   }
  }
  const blocks=markdownBlocks(normalizedSource),targets=markdownBlocks(normalizedTranslation)
+ const initialTocAudit=inspectDocumentStructure(normalizedSource,normalizedTranslation)
+ const tocIssuesByBlock=new Map()
+ for(const issue of initialTocAudit.issues){
+  if(!issue.blockId)continue
+  if(!tocIssuesByBlock.has(issue.blockId))tocIssuesByBlock.set(issue.blockId,[])
+  tocIssuesByBlock.get(issue.blockId).push({type:'heading_structure',code:issue.type,blocking:issue.blocking,message:issue.message})
+ }
  const rows=blocks.map((block,i)=>{
   const n=block.line,s=block.text,z=targets[i].text,classify=classifyLine(s),hints=scanLineHints(s,z,glossary,reviewIssues,classify)
+  const blockId='B'+String(i+1).padStart(4,'0')
   const mapBlock=sourceMap?.blocks?.[i]
   const pageDefects=(mapBlock?.logicalPages??[]).flatMap(lp=>(pageIssuesByLogical.get(lp)??[]).map(issue=>`LPage ${lp}: ${issue}`))
   if(pageDefects.length)hints.push({type:'source_defect',logicalPages:mapBlock.logicalPages,pdfPages:mapBlock.pdfPages??[],issues:pageDefects})
+  const structHints=tocIssuesByBlock.get(blockId)
+  if(structHints?.length)hints.push(...structHints)
   const matchedTerms=glossary.filter(term=>termMatchesSource(s,term)).map(term=>({src:term.src,dst:term.dst,info:term.info??''}))
-  return {line:n,blockId:'B'+String(i+1).padStart(4,'0'),source:s,translation:z,classify,...(String(n) in revisions?{candidate:revisions[String(n)]}:{}),...(matchedTerms.length?{terms:matchedTerms}:{}),...(hints.length?{hints}:{})}
+  return {line:n,blockId,source:s,translation:z,classify,...(String(n) in revisions?{candidate:revisions[String(n)]}:{}),...(matchedTerms.length?{terms:matchedTerms}:{}),...(hints.length?{hints}:{})}
  })
  const covered=new Set(rows.map(r=>r.line))
  if(Object.keys(revisions).some(k=>!covered.has(Number(k))))throw new Error('旧修订指向空行，请先核查')
@@ -230,6 +241,7 @@ export async function prepareReviewAudit(manager,t,options={}){
   })
  }
  await atomic(path.join(auditDir,'manifest.json'),manifest)
+ await atomic(path.join(auditDir,'toc-audit.json'),initialTocAudit)
  const snapshots={
   schemaVersion:2,runId,inputs,
   taskId:t.id,
@@ -257,7 +269,7 @@ export async function prepareReviewAudit(manager,t,options={}){
  await atomic(path.join(base,'current.json'),{runId})
 
  const validation=await assembleReviewAudit(manager,t,{auditDir})
- return {auditDir,pendingPackets:pendingReviewPackets(manifest,validation),packets:packets.length,totalPackets:packets.length,nonemptyLines:rows.length,totalLines:rows.length,bodyCount:rows.filter(r=>r.classify==='body').length,manifest}
+ return {auditDir,pendingPackets:pendingReviewPackets(manifest,validation),packets:packets.length,totalPackets:packets.length,nonemptyLines:rows.length,totalLines:rows.length,bodyCount:rows.filter(r=>r.classify==='body').length,manifest,tocAuditSummary:initialTocAudit.summary}
 }
 
 export async function assembleReviewAudit(manager,t,options={}){
@@ -376,7 +388,11 @@ export async function assembleReviewAudit(manager,t,options={}){
         else if(/^\*\*[^*\n]+\*\*$/.test(trimmed)&&!/^\*\*[\s\S]*\*\*$/.test(body))syncedSource=`**${body.replace(/^\*+|\*+$/g,'').trim()}**`
         else if(/^\*[^*\n]+\*$/.test(trimmed)&&!/^\*[\s\S]*\*$/.test(body))syncedSource=`*${body}*`
         const checkSynced=markdownBlocks(syncedSource)
-        if(checkSynced.length!==1||checkSynced[0].type!=='paragraph')syncedSource=`*${body.replace(/^\*+|\*+$/g,'').trim()}*`
+        if(checkSynced.length!==1||checkSynced[0].type!=='paragraph'){
+         const escapedList=body.replace(/^(\s*\d+)([.)])(\s)/,'$1\\$2$3')
+         const checkEscaped=markdownBlocks(escapedList)
+         syncedSource=checkEscaped.length===1&&checkEscaped[0].type==='paragraph'?escapedList:`*${body.replace(/^\*+|\*+$/g,'').trim()}*`
+        }
        }
        corrections.push({blockId:row.blockId,source:syncedSource,translation:text,reason:p.reason,_structuralSync:true})
       }else if((srcParsed[0].type==='paragraph'||srcParsed[0].type==='rule')&&!scForLine&&dstParsed[0].type==='heading'){
@@ -543,9 +559,23 @@ export async function assembleReviewAudit(manager,t,options={}){
    sourceLines.splice(b.line-1,b.text.split('\n').length,...rep)
   }
  }
- const revisedSource=sourceLines.join('\n')
+ const rawRevisedSource=sourceLines.join('\n')
+ const syncedPreview=syncTocBlock(rawRevisedSource,preview,{oldSource:sourceText,oldTarget:targetText})
+ const revisedSource=syncedPreview.source
+ preview=syncedPreview.target
  const sourceCheck=checkMarkdownPair(revisedSource,preview)
  if(!sourceCheck.passed){validation.errors.push({error:'审校合成稿未通过段落与标记配对检查：'+sourceCheck.errors.join('；')});validation.complete=false}
+ const tocAudit=inspectDocumentStructure(revisedSource,preview)
+ validation.tocAudit=tocAudit.summary
+ if(tocAudit.blockingIssues.length&&validPackets.length===manifest.length){
+  for(const issue of tocAudit.blockingIssues){
+   const errPacket=lineToPacket.get(issue.line)
+   validation.errors.push({...(errPacket?{packet:errPacket}:{}),line:issue.line,blockId:issue.blockId,error:`目录与标题结构门禁（${issue.type}）：${issue.message}`})
+   invalidatePacket(errPacket)
+  }
+  validation.complete=validPackets.length===manifest.length&&validation.errors.length===0
+ }
+ await atomic(path.join(auditDir,'toc-audit-post.json'),tocAudit)
  await atomic(path.join(auditDir,'validation.json'),validation)
  await atomic(path.join(auditDir,'source-changes.json'),[...sourceChanges.values()])
  await atomic(path.join(auditDir,'reviewed-source.md'),revisedSource)
@@ -564,21 +594,12 @@ export async function applyReviewAudit(manager,t,options={}){
  let preview=await fs.readFile(path.join(auditDir,'reviewed-preview.md'),'utf8')
  let srcFile=await manager.original(t),source=await fs.readFile(srcFile,'utf8')
  let dstFile=t.translationPath??path.join(manager.dir(t.id),'translation/translated.md')
- const revisedSource=await fs.readFile(path.join(auditDir,'reviewed-source.md'),'utf8')
- const sourceH2=markdownBlocks(revisedSource).filter(b=>b.type==='heading'&&b.level===2)
- const targetBlocks=markdownBlocks(preview),targetH2=targetBlocks.filter(b=>b.type==='heading'&&b.level===2)
- const oldBlocks=markdownBlocks(await fs.readFile(path.join(auditDir,'translation.md'),'utf8')),oldH2=oldBlocks.filter(b=>b.type==='heading'&&b.level===2)
- const toc=targetH2.find(b=>b.text.trim()==='## 目录'),anchors=new Map()
- if(toc&&sourceH2.length===targetH2.length){
-  sourceH2.forEach((b,i)=>{const label=b.text.replace(/^##\s*/,'');if(!anchors.has(label))anchors.set(label,targetH2[i].text.replace(/^##\s*/,''))})
-  if(oldH2.length===targetH2.length)oldH2.forEach((b,i)=>{const label=b.text.replace(/^##\s*/,'');if(!anchors.has(label))anchors.set(label,targetH2[i].text.replace(/^##\s*/,''))})
-  else if(oldBlocks.length===targetBlocks.length)oldBlocks.forEach((b,i)=>{if(b.type==='heading'&&b.level===2&&targetBlocks[i]?.type==='heading'&&targetBlocks[i]?.level===2){const label=b.text.replace(/^##\s*/,'');if(!anchors.has(label))anchors.set(label,targetBlocks[i].text.replace(/^##\s*/,''))}})
-  const end=targetH2.find(b=>b.line>toc.line)?.line??Infinity,lines=preview.split('\n')
-  for(const b of targetBlocks.filter(b=>b.type==='list'&&b.line>toc.line&&b.line<end)){
-   for(let i=b.line-1;i<b.line-1+b.text.split('\n').length;i++)lines[i]=lines[i].replace(/\[\[#([^\]|]+)(\|[^\]]*)?\]\]/g,(m,label,alias)=>anchors.has(label)?`[[#${anchors.get(label)}${alias??''}]]`:m)
-  }
-  preview=lines.join('\n')
- }
+ const oldSourceSnap=await fs.readFile(path.join(auditDir,'source.md'),'utf8')
+ const oldTargetSnap=await fs.readFile(path.join(auditDir,'translation.md'),'utf8')
+ let revisedSource=await fs.readFile(path.join(auditDir,'reviewed-source.md'),'utf8')
+ const syncedToc=syncTocBlock(revisedSource,preview,{oldSource:oldSourceSnap,oldTarget:oldTargetSnap})
+ revisedSource=syncedToc.source
+ preview=syncedToc.target
  const check=checkMarkdownPair(revisedSource,preview)
  if(!check.passed)throw new Error('审校合成稿未通过段落与标记配对检查：'+check.errors.join('；'))
 
@@ -663,16 +684,15 @@ export async function applyReviewAudit(manager,t,options={}){
  return validation
 }
 
-const DEFAULT_AGY_FALLBACK='/Users/hao/.local/bin/agy'
-
 export function resolveAgyCommand(customPath){
  if(typeof customPath==='string'&&customPath.trim())return customPath.trim()
  if(process.env.AGY_PATH?.trim())return process.env.AGY_PATH.trim()
- const home=process.env.HOME||''
- for(const candidate of [DEFAULT_AGY_FALLBACK,home?`${home}/.local/bin/agy`:null,'/usr/local/bin/agy','/opt/homebrew/bin/agy'].filter(Boolean)){
+ const home=process.env.HOME||process.env.USERPROFILE||''
+ const fallback=home?path.join(home,'.local','bin','agy'):'agy'
+ for(const candidate of [fallback,'/usr/local/bin/agy','/opt/homebrew/bin/agy'].filter(Boolean)){
   try{if(statSync(candidate).isFile())return candidate}catch{}
  }
- return DEFAULT_AGY_FALLBACK
+ return 'agy'
 }
 
 export function safeAgyEnv(){
@@ -825,7 +845,7 @@ export function buildAgyReviewPrompt(manager,t,prepared,options={}){
   '需要修改的文字才输出补丁；保留脚注、附件及 Markdown 结构。候选修订另用 candidate_decisions 明确接受、拒绝或修订。无法确认时 status=needs-work，不为满足检查补写内容。',
   `底本转写讹误与物理裁切/残损双轨处置（防死锁）：若怀疑原文有转写讹误（含英文/拉丁文跨页连字符断词在装配时误插空格形成的断词碎片，如 honor able 实为 honorable），或 hints 含 source_defect（提示底本扫描边缘裁切/缺字），可查阅原文同路径 .source-map.json 中的 logicalPages/pdfPages，并直接检视页面图像（${path.join(manager.dir(t.id),'document/ai_convert/page_images/page_NNN.png')} 对应 logicalPages；${path.join(manager.dir(t.id),'probe-pages/page_NNNN.png')} 对应 pdfPages）：① 若原页图像清晰可辨（或行末连字符跨页/跨裁切边导致的断词错误如 honor able→honorable、Krafft-[Eb]ing 误拼为 Kraffting），提交 source_corrections（附已存在的页码 pages、完整新 source 与完整新 translation）及对应 patches，设 status: "pass"、unresolved: []；② 若核对原图确认属于底本 PDF 自身物理扫描裁切/破损缺字（原图边缘本身即缺失字符，无法从原图恢复更多字形），严禁要求从同一残缺原图中“补全完整原文”而将分包设为 status: "needs-work" 或填入 unresolved（这会阻断整书已审校补丁的合并）！正确做法：基于可见原文与上下文稳妥修订译文 patches，将该处底本物理残缺情况记录入顶层 source_notes: [{blockId, text: "底本第X页左/右缘物理裁切..."}]（程序会自动收入审校报告「底本核证说明」），并将本包设为 status: "pass"、unresolved: []。`,
   '版面与页眉核查：特别核查非章首出现的章节名/书名标题（如 ## 章名/书名），若其紧接在未完半句之后，或自身后半段拼接着正文句子，这属于底本从物理页面抓取的活页眉污染。严禁顺着错误标题将其作为正式大标题翻译；遇到此类断句，在 patch 中说明或记录，确保正文语义连贯。',
-  '篇章扉页、标题层级与标题形式规范化：审校时必须全面梳理并规范标题结构与形式：① 严禁将空转节星号（如 ## *）、作者署名（如 ## 雅克·德里达）、题献（如 ## 献给某某）、扉页/封底重复书名与副标题、书末丛书广告目录或原书目录页（Table des matières）内部条目保留为 ##/### 标题而污染目录大纲（星号降为普通段落 *，题献/署名降为斜体段，非章节标题降为粗体或斜体段）；② 严禁因原书多行排版将同一标题拆成两个块（如上一块为 ## 标题前半，下一块为普通段落或同级标题后半，或将 ## 第X部分 / ## I 与下一块 ### 标题 拆成两块），必须合并至首块标题并将残留块转为 HTML 注释占位（<!-- ... -->）以保持块序对齐；③ 对照原书目录核查部（Partie）、编（Division）、章（Chapitre）编号序列与位置，修复漏标、跳号或插到上一章注释前的错位标题，统一全书章标题形式（如统一为 ## I. 标题，消除同书内混用分拆标题、斜体无点号与正体带点号）；④ 严格区分章级（##，含部、编、章、序言、导言、结论）与章内小节级（###，含章内分节及 ### 注释），严禁把章内小节标为 ## 与章并列；⑤ 同步更新文首自动目录（[[#...]]）与书末原书目录译文，确保与正文规范化后的标题完全一致。',
+  `全书目录与标题层级全局审校（必须执行，防跨包碎片化）：程序已在 ${path.join(auditDir,'toc-audit.json')} 生成全书标题清单与结构诊断（并已将单块问题写入对应分包 hints.heading_structure）。编排者必须在派发分包前先读取 toc-audit.json 制定全书统一的标题层级方案并在派发与汇总收尾时强制落地：① 层级铁律：部/编/章及独立前后置板块（序言、引言、结论、附录、参考文献、索引）统一为 ##（H2）；章内一级小节（如 0.1、1.1、1.4、2.1、章末 ### 注释、章末 ### 结论）统一为 ###（H3），严禁与章并列标为 ##；章内二级小节（如 3.1.1、3.1.2、6.2.1）统一为 ####（H4），严禁同一编号层级在相邻分包中一边 H4 一边 H3；② 清洗伪标题：空转节星号（## *）、作者署名、题献、原书印刷目录带页码引导点条目（... 64）、索引页码行、带句号的编号论点句（如 ### (3) ...。）均须降为普通段落或斜体/粗体段；③ 合并分拆标题须双语同步：当多行章题分拆为连续两块（如 B0160 为 ## CHAPTER I、B0161 为 ## What Is Social Ontology?）而合并入首块并将次块改为 HTML 注释占位（<!-- ... -->）时，首块 patch 必须同时填写 source 字段给出完整新原文标题（如 source: "## CHAPTER 1 What Is Social Ontology?"），严禁只改译文导致原文副题被注释丢失；④ 形式统一：统一全书章号风格（勿混用“第一章”/“第2章”/“第 4 章”），去除包裹整条标题的多余 *...* / **...**，且目录链接 [[#...]] 中不得含脚注锚点；⑤ 收尾校验：汇总全部 results/编号.json 后检查 validation.json 的 tocAudit 字段，确保 brokenTocLinks=0 且 blockingCount=0（程序门禁将拒绝含断链或编号层级倒挂的合稿）。`,
   `可选总结写入 ${path.join(auditDir,'summary.md')}，无需任何版本标记。不要改写输入快照、分包、执行状态或正式译文。程序负责计数、版本核对、合并和报告。`
  ].join('\n')
 }

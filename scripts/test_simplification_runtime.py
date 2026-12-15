@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-RUNTIME = Path('/Users/hao/Library/Application Support/DSH/PaperReader/.kimi-code/skills/fnm-ai-convert/scripts')
+RUNTIME = Path(__file__).resolve().parents[1] / 'pipeline-runtime/.kimi-code/skills/fnm-ai-convert/scripts'
 sys.path.insert(0, str(RUNTIME))
 spec = importlib.util.spec_from_file_location('ocr_region', Path(__file__).parents[1] / 'runtime/ocr_region.py')
 ocr = importlib.util.module_from_spec(spec); spec.loader.exec_module(ocr)

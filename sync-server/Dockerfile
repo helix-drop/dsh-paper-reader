@@ -17,6 +17,7 @@ RUN npm ci --omit=dev
 COPY modules ./modules
 COPY shared ./shared
 COPY runtime ./runtime
+COPY pipeline-runtime ./pipeline-runtime
 COPY prompts ./prompts
 COPY sync-server ./sync-server
 COPY mobile-app/www ./mobile-app/www

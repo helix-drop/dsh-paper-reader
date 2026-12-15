@@ -1,14 +1,31 @@
 {
   "name": "@local/paper-reader",
   "version": "0.1.0",
-  "description": "统一文档处理与双语精读工作台：书籍与论文共用流水线，视觉转写优先 + 受控 OCR 兜底，LinguaGacha 段落翻译与竖屏对照阅读",
+  "description": "统一文档处理与双语精读工作台：书籍与论文共用流水线，视觉转写优先 + 受控 OCR 兜底，LinguaGacha / 无头引擎段落翻译与竖屏对照阅读",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/helix-drop/dsh-paper-reader.git"
+  },
+  "homepage": "https://github.com/helix-drop/dsh-paper-reader#readme",
+  "bugs": {
+    "url": "https://github.com/helix-drop/dsh-paper-reader/issues"
+  },
   "scripts": {
     "test": "node --test scripts/*.test.mjs",
+    "test:python": "python3 -m unittest discover -s scripts -p '*test*.py'",
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
+    "init:workspace": "node scripts/init-workspace.mjs",
+    "doctor": "node scripts/doctor.mjs",
+    "pack:plugin": "node scripts/package-plugin.mjs",
     "preview": "node dev-server/server.mjs",
+    "sync:start": "node sync-server/server.mjs",
     "mobile:lab": "node scripts/mobile-dev-lab.mjs",
     "mobile:verify": "node scripts/verify-mobile-e2e.mjs"
   },
@@ -21,6 +38,9 @@
     "./preset": "./preset.js"
   },
   "files": [
+    "LICENSE",
+    "README.md",
+    "requirements.txt",
     "index.js",
     "client.js",
     "client/**",
@@ -31,7 +51,12 @@
     "preset.js",
     "shared/*.js",
     "runtime/**/*.py",
-    "prompts/**/*.txt"
+    "runtime/**/*.mjs",
+    "pipeline-runtime/**",
+    "prompts/**/*.txt",
+    "scripts/init-workspace.mjs",
+    "scripts/doctor.mjs",
+    "scripts/build-client.mjs"
   ],
   "dsh": {
     "bundle": {

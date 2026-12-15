@@ -90,10 +90,18 @@ export function normalizeProviderEntry(raw, fallbackId = '') {
       : Array.isArray(obj.inputModalities)
         ? obj.inputModalities.includes('image')
         : true
+    const pdf = obj.pdf !== undefined
+      ? Boolean(obj.pdf)
+      : Array.isArray(obj.inputModalities)
+        ? obj.inputModalities.some(m => m === 'pdf' || m === 'application/pdf')
+        : false
+    const inputModalities = ['text']
+    if (vision) inputModalities.push('image')
+    if (pdf) inputModalities.push('pdf')
     models.push({
       id: mid,
       name: String(obj.name ?? mid).trim().slice(0, 120) || mid,
-      inputModalities: vision ? ['text', 'image'] : ['text'],
+      inputModalities,
       defaultMaxTokens: Number.isFinite(Number(obj.defaultMaxTokens)) && Number(obj.defaultMaxTokens) > 0
         ? Number(obj.defaultMaxTokens)
         : 32768,
@@ -192,7 +200,15 @@ function buildTranslationBlockRetryHint(check) {
 function normalizeMessageBlocks(content) {
   if (typeof content === 'string') return [{ type: 'text', text: content }]
   if (!Array.isArray(content)) return [{ type: 'text', text: String(content ?? '') }]
-  return content.filter(Boolean)
+  return content.filter(Boolean).map(b => (
+    b.type === 'pdf'
+      ? { type: 'file', mediaType: b.mediaType || 'application/pdf', data: b.data, name: b.name }
+      : b
+  ))
+}
+
+function isPdfBlock(b) {
+  return Boolean(b && (b.type === 'file' || b.type === 'pdf') && (!b.mediaType || /pdf/i.test(b.mediaType)))
 }
 
 function toOpenAiMessages(messages, system) {
@@ -202,8 +218,8 @@ function toOpenAiMessages(messages, system) {
   }
   for (const m of messages ?? []) {
     const blocks = normalizeMessageBlocks(m.content)
-    const hasImages = blocks.some(b => b.type === 'image')
-    if (!hasImages) {
+    const hasMedia = blocks.some(b => b.type === 'image' || b.type === 'file')
+    if (!hasMedia) {
       out.push({
         role: m.role,
         content: blocks.filter(b => b.type === 'text').map(b => b.text ?? '').join('\n'),
@@ -211,51 +227,107 @@ function toOpenAiMessages(messages, system) {
     } else {
       out.push({
         role: m.role,
-        content: blocks.map(b => (
-          b.type === 'image'
-            ? {
-                type: 'image_url',
-                image_url: { url: `data:${b.mediaType || 'image/png'};base64,${b.data}` },
-              }
-            : { type: 'text', text: String(b.text ?? '') }
-        )),
+        content: blocks.map(b => {
+          if (b.type === 'image') {
+            return {
+              type: 'image_url',
+              image_url: { url: `data:${b.mediaType || 'image/png'};base64,${b.data}` },
+            }
+          }
+          if (b.type === 'file') {
+            return {
+              type: 'file',
+              file: {
+                filename: b.name || 'document.pdf',
+                file_data: `data:${b.mediaType || 'application/pdf'};base64,${b.data}`,
+              },
+            }
+          }
+          return { type: 'text', text: String(b.text ?? '') }
+        }),
       })
     }
   }
   return out
 }
 
+function toOpenAiResponsesInput(messages) {
+  return (messages ?? []).map(m => {
+    const role = m.role === 'assistant' ? 'assistant' : 'user'
+    const textType = role === 'assistant' ? 'output_text' : 'input_text'
+    return {
+      role,
+      content: normalizeMessageBlocks(m.content).map(b => {
+        if (b.type === 'image') {
+          return {
+            type: 'input_image',
+            image_url: `data:${b.mediaType || 'image/png'};base64,${b.data}`,
+          }
+        }
+        if (b.type === 'file') {
+          return {
+            type: 'input_file',
+            filename: b.name || 'document.pdf',
+            file_data: `data:${b.mediaType || 'application/pdf'};base64,${b.data}`,
+          }
+        }
+        return { type: textType, text: String(b.text ?? '') }
+      }),
+    }
+  })
+}
+
 function toAnthropicMessages(messages) {
   return (messages ?? []).map(m => ({
     role: m.role === 'assistant' ? 'assistant' : 'user',
-    content: normalizeMessageBlocks(m.content).map(b => (
-      b.type === 'image'
-        ? {
-            type: 'image',
-            source: {
-              type: 'base64',
-              media_type: b.mediaType || 'image/png',
-              data: b.data,
-            },
-          }
-        : { type: 'text', text: String(b.text ?? '') }
-    )),
+    content: normalizeMessageBlocks(m.content).map(b => {
+      if (b.type === 'image') {
+        return {
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: b.mediaType || 'image/png',
+            data: b.data,
+          },
+        }
+      }
+      if (b.type === 'file') {
+        return {
+          type: 'document',
+          source: {
+            type: 'base64',
+            media_type: b.mediaType || 'application/pdf',
+            data: b.data,
+          },
+        }
+      }
+      return { type: 'text', text: String(b.text ?? '') }
+    }),
   }))
 }
 
 function toGeminiContents(messages) {
   return (messages ?? []).map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
-    parts: normalizeMessageBlocks(m.content).map(b => (
-      b.type === 'image'
-        ? {
-            inlineData: {
-              mimeType: b.mediaType || 'image/png',
-              data: b.data,
-            },
-          }
-        : { text: String(b.text ?? '') }
-    )),
+    parts: normalizeMessageBlocks(m.content).map(b => {
+      if (b.type === 'image') {
+        return {
+          inlineData: {
+            mimeType: b.mediaType || 'image/png',
+            data: b.data,
+          },
+        }
+      }
+      if (b.type === 'file') {
+        return {
+          inlineData: {
+            mimeType: b.mediaType || 'application/pdf',
+            data: b.data,
+          },
+        }
+      }
+      return { text: String(b.text ?? '') }
+    }),
   }))
 }
 
@@ -468,7 +540,7 @@ export class DirectApiModels {
     })))
   }
 
-  async validate(selection, { images = false } = {}) {
+  async validate(selection, { images = false, pdfs = false } = {}) {
     if (!selection?.provider || !selection?.model) {
       throw Object.assign(new Error('请选择云服务器可用模型'), { code: 'MODEL_NOT_AVAILABLE' })
     }
@@ -484,6 +556,9 @@ export class DirectApiModels {
     if (images && model.inputModalities && !model.inputModalities.includes('image')) {
       throw Object.assign(new Error('所选云端模型不支持图像输入'), { code: 'UNSUPPORTED_CONTENT' })
     }
+    if (pdfs && (!model.inputModalities || !model.inputModalities.some(m => m === 'pdf' || m === 'application/pdf'))) {
+      throw Object.assign(new Error('所选云端模型不支持 PDF 输入'), { code: 'UNSUPPORTED_CONTENT' })
+    }
     return {
       provider: provider.id,
       model: model.id,
@@ -495,10 +570,118 @@ export class DirectApiModels {
     }
   }
 
-  async _callOpenAi(provider, modelId, { messages, system, maxTokens, reasoningEffort, sessionId, signal, onDelta, onActivity, resetIdle }) {
-    const endpoint = provider.baseUrl.endsWith('/chat/completions')
-      ? provider.baseUrl
-      : `${provider.baseUrl}/chat/completions`
+  async _callOpenAiResponses(provider, modelId, { messages, system, maxTokens, reasoningEffort, sessionId, signal, onDelta, onActivity, resetIdle }) {
+    const base = provider.baseUrl || DEFAULT_BASE_URLS.openai
+    const endpoint = base.endsWith('/responses')
+      ? base
+      : base.replace(/\/chat\/completions$/, '') + '/responses'
+    const payload = {
+      model: modelId,
+      input: toOpenAiResponsesInput(messages),
+      stream: true,
+      ...(system && String(system).trim() ? { instructions: String(system) } : {}),
+      ...(maxTokens ? { max_output_tokens: maxTokens } : {}),
+      ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
+    }
+    const res = await this.fetchImpl(endpoint, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${provider.apiKey}`,
+        ...extraProviderHeaders(provider, sessionId),
+      },
+      body: JSON.stringify(payload),
+      signal,
+    })
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      throw classifyHttpError(res.status, errText)
+    }
+    const ct = String(res.headers.get('content-type') ?? '').toLowerCase()
+    let text = ''
+    let usage = null
+    let stopReason = null
+
+    if (ct.includes('text/event-stream') && res.body) {
+      await readSseStream(res.body, data => {
+        let ev
+        try { ev = JSON.parse(data) } catch { return }
+        if (ev.type === 'error' || ev.error) {
+          const err = ev.error ?? ev
+          throw Object.assign(new Error(err.message || 'OpenAI Responses stream error'), { code: err.code || 'HARNESS_REQUEST_FAILED' })
+        }
+        if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string') {
+          text += ev.delta
+          onDelta?.(ev.delta)
+          if (ev.delta.trim()) onActivity?.({ kind: 'text' })
+        } else if ((ev.type === 'response.reasoning_summary_text.delta' || ev.type === 'response.reasoning_text.delta') && typeof ev.delta === 'string') {
+          if (ev.delta.trim()) onActivity?.({ kind: 'reasoning' })
+        } else if (ev.type === 'response.completed' || ev.type === 'response.incomplete') {
+          const resp = ev.response ?? {}
+          if (!text && typeof resp.output_text === 'string' && resp.output_text) {
+            text = resp.output_text
+            onDelta?.(text)
+            onActivity?.({ kind: 'text' })
+          }
+          if (ev.type === 'response.incomplete') {
+            stopReason = resp.incomplete_details?.reason || 'incomplete'
+          }
+          if (resp.usage) {
+            usage = {
+              inputTokens: resp.usage.input_tokens ?? 0,
+              outputTokens: resp.usage.output_tokens ?? 0,
+            }
+          }
+        } else if (ev.type === 'response.failed') {
+          const err = ev.response?.error ?? {}
+          throw Object.assign(new Error(err.message || 'OpenAI Responses request failed'), { code: err.code || 'HARNESS_REQUEST_FAILED' })
+        }
+      }, resetIdle)
+    } else {
+      const data = await res.json()
+      resetIdle()
+      if (typeof data.output_text === 'string') {
+        text = data.output_text
+      } else if (Array.isArray(data.output)) {
+        text = data.output
+          .flatMap(item => Array.isArray(item?.content) ? item.content : [])
+          .filter(c => c?.type === 'output_text' && typeof c.text === 'string')
+          .map(c => c.text)
+          .join('')
+      }
+      if (text) {
+        onDelta?.(text)
+        onActivity?.({ kind: 'text' })
+      }
+      if (data.status === 'incomplete') {
+        stopReason = data.incomplete_details?.reason || 'incomplete'
+      }
+      if (data.usage) {
+        usage = {
+          inputTokens: data.usage.input_tokens ?? 0,
+          outputTokens: data.usage.output_tokens ?? 0,
+        }
+      }
+    }
+
+    if (stopReason === 'max_output_tokens') {
+      throw Object.assign(new Error('Upstream output reached max_tokens limit'), { code: 'OUTPUT_LIMIT' })
+    }
+    if (!text.trim()) {
+      throw Object.assign(new Error('Upstream returned an empty response'), { code: 'EMPTY_RESPONSE' })
+    }
+    return { text, usage }
+  }
+
+  async _callOpenAi(provider, modelId, opts) {
+    const { messages, system, maxTokens, reasoningEffort, sessionId, signal, onDelta, onActivity, resetIdle, hasPdfs } = opts
+    const base = provider.baseUrl || DEFAULT_BASE_URLS.openai
+    if (base.endsWith('/responses') || (hasPdfs && !base.endsWith('/chat/completions'))) {
+      return this._callOpenAiResponses(provider, modelId, opts)
+    }
+    const endpoint = base.endsWith('/chat/completions')
+      ? base
+      : `${base}/chat/completions`
     const payload = {
       model: modelId,
       messages: toOpenAiMessages(messages, system),
@@ -749,7 +932,8 @@ export class DirectApiModels {
   } = {}) {
     if (signal?.aborted) throw Object.assign(new Error('Request aborted by caller'), { code: 'ABORTED' })
     const hasImages = messages?.some(m => normalizeMessageBlocks(m.content).some(b => b.type === 'image'))
-    const info = await this.validate(selection, { images: hasImages })
+    const hasPdfs = messages?.some(m => normalizeMessageBlocks(m.content).some(isPdfBlock))
+    const info = await this.validate(selection, { images: hasImages, pdfs: hasPdfs })
     const provider = info._providerConfig
     const idleMs = streamIdleTimeoutMs === 0 || streamIdleTimeoutMs === null
       ? 0
@@ -789,6 +973,7 @@ export class DirectApiModels {
         onDelta,
         onActivity,
         resetIdle,
+        hasPdfs,
       }
       const result = provider.protocol === 'anthropic'
         ? await this._callAnthropic(provider, info.model, callOpts)
@@ -927,6 +1112,12 @@ export class DirectApiModels {
           const content = [
             { type: 'text', text: String(body.prompt ?? '') },
             ...(body.images ?? []).map(i => ({ type: 'image', mediaType: i.mediaType, data: i.data, name: i.name })),
+            ...(body.files ?? body.pdfs ?? []).map(f => ({
+              type: 'file',
+              mediaType: f.mediaType || 'application/pdf',
+              data: f.data,
+              name: f.name,
+            })),
           ]
           messages = [{ role: 'user', content: await this.admitContent(content) }]
         } else {
@@ -948,9 +1139,14 @@ export class DirectApiModels {
         const safeRecordMessages = (messages ?? []).map(m => ({
           role: m.role,
           content: normalizeMessageBlocks(m.content).map(b => (
-            b.type === 'image' ? { type: 'image', name: b.name || 'image', mediaType: b.mediaType || 'image/png' } : { type: 'text', text: String(b.text ?? '').slice(0, 12000) }
+            b.type === 'image'
+              ? { type: 'image', name: b.name || 'image', mediaType: b.mediaType || 'image/png' }
+              : b.type === 'file'
+                ? { type: 'file', name: b.name || 'document.pdf', mediaType: b.mediaType || 'application/pdf' }
+                : { type: 'text', text: String(b.text ?? '').slice(0, 12000) }
           )),
         }))
+        const rawFiles = body.files ?? body.pdfs ?? []
         record = {
           requestId: randomUUID(),
           sessionId,
@@ -963,6 +1159,7 @@ export class DirectApiModels {
           system: system ? String(system).slice(0, 6000) : undefined,
           messages: safeRecordMessages,
           images: (body.images ?? []).map(({ name, mediaType }) => ({ name, mediaType })),
+          ...(rawFiles.length ? { files: rawFiles.map(({ name, mediaType }) => ({ name, mediaType: mediaType || 'application/pdf' })) } : {}),
           attempts: [],
           response: null,
           error: null,
@@ -972,7 +1169,16 @@ export class DirectApiModels {
           trace = path.join(directory, `cloud-${record.requestId}.json`)
           await fs.writeFile(trace, JSON.stringify(record), { mode: 0o600 })
         }
-        const startPayload = { event: 'request_started', sessionId, route: req.url, ...selection, requestId: record.requestId, imageCount: record.images.length, traceRecord: record }
+        const startPayload = {
+          event: 'request_started',
+          sessionId,
+          route: req.url,
+          ...selection,
+          requestId: record.requestId,
+          imageCount: record.images.length,
+          fileCount: record.files?.length ?? 0,
+          traceRecord: record,
+        }
         await onEvent?.(startPayload)
         await this.onLeaseEvent?.(startPayload)
 

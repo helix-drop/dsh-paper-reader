@@ -25,7 +25,7 @@ def tidy(text):
 def load_runtime(root, name):
     directory = Path(root) / '.kimi-code/skills/fnm-ai-convert/scripts'
     if not directory.exists():
-        directory = Path('/Users/hao/Library/Application Support/DSH/PaperReader/.kimi-code/skills/fnm-ai-convert/scripts')
+        directory = Path(__file__).resolve().parents[1] / 'pipeline-runtime/.kimi-code/skills/fnm-ai-convert/scripts'
     sys.path.insert(0, str(directory))
     spec = importlib.util.spec_from_file_location(name, directory / (name + '.py'))
     module = importlib.util.module_from_spec(spec)

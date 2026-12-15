@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-PAPER_READER_SKILLS = Path.home() / 'Library/Application Support/DSH/PaperReader/.kimi-code/skills'
+PAPER_READER_SKILLS = Path(__file__).resolve().parents[1] / 'pipeline-runtime/.kimi-code/skills'
 FNM_SCRIPTS = PAPER_READER_SKILLS / 'fnm-ai-convert/scripts'
 TL_SCRIPTS = PAPER_READER_SKILLS / 'fnm-textlayer-convert/scripts'
 for p in (FNM_SCRIPTS, TL_SCRIPTS):

@@ -1,3 +1,5 @@
+import { resolvePythonBin } from '../shared/runtime-env.js'
+const PYTHON_BIN = resolvePythonBin()
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
@@ -33,7 +35,7 @@ test('source issues require explicit second review and source discrepancies requ
 test('real PDF rendering, receipt reuse and changed-page rejection',async()=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'source-evidence-')),pdf=path.join(root,'original.pdf'),source=path.join(root,'source.md'),audit=path.join(root,'audit')
  try{
-  await exec('/opt/homebrew/bin/python3',['-c',"import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((50,100),'Source C.'); d.save(sys.argv[1])",pdf])
+  await exec(PYTHON_BIN,['-c',"import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((50,100),'Source C.'); d.save(sys.argv[1])",pdf])
   const text='Source C.\n';await fs.writeFile(source,text);const blocks=markdownBlocks(text),pdfHash=hash(await fs.readFile(pdf))
   await fs.writeFile(source+'.source-map.json',JSON.stringify({schemaVersion:1,view:'original',markdownSha256:hash(text),pdf:{file:'original.pdf',sha256:pdfHash,totalPages:1},blocks:blocks.map(b=>({markdownBlockId:b.id,blockId:'source-one',type:b.type,pdfPages:[1],pdfPageRanges:[[1,1]],sourcePids:[],logicalPages:[1],regions:[]}))}))
   await fs.mkdir(path.join(audit,'packets'),{recursive:true});await fs.writeFile(path.join(audit,'snapshots.json'),JSON.stringify({source_sha256:hash(text)}));await fs.writeFile(path.join(audit,'packets/001.json'),JSON.stringify([{blockId:'B0001',line:1,source:blocks[0].text,translation:'译文C'}]))
@@ -55,7 +57,7 @@ test('a cross-page paragraph needs the page containing the issue; distinct parag
 test('fresh review automatically enters visual evidence and second review once',async()=>{
  const {runHarnessReview}=await import('../modules/pipeline/harness-review.js'),root=await fs.mkdtemp(path.join(os.tmpdir(),'evidence-chain-')),source=path.join(root,'source.md'),pdf=path.join(root,'source.pdf'),text='Source C.\n'
  try{
-  await exec('/opt/homebrew/bin/python3',['-c',"import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((50,100),'Source C.'); d.save(sys.argv[1])",pdf]);await fs.writeFile(source,text)
+  await exec(PYTHON_BIN,['-c',"import pymupdf,sys; d=pymupdf.open(); p=d.new_page(); p.insert_text((50,100),'Source C.'); d.save(sys.argv[1])",pdf]);await fs.writeFile(source,text)
   const b=markdownBlocks(text)[0];await fs.writeFile(source+'.source-map.json',JSON.stringify({schemaVersion:1,view:'original',markdownSha256:hash(text),pdf:{file:'source.pdf',sha256:hash(await fs.readFile(pdf)),totalPages:1},blocks:[{markdownBlockId:b.id,blockId:'src-one',type:b.type,pdfPages:[1],pdfPageRanges:[[1,1]],sourcePids:[],logicalPages:[1],regions:[]}]}))
   await fs.mkdir(path.join(root,'packets'));await fs.mkdir(path.join(root,'results'));await fs.writeFile(path.join(root,'snapshots.json'),JSON.stringify({source_sha256:hash(text)}));await fs.writeFile(path.join(root,'packets/001.json'),JSON.stringify([{blockId:'B0001',line:1,source:b.text,translation:'译文'}]))
   const task={id:'fixture',input:{type:'pdf'},reviewConfig:{workerModel:'p/m'},reviewProgress:{}},phases=[];let calls=0

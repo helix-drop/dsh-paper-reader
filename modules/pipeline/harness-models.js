@@ -2,6 +2,7 @@ import http from 'node:http'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {randomUUID,randomBytes,timingSafeEqual} from 'node:crypto'
+import {isOpencodeMuseEmber,hasOpencodeCli,runOpencodePdfCall} from './opencode-pdf-bridge.js'
 
 export function splitModel(value){
  const id=String(value??''),i=id.indexOf('/')
@@ -324,23 +325,89 @@ export function isRetryableLeaseError(error,outerAborted=false){
  return false
 }
 
+function hostService(host,key){
+ if(!host)return undefined
+ if(typeof host.get==='function'){
+  const found=host.get(key)
+  if(found!==undefined)return found
+ }
+ try{return host[key]}catch{return undefined}
+}
+
 /** All model facts and credentials remain owned by the live Harness. */
 export class HarnessModels {
  constructor(host){this.host=host;this.leases=new Set()}
  async admitContent(content){return this.host.attachments.admitPromptContent(content)}
- async catalog(){return this.host.sessionController.modelCatalog()}
+ async catalog(){
+  const modelController=hostService(this.host,'modelController')
+  if(typeof modelController?.catalog==='function')return modelController.catalog()
+  const sessionController=hostService(this.host,'sessionController')
+  if(typeof sessionController?.modelCatalog==='function')return sessionController.modelCatalog()
+  // Direct fallback from ctx.llm (+ optional agentDefaultModel) when neither controller is mounted.
+  const llm=hostService(this.host,'llm')
+  if(!llm||typeof llm.listProviders!=='function'||typeof llm.listModels!=='function'){
+   throw new Error('DSH 模型目录服务不可用（modelController / llm 未就绪）')
+  }
+  const defaultModelSvc=hostService(this.host,'agentDefaultModel')
+  const defaultSelection=defaultModelSvc?.currentSelection?.()??{provider:'',model:''}
+  const providers=llm.listProviders()
+  const settled=await Promise.all(providers.map(async provider=>{
+   try{
+    const models=await llm.listModels(provider.id)
+    const entries=await Promise.all(models.map(async model=>{
+     let reasoning
+     try{
+      const resolved=await llm.resolveModelInfo(provider.id,model.id)
+      if(resolved?.reasoning!==undefined){
+       reasoning={
+        efforts:resolved.reasoning.efforts.map(e=>({id:e.id,name:e.name,...(e.description===undefined?{}:{description:e.description})})),
+        ...(resolved.reasoning.defaultEffort===undefined?{}:{defaultEffort:resolved.reasoning.defaultEffort}),
+       }
+      }
+     }catch{}
+     return {
+      id:model.id,
+      name:model.name,
+      ...(model.description===undefined?{}:{description:model.description}),
+      ...(reasoning===undefined?{}:{reasoning}),
+      ...(model.badge===undefined?{}:{badge:model.badge}),
+     }
+    }))
+    return {kind:'group',group:{id:provider.id,name:provider.name,models:entries}}
+   }catch(error){
+    return {kind:'failure',failure:{id:provider.id,name:provider.name,message:error instanceof Error?error.message:String(error)}}
+   }
+  }))
+  const groups=settled.flatMap(item=>item.kind==='group'?[item.group]:[]).filter(g=>g.models.length>0)
+  return {
+   default:{...defaultSelection},
+   routableProviders:groups.map(g=>g.id),
+   groups,
+   failures:settled.flatMap(item=>item.kind==='failure'?[item.failure]:[]),
+  }
+ }
  async workers(){const c=await this.catalog();return (c.groups??[]).flatMap(g=>g.models.map(m=>({id:`${g.id}:${m.id}`,provider:g.id,model:m.id,name:`${g.name} · ${m.name}`,reasoning:m.reasoning,default:g.id===c.default?.provider&&m.id===c.default?.model,selectable:true,credential:'由 DSH 管理',timeout:DEFAULT_REQUEST_TIMEOUT_SECONDS,connectionVerified:false})))}
- async validate(selection,{images=false}={}){
+ async validate(selection,{images=false,pdfs=false}={}){
   const c=await this.catalog(),group=c.groups?.find(g=>g.id===selection.provider)
   if(!group?.models.some(m=>m.id===selection.model))throw Object.assign(new Error('模型已不在 DSH 可选目录中，请重新选择'),{code:'MODEL_NOT_AVAILABLE'})
   const info=await this.host.llm.resolveModelInfo(selection.provider,selection.model)
   if(selection.reasoningEffort&&!info.reasoning?.efforts.some(e=>e.id===selection.reasoningEffort))throw new Error('此模型不支持所选思考档位')
   if(images&&info.inputModalities&&!info.inputModalities.includes('image'))throw Object.assign(new Error('所选模型不支持图像输入'),{code:'UNSUPPORTED_CONTENT'})
+  const hostSupportsPdf=Boolean(info.inputModalities&&info.inputModalities.some(m=>m==='pdf'||m==='application/pdf'))
+  if(pdfs&&!hostSupportsPdf){
+   if(isOpencodeMuseEmber(selection)&&await hasOpencodeCli())return {...info,pdfViaOpencodeCli:true}
+   throw Object.assign(new Error('所选模型不支持 PDF 输入'),{code:'UNSUPPORTED_CONTENT'})
+  }
   return info
  }
  async generate(selection,{messages,system,maxTokens,signal,onDelta,onActivity,sessionId=`paper-reader-${randomUUID()}`,streamIdleTimeoutMs=DEFAULT_STREAM_IDLE_TIMEOUT_MS}={}){
   if(signal?.aborted)throw Object.assign(new Error('Request aborted by caller'),{code:'ABORTED'})
-  await this.validate(selection,{images:messages?.some(m=>m.content?.some?.(b=>b.type==='image'))})
+  const hasImages=messages?.some(m=>m.content?.some?.(b=>b.type==='image'))
+  const hasPdfs=messages?.some(m=>m.content?.some?.(b=>b.type==='file'||b.type==='pdf'))
+  const validatedInfo=await this.validate(selection,{images:hasImages,pdfs:hasPdfs})
+  if(hasPdfs&&validatedInfo?.pdfViaOpencodeCli){
+   return runOpencodePdfCall(selection,{messages,system,signal,onDelta,onActivity})
+  }
   const idleMs=streamIdleTimeoutMs===0||streamIdleTimeoutMs===null?0:Math.max(1,Number(streamIdleTimeoutMs)||DEFAULT_STREAM_IDLE_TIMEOUT_MS)
   const attemptController=new AbortController()
   const onOuterAbort=()=>attemptController.abort(signal?.reason)
@@ -435,20 +502,29 @@ export class HarnessModels {
     timer=setTimeout(()=>controller.abort(),timeout)
     let messages,system
     if(req.url==='/call'){
-     const content=[{type:'text',text:String(body.prompt??'')},...(body.images??[]).map(i=>({type:'image',mediaType:i.mediaType,data:i.data,name:i.name}))]
-     // Attachment admission preserves durable image references and lets the
-     // selected Harness adapter perform its own image projection.
-     messages=[{role:'user',content:await this.host.attachments.admitPromptContent(content)}]
+     const rawFiles=body.files??body.pdfs??[]
+     const content=[
+      {type:'text',text:String(body.prompt??'')},
+      ...(body.images??[]).map(i=>({type:'image',mediaType:i.mediaType,data:i.data,name:i.name})),
+      ...rawFiles.map(f=>({type:'file',mediaType:f.mediaType||'application/pdf',data:f.data,name:f.name})),
+     ]
+     const useCliPdfBridge=rawFiles.length>0&&isOpencodeMuseEmber(selection)&&await hasOpencodeCli()
+     // Preserve raw base64 PDFs for the local OpenCode CLI bridge; otherwise admit via host attachments.
+     messages=[{role:'user',content:useCliPdfBridge?content:await this.host.attachments.admitPromptContent(content)}]
     }else{
      system=body.messages?.filter(m=>m.role==='system'||m.role==='developer').map(m=>m.content).join('\n')
-     messages=(body.messages??[]).filter(m=>!['system','developer'].includes(m.role)).map(m=>({role:m.role,content:typeof m.content==='string'?[{type:'text',text:m.content}]:m.content}))
+     messages=(body.messages??[]).filter(m=>!['system','developer'].includes(m.role)).map(m=>({role:m.role,...(m.role==='assistant'?{source:m.source&&typeof m.source==='object'?m.source:{provider:selection.provider,model:selection.model}}:{}),content:typeof m.content==='string'?[{type:'text',text:m.content}]:m.content}))
      if(messages.some(m=>!['user','assistant'].includes(m.role)||m.content.some(b=>b.type!=='text')))throw new Error('不支持此翻译请求格式')
     }
-    await this.validate(selection,{images:messages?.some(m=>m.content?.some?.(b=>b.type==='image'))})
+    const reqHasImages=messages?.some(m=>m.content?.some?.(b=>b.type==='image'))
+    const reqHasPdfs=messages?.some(m=>m.content?.some?.(b=>b.type==='file'||b.type==='pdf'))
+    await this.validate(selection,{images:reqHasImages,pdfs:reqHasPdfs})
     const expectedIds=req.url==='/v1/chat/completions'?expectedJsonlineIds(messages):[]
     const glossaryContracts=req.url==='/v1/chat/completions'?expectedGlossaryContracts(messages):new Map()
     const translationContracts=req.url==='/v1/chat/completions'&&!glossaryContracts.size?expectedTranslationBlockContracts(messages):new Map()
-    record={requestId:randomUUID(),sessionId,provider:selection.provider,requested_model:selection.model,model:modelKey(selection),startedAt:new Date().toISOString(),prompt:body.prompt,messages,system,images:body.images?.map(({name,mediaType})=>({name,mediaType})),attempts:[],response:null,error:null}
+    const traceFiles=(body.files??body.pdfs??[]).map(({name,mediaType})=>({name,mediaType:mediaType||'application/pdf'}))
+    const safeRecordMessages=(messages??[]).map(m=>({role:m.role,content:(Array.isArray(m.content)?m.content:[{type:'text',text:String(m.content??'')}]).map(b=>b?.type==='image'?{type:'image',name:b.name||'image',mediaType:b.mediaType||'image/png'}:b?.type==='file'||b?.type==='pdf'?{type:'file',name:b.name||'document.pdf',mediaType:b.mediaType||'application/pdf'}:b)}))
+    record={requestId:randomUUID(),sessionId,provider:selection.provider,requested_model:selection.model,model:modelKey(selection),startedAt:new Date().toISOString(),prompt:body.prompt,messages:safeRecordMessages,system,images:body.images?.map(({name,mediaType})=>({name,mediaType})),...(traceFiles.length?{files:traceFiles}:{}),attempts:[],response:null,error:null}
     if(directory){await fs.mkdir(directory,{recursive:true});trace=path.join(directory,`harness-${record.requestId}.json`);await fs.writeFile(trace,JSON.stringify(record),{mode:0o600})}
     await onEvent?.({event:'request_started',...selection,requestId:record.requestId})
     const isSse=req.url==='/v1/chat/completions'&&Boolean(body.stream)
@@ -478,7 +554,7 @@ export class HarnessModels {
          record.attempts.push({attempt,startedAt:attemptStartedAt,completedAt:new Date().toISOString(),durationMs:Date.now()-attemptStartMs,ok:false,error:modelFailure(invalidErr)})
          requestMessages=[
           ...messages,
-          {role:'assistant',content:[{type:'text',text:candidateWireText.slice(0,600)}]},
+          {role:'assistant',source:{provider:selection.provider,model:selection.model},content:[{type:'text',text:candidateWireText.slice(0,600)}]},
           {role:'user',content:[{type:'text',text:buildGlossaryRetryHint(glossaryContracts,glossaryCheck)}]},
          ]
          const delayMs=Math.min(baseRetryDelayMs*attempt,Math.max(0,deadline-Date.now()-2000))
@@ -493,7 +569,7 @@ export class HarnessModels {
          record.attempts.push({attempt,startedAt:attemptStartedAt,completedAt:new Date().toISOString(),durationMs:Date.now()-attemptStartMs,ok:false,error:modelFailure(invalidErr)})
          requestMessages=[
           ...messages,
-          {role:'assistant',content:[{type:'text',text:candidateWireText.slice(0,1200)}]},
+          {role:'assistant',source:{provider:selection.provider,model:selection.model},content:[{type:'text',text:candidateWireText.slice(0,1200)}]},
           {role:'user',content:[{type:'text',text:buildTranslationBlockRetryHint(transCheck)}]},
          ]
          const delayMs=Math.min(baseRetryDelayMs*attempt,Math.max(0,deadline-Date.now()-2000))

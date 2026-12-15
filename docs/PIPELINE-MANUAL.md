@@ -55,7 +55,7 @@
 │       ├── page_images/        # 批量整页图像
 │       └── delivery/           # 交付章节独立处理工件与报告
 └── review/                     # 译后审校与分包审计工件
-    └── audit/                  # 分包 manifest、旧修订快照与对账清单
+    └── audit/                  # 分包 manifest、toc-audit.json/toc-audit-post.json、旧修订快照与对账清单
 ```
 
 ---
@@ -135,7 +135,7 @@ flowchart TD
 | 章节某页报 `缺少独立视觉或受控 OCR 降级的文件指纹回执`（`unverified_pages` 非空 / `models_exhausted`） | 查看 `evidence` 返回的 `pageBudgets` 与该章 `state.json`：区分「用户刚在面板切换了尚未尝试的新模型」与「当前主/备视觉模型均已尝试失败」。 | ① 若当前任务 `worker`（或 `fallbacks`）包含该页尚未尝试过的新模型：直接调用一次 `run(stage="transcribe")`（程序会自动重开该页预算并仅重跑该页，同时继续跑完后续未启动章节）；② 若当前配置的全部模型均已在该页失败耗尽：**禁止**同模型反复调用 `retryErrors: true`，**严禁**调用 `ocr` 后用 `write` 手造 `page_NNN.json`；应直接停机向用户汇报具体章节、页码与失败原因，引导用户在面板使用「卡住页重试」或「更换转写模型」。 |
 | 已通过验收章节（`qualityStatus: "program_checks_passed"`）存在非阻断 `WARNING` | `WARNING`（如单段长页提示、短引文注释提示、疑似未闭合注释提示）不阻断 `transcribe` / `verify` / `assemble`。 | **严禁在转写阶段擅自用 `edit`/`write` 拆改已通过 `program_checks_passed` 章节的正文或注释**（极易破坏已有审计回执）。保持已通过状态直接推进；若确有实质漏字或错位，统一留待 `review`（译后联合审校）阶段通过 `source_corrections` 安全闭环（或仅在确有必要时使用受控 `source_edit` / `note_continuation`）。 |
 | `actions` 或 `similarity_report` 尚未清空 | 这些是程序维护的未解决问题记录。 | 逐条核查原图与文本层：确属假阳性时**优先通过 `document_pipeline(action="source_edit", chapterId="NNN", review={"type": "similarity_waive", ...})`** 登记豁免（正文页传 `page` + `basis` 写入 `edits/body/page_NNN.json` 的 `metadata.issues`；注释传 `anchor`/`anchors` + `source_page`/`source_pages` + `basis` 写入 `edits/notes/chapter_NNN.json` 顶层 `issues[]`，注意注释豁免写在正文页 `metadata.issues` 无效且严禁在 JSON 中重复插入第二个 `metadata` 键）；确属转写错误则修正后重跑 `verify`，由程序自动清空报告；禁止手删记录来通过校验。 |
-| `GLOSSARY_RESULT_INVALID`（术语单元模型输出 JSON 残缺、缺少 `terms`/`groups` 数组，或模型回显输入 `passages`/`entries`） | DSH 模型租约层（`openLease`）已对术语 JSONLINE 内层 schema 提供单次请求最多 3 轮纠偏重试；若仍落盘阻断，报错会指明具体失败的 `unitId` 与原因。核查 `receipt.json`（注意 `providerRetryCount` 仅统计供应商拒绝，不会因本错误递增）与已完成检查点 `checkpoint.json`。 | **编排者先执行 1 次增量断点恢复**：调用 `document_pipeline(action="run", stage="translate", options={"retryErrors": true})`。底层 `recoverGlossaryCheckpoint` 会自动保留并 100% 复用全部有效单元，仅重发失败单元。**防死循环铁律**：若该次增量恢复后仍报**同一批 `unitId` 失败且已完成单元数无净增**，立即停机向用户汇报具体 `unitId` 与回显/格式异常原因（建议用户在面板更换翻译模型后再续跑），严禁无限循环调用 `retryErrors: true`。 |
+| `GLOSSARY_RESULT_INVALID`（术语单元模型输出 JSON 残缺、缺少 `terms`/`groups` 数组、回显输入 `passages`/`entries`，或全表归并校验报`术语全表归并遗漏、重复或添加了原文之外的条目`） | DSH 模型租约层（`openLease`）已对术语 JSONLINE 内层 schema 提供单次请求最多 3 轮纠偏重试；若仍落盘阻断，报错会指明具体失败的 `unitId` 与原因。核查 `receipt.json`（注意 `providerRetryCount` 仅统计供应商拒绝，不会因本错误递增）与已完成检查点 `checkpoint.json`。 | **编排者先执行 1 次增量断点恢复**：调用 `document_pipeline(action="run", stage="translate", options={"retryErrors": true})`。底层 `recoverGlossaryCheckpoint` 与 `acceptRecord` 会自动保留并 100% 复用全部有效单元，仅重发失败或未通过归并校验的异常分片。**防死循环铁律**：若该次增量恢复后仍报**同一批 `unitId` 失败且已完成单元数无净增**，立即停机向用户汇报具体 `unitId` 与异常原因（建议用户在面板更换翻译模型后再续跑），严禁无限循环调用 `retryErrors: true`。 |
 | `GLOSSARY_BATCH_INCOMPLETE`（术语批次部分单元超时、截断或跳过；含 CLI 连续 20 分钟无新增完成单元被看门狗停止，`receipt.cliTimedOut=true`，此时退出码可能为 0 且 events 最后一条仍为 running） | 核查 `receipt.cliStats`、`receipt.partialUnitsCaptured` 与 `events.jsonl`，确认部分单元已完成且无致命权限错误；供应商连续失败熔断上限为 **30 分钟窗口内连续 10 次无成功返回**（`providerRetryCount < providerRetryLimit`，`providerRetryLimit = 10`，任何新增完成单元即清零）。`receipt.resumeAvailable=true` 即可断点恢复。注意 `partialResumeSupported` 只表示**本次运行**是否从检查点起步（首轮必为 false），不能据此判断下一次 `retryErrors:true` 会全量重跑。 | **编排者自主调用断点恢复**：执行 `document_pipeline run, stage="translate", options={"retryErrors": true}`。程序会自动提取增量未完成单元继续执行，不得误判为全书失败；触发熔断上限（10 次连续失败）或连续重试无净进展时停机报告。 |
 | `GLOSSARY_PROVIDER_RETRY`（供应商瞬时超时、输出长度截断或内容安全重试） | 核查 `glossaryFailure` 错误原因（`timeout` / `output_limit` / `content_filter`）；检查 `providerRetryCount < providerRetryLimit`（30 分钟窗口内连续失败熔断上限为 **10 次**，任意成功单元会清零计数）。 | 属于受控供应商容错范围。编排者自主执行 `options={"retryErrors": true}` 断点重试，底层自动复用已完成单元，仅重跑受阻部分；若连续重试仍无新增完成单元或触及熔断上限，停机向用户汇报。 |
 | `GLOSSARY_PROVIDER_QUOTA` / `TRANSLATION_PROVIDER_QUOTA`（供应商额度或速率配额耗尽） | 持续命中 `"code":"RATE_LIMIT"`（`rate_limit_error` / `usage limit` / `quota`）且连续 3 分钟无新增完成单元时，程序自动快速中止并保留全部已完成单元（`status: "quota-exhausted"`），**不增加 `providerRetryCount` 重试计数，也不自动切换兜底模型**。 | **立即停止自动重试并向用户原样汇报额度耗尽提示与重置时间线索**。待额度恢复后执行 `run stage="translate", options={"retryErrors": true}` 仅续跑未完成单元；若用户希望更换模型，引导用户在阅读面板重新选择并确认翻译阶段模型。 |
@@ -164,10 +164,12 @@ flowchart TD
 | **`probe_page`** | 编排者/观察者 | **受控 PDF 页面探测**：抽取文本层文本并渲染原页 PNG 图。 | `page` 或 `pages`（1-8 页） |
 | **`evidence`** | 编排者/观察者 | 汇总章节交付状态、错误报告、路径定位与预算开销。 | `chapterId`（可选）、`limit`、`offset` |
 | **`files`** | 编排者/观察者 | 受控分页浏览任务目录下的物理文件（防路径穿越与凭证泄露）。 | `directory`（相对路径）、`limit`、`offset` |
-| **`search`** | 编排者/观察者 | 在任务文本文件中基于关键字查找匹配行与行号（带游标）。 | `file`、`query`、`limit`、`offset` |
+| **`search`** | 编排者/观察者 | 在**任务目录**（`.pipeline/tasks/<taskId>/`）下的文本文件中基于关键字查找匹配行与行号（带游标；不可用于读取工作区 `docs/` 或源码）。 | `file`、`query`、`limit`、`offset` |
 | **`ocr`** | 编排者 | 针对指定页面的局部坐标区域调用 PaddleOCR 识别疑点。 | `page`、`region: [l,t,r,b]`、`reason` |
 | **`source_edit`** | 仅限编排者 | 目检原页后受控修补章节正文文字（`body_text_patch`）、注号（`marker_correction`）、注释定义（`patch`/`replace_definition`/`merge_definition`/`remove_definition`/`remove_page_definition`）、多附录分节重号（`rekey_body_markers`/`rekey_section_notes`）、相似度假阳性核销（`similarity_waive`）或整页采用（`adopt_page`），自动绑定 `worker_audit.jsonl` 回执。 | `chapterId`、`review` |
 | **`note_continuation`** | 仅限编排者 | 目检跨页原图后将下页末尾误入正文的无编号脚注续段移回对应注释定义，自动重算 `paragraph_summary` 并绑定加密回执。 | `chapterId`、`review` |
+| **`resolve_endnotes`** | 编排者/观察者 | 为 `book_end_notes` 书籍调用 `resolve_endnotes.py` 解析各正文章节 `note_pages`（支持按部编号与 `NOTES TO PAGES` 页眉）；默认只读返回预览，传入 `options.apply=true` 可在转写前写回 `chapters.json`、移除独立 Notes 章并将 `toc.json` 对应项标为 `endnotes`。 | `options.apply`（布尔值，默认 `false`） |
+| **`migrate_endnotes`** | 仅限编排者 | 若 `book_end_notes` 书籍已误将书末 `Notes` 作为独立章完成转写，将带视觉指纹的逐页尾注定义无损拆迁至各正文章节并生成 `adopted_page_definitions_v1` 加密回执，同时归档旧独立 Notes 交付。 | `chapterId`（可选，默认自动识别 Notes 章） |
 | **`run`** | 仅限编排者 | 启动或接续执行当前阶段（受面板确认状态约束）。 | `stage`、`options` |
 | **`review_prepare`** | 仅限编排者 | 准备译后分包审计目录与清单（审校阶段）。 | 无 |
 | **`review_assemble`**| 仅限编排者 | 汇总并校验分包审计结果、术语合规与注释完整性。 | 无 |
@@ -388,9 +390,9 @@ stateDiagram-v2
 13. **`translationCheck`（译文结构校验）**：
     - 校验译文与原文块对应关系、注号对应及特殊标记完整性。
 14. **`review`（分包审校与对账审计）**：
-    - 将长章节分包为审计小包，多维度审校术语统一性、错译、漏译，生成修改补丁。
+    - 准备阶段自动生成全书标题诊断 `toc-audit.json` 并按块注入结构提示；将长章节分包为审计小包，多维度审校术语统一性、错译、漏译与全书标题层级规范，合稿阶段执行目录与标题结构门禁，应用阶段自动双语同步文首 `## 目录`。
 15. **`publish`（双语精读库发布）**：
-    - 生成块级并排对照数据，挂载跨版本书签，导出至 Obsidian 库与文献目录。
+    - 生成块级并排对照数据与双语 Markdown，挂载跨版本书签，导出至 Obsidian 库与文献目录（已发布任务修订重发布时原位更新既有目标目录）。
 
 ---
 
@@ -514,7 +516,10 @@ stateDiagram-v2
      * 学术专著中的“部”（Partie）往往有独立的单页部扉页或包含背面空白衬页的跨页；
      * **严禁推测**（例如“推测部扉页在 57-58 页，图省事直接并入下一章”）。必须对部扉可能出现的前后 1–3 页调用 `probe_page` 查看原图，查证部扉的确切页码与空白衬页范围；
      * 在 `toc.json` 中必须单列部扉条目（`role_hint: "part"`），章节划分必须精准对齐，**坚决杜绝 1–2 页的起止边界偏差**；
-   - **书末尾注/参考文献起止实核**：书末统一设尾注时，必须对注释起始页（如 "Notes" 标头页）进行图像目检，确证注释的起始与结束范围。
+   - **书末尾注/参考文献起止与 `note_pages` 实核（`book_end_notes` 强制规范）**：
+     * 当 `book_analysis.json` 为 `book_end_notes`（全书尾注集中在书末）时，**严禁将书末 `Notes` 区作为独立章节放入 `chapters.json`**（否则不同部/章从 1 重新编号的注释会在单章内互相覆盖丢失，且各正文章节会因缺少 `edits/notes/chapter_NNN.json` 全数阻断）。
+     * 正确做法：仅在 `toc.json` 中为书末 Notes 区保留 `"role_hint": "endnotes"` 条目；在 `chapters.json` 中**不列** Notes 独立章，而是为每一个有尾注的正文章节设置 `"note_pages": [起始PDF页, 结束PDF页]`（手工写好含 Notes 的初版目录后可直接调用 `document_pipeline(action="resolve_endnotes", options={"apply": true})` 自动解析并写回；相邻章若在边界注释页上同时出现各自条目，允许边界页同时落入两章的 `note_pages` 区间，底层按先正文后尾注的顺序自动按正文锚点边界裁剪）。无尾注的扉页/索引/衬页设 `"note_pages": null`。
+     * `gate_check.py --phase 2` 会对 `book_end_notes` 书籍强制拦截「独立 Notes 章」或「全书 `note_pages` 均为空」的切分；若历史任务已误转独立 Notes 章，可调用 `document_pipeline(action="migrate_endnotes")` 执行无损拆迁。
 
 #### 2. 标准文件格式规范
 
@@ -533,18 +538,19 @@ stateDiagram-v2
       "title": "Introduction",
       "start_page": 11,
       "end_page": 26,
-      "note_pages": null
+      "note_pages": [435, 437]
     }
   ]
   ```
 - **`document/ai_convert/toc.json` 角色标记规范**：
-  必须包含条目，且条目中至少有一个包含 `"role_hint": "chapter"`（正文章节），部扉页标记为 `"role_hint": "part"`：
+  必须包含条目，且条目中至少有一个包含 `"role_hint": "chapter"`（正文章节），部扉页标记为 `"role_hint": "part"`，书末集中尾注区标记为 `"role_hint": "endnotes"`：
   ```json
   [
     { "title": "Pages liminaires", "printed_start": 1, "target_pdf_page": 1, "offset": 0, "role_hint": "front_matter" },
     { "title": "Introduction", "printed_start": 9, "target_pdf_page": 11, "offset": 2, "role_hint": "chapter" },
     { "title": "Première Partie : Le sujet en question", "printed_start": 25, "target_pdf_page": 27, "offset": 2, "role_hint": "part" },
-    { "title": "Chapitre I : L'individu", "printed_start": 27, "target_pdf_page": 29, "offset": 2, "role_hint": "chapter" }
+    { "title": "Chapitre I : L'individu", "printed_start": 27, "target_pdf_page": 29, "offset": 2, "role_hint": "chapter" },
+    { "title": "Notes", "printed_start": 433, "target_pdf_page": 435, "offset": 2, "role_hint": "endnotes" }
   ]
   ```
 
@@ -574,6 +580,18 @@ stateDiagram-v2
 5. **审计指纹回执铁律与进度判读**：
    - `evidence` 返回中，`totalChapters` 表示当前**已创建 `delivery/chapter_NNN` 目录**的章节数，`definedChapters` 才是 `chapters.json` 定义的全书总章数，`pendingChapterIds` 列出尚未启动的章节编号——切勿把尚未跑完时的 `totalChapters` 误读为全书只切了少数几章。
    - 原生 `edit` 仅允许修改 `edits/body/page_NNN.json` 的 `metadata.issues` 豁免项及段落 `continues_from_prev` / `continues_to_next` / `kind`（改完勿碰 `paragraph_summary`，直接跑 `verify` 自动复算绑定）；任何涉及正文文字、段落增删、注号或 `edits/notes/chapter_NNN.json` 定义文本的修改，**必须**通过 `source_edit` 或 `note_continuation` 执行。
+
+6. **Muse-Ember 模型专属 PDF 分批转写通道（`--input-mode pdf`）**：
+   - **模型门禁、前端默认联动与 4 章并发（仅限 `muse-ember*`）**：在前端模型选择器（`client/task-helpers.js`、`client/pipeline-drawers.js`、`client/pipeline-panel.js`）中，选中 `muse-ember*` 模型时自动默认切至 `inputMode: "pdf"`（仍允许手动改回单页 PNG），切至其他模型时自动复位并锁定为 `images`；在后端 `modules/pipeline/tasks/transcription-flow.js`、`bounded_chapter.py` 与 `worker_call.py` 中同样实施硬门禁，任何非 `muse-ember*` 模型一律强制走单页 PNG 路径。开启 Muse Ember PDF 分批模式时，整书默认提升至 **4 章并发**（面板最高开放 4 章并行），并将单章内并发度自动钳制在 `Math.max(2, Math.floor(12 / 章并发))`（即 `4 章 × 3 批 = 12` 路总在途上限），兼顾吞吐与上游稳态。
+   - **体例分层分批规则（`pdf_batch_planner.py`）**：首次整章转写先生成 `pdf_batch_plan.json`，按 **① 整章优先 → ② 按 `toc_subsections` 贪心装箱（不跨小节）→ ③ 超长无小节或超长单节均分并在 `±2` 页内吸附空白/章末停顿页** 三级拆批，同时受页数与标定输出 token 双上限约束：
+     - 纯正文无注书（`no_notes`）：目标 30 页、硬上限 35 页、≤ 32K output tokens；
+     - 西文脚注书（`latin`）：目标 25 页、硬上限 30 页、≤ 30K tokens；
+     - 中日韩竖排/方块字（`cjk` / `vertical`）：目标 **8 页**、硬上限 **10 页**、≤ **20K** tokens（实测 14–20 页竖排扫描易发生跨页边界顺移，收紧至 8–10 页兼顾吞吐与页边界对齐）；
+     - 尾注定义区（`notes`）：每批 3–4 页、≤ 24K tokens；仅短章配 `chapter_end_notes` 才允许正文与尾注合并传输，其余严格分离 `notes` 与 `body`。
+   - **跨页漂移拦截与精准 Round 2 单页 PNG 兜底（Round 1 → Round 2）**：
+     - 首轮多页 PDF 批落盘前运行 `detect_pdf_batch_page_drift()` 对照 OCR 检查相邻页错位（`p ↔ p±1`）、双页合拼与非空白页误空；一旦检出漂移，自首个合拼/错位页起**不写入 `selected/book` 且不扣减页预算（保持 `used=0`）**，立即回落单页 PNG 重跑，避免漂移页污染邻居导致 Round 2 被 `retained_previous` 锁死。
+     - 对首轮 PDF 批已通过单页结构校验（`outcome == "corrected"`）且无章级阻断的纯扫描页，放宽对常规云 OCR 噪声的 `regional_resolution` 二轮重派门禁（长段 `< 0.72` / 短段 `< 0.50` 严重失配才触发二轮），避免把大量高质量页误拖入冗余单页重跑；原生数字文本层仍维持 `0.992` 严格复核。进入 Round 2 或回落的单页请求一律强制发送单页 PNG（`input_mode="images"`）。
+   - **工程韧性与校验完善**：候选目录 `candidate_workflow.create` 自动向上最多 5 层软链 `source.pdf`（`resolve_source_pdf`）；`worker_call.py` 的 `extract_json` 依次容错 `strict=False`、引号感知大括号匹配及可选 `json_repair`；`pdf_slice` 生效时跳过本地 PNG 前置校验；`verify_page_json.py` 对 `Index` / `Bibliography` 章节免除 `suspected unmerged cross-page paragraph` 假阳性告警；`document_pipeline.py` 自动过滤全纯数字分卷占位书签（如 `001/002/003`），避免生成假章节干扰 `resolve_endnotes` 与 `prepare`；在本地 DSH 宿主 `llm-pi-ai` 未声明 `pdf` 模态时，`modules/pipeline/opencode-pdf-bridge.js` 自动通过本机 `opencode` CLI（`permission: {"*": "deny"}`）为 `opencode-go / muse-ember*` 透传 PDF 切片。
 
 ### 6.4 底本快照指纹一致性与体例死锁解除 SOP
 
@@ -651,14 +669,19 @@ if (t.scope.profileFingerprint !== hash(document_profile.json))
   - **DSH 编排会话通道**（非 `agy/*` 模型）：由独立 0 上下文 DSH 审校编排会话通过 `subagent` 并发审校 `pendingPackets`（子代理统一继承所选审校编排模型），严禁在待审包未完成前直接调用 `run(stage: "review")`。
   - **Antigravity CLI 通道**（`agy/*` 模型）：由后端调用 `agy` CLI 独立会话按所选子代理档位（`inherit` / `pro` / `flash` / `flash_lite`）调度 `invoke_subagent` 完成分包审校。
 - **JSON 强门禁与按语/结构报错定位**：
-  - `patches` 须使用 `{blockId, edits: [{old, new}], reason}`（禁止扁平 `{blockId, old, new}`，同块多改合并进同一 `edits`）；`glossary_decisions` 须含非空 `src`、`dst`、`reason` 且禁用 `scope`；`source_notes` 使用 `{blockId, text}`；保留全部脚注锚点（含多附录分节前缀 `[^B1]`、`[^Be1]`、`[^C1]`）与附件路径。
-  - 若 `review_assemble` 检出译文含内嵌按语（`annotation`）或脚注多重集不一致，错误会直接定位到具体 `packet` 并将该包移回 `pendingPackets`，修正对应 `results/编号.json` 后重跑 `review_assemble` 即可。
+  - `patches` 须使用 `{blockId, edits: [{old, new}], reason}`（禁止扁平 `{blockId, old, new}`，同块多改合并进同一 `edits`）；合并分拆标题或修订原文标题时可附带 `source` 字段给出完整新原文；`glossary_decisions` 须含非空 `src`、`dst`、`reason` 且禁用 `scope`；`source_notes` 使用 `{blockId, text}`；保留全部脚注锚点（含多附录分节前缀 `[^B1]`、`[^Be1]`、`[^C1]`）与附件路径。
+  - 若 `review_assemble` 检出译文含内嵌按语（`annotation`）、脚注多重集不一致或目录/标题结构阻断项，错误会直接定位到具体 `packet` 并将该包移回 `pendingPackets`，修正对应 `results/编号.json` 后重跑 `review_assemble` 即可。
+- **全书目录与标题层级全局审校及门禁（`toc-audit.js`）**：
+  - **准备阶段**：`review_prepare` 自动调用 `inspectDocumentStructure()` 扫描整本原译文，将全书标题清单与结构诊断写入 `auditDir/toc-audit.json`，同时把单块结构问题以 `heading_structure` 写入对应分包行的 `hints`。编排者在派发分包前须先审阅 `toc-audit.json`，统一全书标题层级方案，防止相邻分包各自为政。
+  - **层级与形式规范**：部/编/章及独立前后置板块（序言、引言、结论、附录、参考文献、索引；书内原书印刷目录重命名为 `## 原书目录` 以免与文首自动 `## 目录` 冲突）统一为 `##`；章内一级节（如 `0.1`、`1.1`、`1.4`、章末 `### 结论`、`### 注释`）统一为 `###`；章内二级小节（如 `3.1.1`、`3.1.2`、`6.2.1`）统一为 `####`。空转节星号（`## *`）、书末印刷目录带引导点条目（`... 64`）、索引页码行与带句号的编号论点句（如 `### (3) ...。`）须降为普通/斜体段落；去除包裹整条标题的多余 `*...*`/`**...**` 并统一章号格式。
+  - **分拆标题双语同步**：将多行分拆章题（如 `## CHAPTER I` + `## What Is Social Ontology?`）合并至首块并将次块改为 HTML 注释占位（`<!-- ... -->`）时，首块 patch **必须同时填写 `source` 字段**保留完整原文标题，防止原文副题随次块注释丢失。
+  - **合稿门禁与自动同步**：`review_assemble` 会输出 `toc-audit-post.json` 并在 `validation.json` 写入 `tocAudit` 摘要；若仍存在目录断链（`broken_toc_link`）、编号节误标 `##`（`decimal_section_at_h2`）、小节层级倒挂/混用（`decimal_subsection_level_mismatch` / `decimal_level_inconsistency`）、原文副题截断（`source_title_truncated`）或伪标题，程序门禁会直接拦截并定位到所属分包。合稿通过后，`applyReviewAudit` 通过 `syncTocBlock()` 自动同步更新原文与译文的文首 `## 目录`（保留 `（pdf X–Y）` 页码并移除链接内脚注锚点）。
 - **三层术语回填（`local` / `domain` / `common`）**：
   - 联合审校通过并执行 `run(stage: "review")` 登记时，系统保留原有术语 `case_sensitive` 属性，并按 `tier` 将 `publicEligible: true` 的合规术语晋升至对应领域术语库（`tier: "domain", domain: "<slug>"`）或公共通用库（`tier: "common"`），其余仅留在本书覆盖表（`tier: "local"`）。
 - **底本核证双轨处置**：
   - 可确证的转写错漏（含跨页断词空格如 `honor able`、空白页透印伪块）：查原页图后写入 `source_corrections`（已给完整 `source` + `translation` 时无需在同一 `blockId` 重复提交 `patches`）；
   - 底本 PDF 自身物理裁切/破损缺字：写入 `source_notes` 留档并设 `status: "pass"`、`unresolved: []`，避免死锁整书合并。
-- **独立发布确认**：审校完成后系统自动停止，由用户在面板核对发布清单并明确勾选确认后再执行 `publish`（不调用模型）。
+- **独立发布确认与原位重发布**：审校完成后系统自动停止，由用户在面板核对发布清单并明确勾选确认后再执行 `publish`（不调用模型）。已发布任务在修订后重发布时，系统自动复用原有 Obsidian 发布目标目录，避免因任务改名产生重复文件夹。
 
 ---
 
@@ -682,6 +705,9 @@ npm run preview
 # 流水线与受控探测测试
 node --test scripts/evidence.test.mjs scripts/task-permissions.test.mjs scripts/probe-page.test.mjs scripts/session-execution.test.mjs scripts/sessions.test.mjs
 
-# 术语协议与模型调用测试
-node --test scripts/glossary.test.mjs scripts/harness-models.test.mjs scripts/review-hardening.test.mjs
+# PDF 输入选项、自动流水线与分批契约测试
+node --test scripts/pdf-input-option.test.mjs scripts/auto-pipeline.test.mjs
+
+# 术语协议、目录审计与审校门禁测试
+node --test scripts/glossary.test.mjs scripts/harness-models.test.mjs scripts/review-hardening.test.mjs scripts/toc-audit.test.mjs scripts/postprocessing.test.mjs
 ```
